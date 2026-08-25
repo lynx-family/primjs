@@ -1,0 +1,12 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+
+// Without this file SwiftPM would treat the whole directory, C++ headers
+// included, as the module and `import PrimJS` would fail. PrimJS-umbrella.h is
+// shared with the pod and lists the C API. It is a plain `header` here because
+// the C++ headers next to it are deliberately not part of the module.
+module PrimJS {
+  header "PrimJS-umbrella.h"
+  export *
+}

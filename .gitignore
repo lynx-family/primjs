@@ -1,1 +1,11 @@
 out/
+.DS_Store
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+DerivedData/
+
+# Python
+__pycache__/

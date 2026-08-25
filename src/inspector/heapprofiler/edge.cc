@@ -6,6 +6,9 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+
+#if defined(ENABLE_HEAPPROFILER) || defined(ENABLE_QUICKJS_DEBUGGER)
+
 #include "inspector/heapprofiler/edge.h"
 
 #include "inspector/heapprofiler/entry.h"
@@ -47,3 +50,5 @@ HeapSnapshot* HeapGraphEdge::snapshot() const { return to_entry_->snapshot(); }
 
 }  // namespace heapprofiler
 }  // namespace quickjs
+
+#endif  // defined(ENABLE_HEAPPROFILER) || defined(ENABLE_QUICKJS_DEBUGGER)

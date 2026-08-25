@@ -29,6 +29,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+#ifdef ENABLE_QUICKJS_DEBUGGER
+
 #include "inspector/runtime/runtime.h"
 
 #include <cstdio>
@@ -1326,3 +1328,5 @@ void HandleRuntimeGetHeapUsage(DebuggerParams* runtime_options) {
   SendResponse(ctx, message, response);
   return;
 }
+
+#endif  // ENABLE_QUICKJS_DEBUGGER

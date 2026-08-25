@@ -29,6 +29,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+#ifdef ENABLE_QUICKJS_DEBUGGER
+
 #include "inspector/debugger/debugger_queue.h"
 
 struct node *InitNode(const char *content) {
@@ -97,3 +99,5 @@ void PopFrontQueue(struct qjs_queue *q) {
 }
 
 bool QueueIsEmpty(struct qjs_queue *q) { return !(q->p_head); }
+
+#endif  // ENABLE_QUICKJS_DEBUGGER

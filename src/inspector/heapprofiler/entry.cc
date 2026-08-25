@@ -7,6 +7,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+#if defined(ENABLE_HEAPPROFILER) || defined(ENABLE_QUICKJS_DEBUGGER)
+
 #include "inspector/heapprofiler/entry.h"
 
 #include "inspector/heapprofiler/snapshot.h"
@@ -95,3 +97,5 @@ uint32_t HeapEntry::children_count() const {
 
 }  // namespace heapprofiler
 }  // namespace quickjs
+
+#endif  // defined(ENABLE_HEAPPROFILER) || defined(ENABLE_QUICKJS_DEBUGGER)
