@@ -29,6 +29,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+#ifdef ENABLE_QUICKJS_DEBUGGER
+
 #include "inspector/debugger/debugger.h"
 
 #include <assert.h>
@@ -2717,3 +2719,5 @@ void SetJSDebuggerName(LEPUSContext *ctx, const char *name) {
   LEPUS_HeapObjStore(ctx, &info->debugger_name, LEPUS_NewString(ctx, name));
   return;
 }
+
+#endif  // ENABLE_QUICKJS_DEBUGGER

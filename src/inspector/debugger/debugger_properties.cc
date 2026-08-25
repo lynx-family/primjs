@@ -29,6 +29,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+#ifdef ENABLE_QUICKJS_DEBUGGER
+
 #include "inspector/debugger/debugger_properties.h"
 
 #include <memory>
@@ -2053,3 +2055,5 @@ const char* GetConsoleObject(LEPUSContext* ctx, const char* object_id) {
   }
   return ret;
 }
+
+#endif  // ENABLE_QUICKJS_DEBUGGER

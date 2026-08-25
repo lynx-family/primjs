@@ -2,6 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+#ifdef ENABLE_QUICKJS_DEBUGGER
+
 #include <cstring>
 
 #include "quickjs/include/quickjs.h"
@@ -113,3 +115,5 @@ char* FindDebuggerMagicContent(LEPUSContext* ctx, char* source,
   }
   return result;
 }
+
+#endif  // ENABLE_QUICKJS_DEBUGGER

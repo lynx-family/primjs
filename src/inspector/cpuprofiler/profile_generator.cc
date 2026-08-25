@@ -6,7 +6,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && defined(ENABLE_QUICKJS_DEBUGGER)
 #include "inspector/cpuprofiler/profile_generator.h"
 
 #include <assert.h>

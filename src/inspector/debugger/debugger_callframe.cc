@@ -29,6 +29,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+#ifdef ENABLE_QUICKJS_DEBUGGER
+
 #include "inspector/debugger/debugger_callframe.h"
 
 #include <string>
@@ -472,3 +474,5 @@ LEPUSValue BuildBacktrace(LEPUSContext *ctx, const uint8_t *cur_pc) {
   if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, undef);
   return ret;
 }
+
+#endif  // ENABLE_QUICKJS_DEBUGGER

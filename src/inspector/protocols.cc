@@ -29,6 +29,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+#ifdef ENABLE_QUICKJS_DEBUGGER
+
 #include "inspector/protocols.h"
 
 #include "gc/trace-gc.h"
@@ -544,3 +546,5 @@ bool CheckEnable(LEPUSContext *ctx, LEPUSValue message, ProtocolType protocol) {
   }
   return ret;
 }
+
+#endif  // ENABLE_QUICKJS_DEBUGGER
