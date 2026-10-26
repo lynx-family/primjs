@@ -62,6 +62,7 @@ unittest_set("quickjs_testset") {
     "test_relative_indexing.cc",
     "test_string_replace_all.cc",
     "test_typed_array_at.cc",
+    "test_unicode_interrupt.cc",
     "test_unicode_normalization.cc",
     "test_varinfo_outside.cc",
     "test_weak_ref.cc",
@@ -162,6 +163,14 @@ unit_test("read_function_overflow_unittest") {
 unit_test("unicode_normalization_unittest") {
   testonly = true
   sources = [ "test_unicode_normalization.cc" ]
+  public_configs = [ ":config" ]
+  public_deps = [ "../../../src:quickjs_lib" ]
+  cflags = [ "-Wno-c99-designator" ]
+}
+
+unit_test("unicode_interrupt_unittest") {
+  testonly = true
+  sources = [ "test_unicode_interrupt.cc" ]
   public_configs = [ ":config" ]
   public_deps = [ "../../../src:quickjs_lib" ]
   cflags = [ "-Wno-c99-designator" ]
