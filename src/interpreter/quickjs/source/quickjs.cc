@@ -7937,6 +7937,7 @@ void build_backtrace(LEPUSContext *ctx, LEPUSValueConst error_obj,
     }
     dbuf_putc(&dbuf, '\n');
     str = LEPUS_NewString(ctx, filename);
+    if (LEPUS_IsException(str)) str = LEPUS_NULL;
     LEPUS_DefinePropertyValue(ctx, error_obj, JS_ATOM_fileName, str,
                               LEPUS_PROP_WRITABLE | LEPUS_PROP_CONFIGURABLE);
     LEPUS_DefinePropertyValue(ctx, error_obj, JS_ATOM_lineNumber,
@@ -7954,6 +7955,7 @@ void build_backtrace(LEPUSContext *ctx, LEPUSValueConst error_obj,
   else
     str = LEPUS_NewString(ctx, (char *)dbuf.buf);
   if (!ctx->gc_enable) dbuf_free(&dbuf);
+  if (LEPUS_IsException(str)) str = LEPUS_NULL;
   LEPUS_DefinePropertyValue(ctx, error_obj, JS_ATOM_stack, str,
                             LEPUS_PROP_WRITABLE | LEPUS_PROP_CONFIGURABLE);
 
