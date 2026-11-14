@@ -186,17 +186,17 @@
 	.p2align	2                               // -- Begin function common_call_from_entry_asm_h
 	.type	.Lcommon_call_from_entry_asm_h,@function
 .Lcommon_call_from_entry_asm_h:         // @common_call_from_entry_asm_h
-// %bb.0:                               // %B40
-	tbnz	w19, #2, .LBB1_9
-// %bb.1:                               // %B34
+// %bb.0:                               // %B46
+	tbnz	w19, #2, .LBB1_11
+// %bb.1:                               // %B40
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x22, x8
-	b.ne	.LBB1_11
-// %bb.2:                               // %B36
+	b.ne	.LBB1_13
+// %bb.2:                               // %B42
 	ldrh	w8, [x22, #6]
 	cmp	w8, #13
-	b.ne	.LBB1_13
+	b.ne	.LBB1_15
 // %bb.3:                               // %B1
 	ldr	x10, [x22, #32]
 	ldr	x11, [x24, #296]
@@ -208,8 +208,8 @@
 	ldr	x14, [x11]
 	cmp	w0, w9
 	add	w11, w8, w15
-	b.lt	.LBB1_14
-// %bb.4:                               // %B28
+	b.lt	.LBB1_16
+// %bb.4:                               // %B34
 	add	w9, w11, w0
 	lsl	w9, w9, #3
 	and	w11, w9, #0x8
@@ -217,8 +217,8 @@
 	add	w9, w9, #144
 	sub	x9, x13, x9
 	cmp	x9, x14
-	b.ls	.LBB1_21
-// %bb.5:                               // %B30
+	b.ls	.LBB1_25
+// %bb.5:                               // %B36
 	mov	sp, x9
 	stp	x13, x30, [x9, #128]
 	mov	x23, x9
@@ -239,13 +239,13 @@
 	str	x14, [x9, #104]
 	cmp	x11, x10
 	b.ge	.LBB1_7
-.LBB1_6:                                // %B25
+.LBB1_6:                                // %B31
                                         // =>This Inner Loop Header: Depth=1
 	ldr	x13, [x20], #8
 	str	x13, [x12], #8
 	cmp	x12, x10
 	b.lt	.LBB1_6
-.LBB1_7:                                // %B27
+.LBB1_7:                                // %B33
 	add	w12, w0, w8
 	str	w0, [x9, #40]
 	add	x20, x10, w8, uxtw #3
@@ -258,14 +258,21 @@
 	ldr	x12, [x24, #8]
 	str	x9, [x12, #256]
 	cmp	x10, x20
-	b.ge	.LBB1_10
-.LBB1_8:                                // %B21
+	b.ge	.LBB1_9
+.LBB1_8:                                // %B24
                                         // =>This Inner Loop Header: Depth=1
 	str	x8, [x10], #8
 	cmp	x10, x20
 	b.lt	.LBB1_8
-	b	.LBB1_10
-.LBB1_9:                                // %B31
+.LBB1_9:                                // %B25
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB1_12
+// %bb.10:                              // %B26
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
+.LBB1_11:                               // %B37
 	mov	x8, sp
 	and	x9, x22, #0xfffffffffffc
 	stp	x8, x30, [x9, #144]
@@ -280,18 +287,18 @@
 	ldr	x20, [x9, #64]
 	ldr	x28, [x9, #32]
 	ldr	x26, [x9, #112]
-	cbnz	w8, .LBB1_12
-.LBB1_10:                               // %B23
+	cbnz	w8, .LBB1_14
+.LBB1_12:                               // %B27
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB1_11:                               // %B39
+.LBB1_13:                               // %B45
 	b	.LThrowTypeErrorNotFunction_Return_asm_h
-.LBB1_12:                               // %B32
+.LBB1_14:                               // %B38
 	b	.Lexception_asm_h
-.LBB1_13:                               // %B37
+.LBB1_15:                               // %B43
 	b	.Lcall_native_entry_asm_h
-.LBB1_14:                               // %B16
+.LBB1_16:                               // %B19
 	add	w11, w11, w9
 	lsl	w11, w11, #3
 	and	w15, w11, #0x8
@@ -299,8 +306,8 @@
 	add	w11, w11, #144
 	sub	x11, x13, x11
 	cmp	x11, x14
-	b.ls	.LBB1_21
-// %bb.15:                              // %B18
+	b.ls	.LBB1_25
+// %bb.17:                              // %B21
 	mov	sp, x11
 	stp	x13, x30, [x11, #128]
 	cmp	w0, w9
@@ -321,24 +328,24 @@
 	str	x12, [x11, #104]
 	mov	x12, x10
 	cmp	x10, x13
-	b.ge	.LBB1_17
-.LBB1_16:                               // %B5
+	b.ge	.LBB1_19
+.LBB1_18:                               // %B5
                                         // =>This Inner Loop Header: Depth=1
 	ldr	x14, [x20], #8
 	str	x14, [x12], #8
 	cmp	x12, x13
-	b.lt	.LBB1_16
-.LBB1_17:                               // %B8.preheader
+	b.lt	.LBB1_18
+.LBB1_19:                               // %B8.preheader
 	add	x12, x10, w9, uxtw #3
 	mov	w14, #18                        // =0x12
 	cmp	x13, x12
-	b.ge	.LBB1_19
-.LBB1_18:                               // %B10
+	b.ge	.LBB1_21
+.LBB1_20:                               // %B10
                                         // =>This Inner Loop Header: Depth=1
 	str	x14, [x13], #8
 	cmp	x13, x12
-	b.lt	.LBB1_18
-.LBB1_19:                               // %B11
+	b.lt	.LBB1_20
+.LBB1_21:                               // %B11
 	str	w9, [x11, #40]
 	add	w9, w9, w8
 	add	x20, x12, x8, lsl #3
@@ -351,14 +358,21 @@
 	ldr	x9, [x24, #8]
 	str	x11, [x9, #256]
 	cmp	x12, x20
-	b.ge	.LBB1_10
-.LBB1_20:                               // %B14
+	b.ge	.LBB1_23
+.LBB1_22:                               // %B17
                                         // =>This Inner Loop Header: Depth=1
 	str	x8, [x12], #8
 	cmp	x12, x20
-	b.lt	.LBB1_20
-	b	.LBB1_10
-.LBB1_21:                               // %B17
+	b.lt	.LBB1_22
+.LBB1_23:                               // %B13
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB1_12
+// %bb.24:                              // %B14
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
+.LBB1_25:                               // %B20
 	b	.LThrowStackOverflow_Return_asm_h
 .Lfunc_end1:
 	.size	.Lcommon_call_from_entry_asm_h, .Lfunc_end1-.Lcommon_call_from_entry_asm_h
@@ -366,15 +380,15 @@
 	.p2align	2                               // -- Begin function common_call_asm_h
 	.type	.Lcommon_call_asm_h,@function
 .Lcommon_call_asm_h:                    // @common_call_asm_h
-// %bb.0:                               // %B30
+// %bb.0:                               // %B36
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x22, x8
-	b.ne	.LBB2_7
-// %bb.1:                               // %B27
+	b.ne	.LBB2_8
+// %bb.1:                               // %B33
 	ldrh	w8, [x22, #6]
 	cmp	w8, #13
-	b.ne	.LBB2_8
+	b.ne	.LBB2_9
 // %bb.2:                               // %B1
 	ldr	x10, [x22, #32]
 	ldr	x11, [x24, #296]
@@ -386,16 +400,16 @@
 	ldr	x14, [x11]
 	cmp	w0, w9
 	add	w11, w8, w15
-	b.lt	.LBB2_9
-// %bb.3:                               // %B24
+	b.lt	.LBB2_10
+// %bb.3:                               // %B30
 	lsl	w9, w11, #3
 	and	w11, w9, #0x8
 	add	w9, w9, w11
 	add	w9, w9, #144
 	sub	x9, x13, x9
 	cmp	x9, x14
-	b.ls	.LBB2_17
-// %bb.4:                               // %B26
+	b.ls	.LBB2_19
+// %bb.4:                               // %B32
 	mov	sp, x9
 	stp	x13, x30, [x9, #128]
 	mov	x23, x9
@@ -424,21 +438,26 @@
 	mov	w11, #18                        // =0x12
 	cmp	x10, x8
 	b.ge	.LBB2_6
-.LBB2_5:                                // %B21
+.LBB2_5:                                // %B24
                                         // =>This Inner Loop Header: Depth=1
 	str	x11, [x10], #8
 	cmp	x10, x8
 	b.lt	.LBB2_5
-.LBB2_6:                                // %B23
+.LBB2_6:                                // %B25
+	ldr	w9, [x24, #232]
+	subs	w9, w9, #1
+	str	w9, [x24, #232]
+	b.mi	.LBB2_20
+// %bb.7:                               // %B27
 	ldrb	w9, [x19], #1
 	mov	x20, x8
 	ldr	x1, [x25, x9, lsl #3]
 	br	x1
-.LBB2_7:                                // %B32
+.LBB2_8:                                // %B38
 	b	.LThrowTypeErrorNotFunction_Return_asm_h
-.LBB2_8:                                // %B28
+.LBB2_9:                                // %B34
 	b	.Lcall_native_asm_h
-.LBB2_9:                                // %B16
+.LBB2_10:                               // %B19
 	add	w11, w11, w9
 	lsl	w11, w11, #3
 	and	w15, w11, #0x8
@@ -446,8 +465,8 @@
 	add	w11, w11, #144
 	sub	x11, x13, x11
 	cmp	x11, x14
-	b.ls	.LBB2_17
-// %bb.10:                              // %B18
+	b.ls	.LBB2_19
+// %bb.11:                              // %B21
 	mov	sp, x11
 	stp	x13, x30, [x11, #128]
 	cmp	w0, w9
@@ -468,24 +487,24 @@
 	str	x12, [x11, #104]
 	mov	x12, x10
 	cmp	x10, x13
-	b.ge	.LBB2_12
-.LBB2_11:                               // %B5
+	b.ge	.LBB2_13
+.LBB2_12:                               // %B5
                                         // =>This Inner Loop Header: Depth=1
 	ldr	x14, [x20], #8
 	str	x14, [x12], #8
 	cmp	x12, x13
-	b.lt	.LBB2_11
-.LBB2_12:                               // %B8.preheader
+	b.lt	.LBB2_12
+.LBB2_13:                               // %B8.preheader
 	add	x12, x10, w9, uxtw #3
 	mov	w14, #18                        // =0x12
 	cmp	x13, x12
-	b.ge	.LBB2_14
-.LBB2_13:                               // %B10
+	b.ge	.LBB2_15
+.LBB2_14:                               // %B10
                                         // =>This Inner Loop Header: Depth=1
 	str	x14, [x13], #8
 	cmp	x13, x12
-	b.lt	.LBB2_13
-.LBB2_14:                               // %B11
+	b.lt	.LBB2_14
+.LBB2_15:                               // %B11
 	str	w9, [x11, #40]
 	add	w9, w9, w8
 	add	x20, x12, x8, lsl #3
@@ -498,18 +517,30 @@
 	ldr	x9, [x24, #8]
 	str	x11, [x9, #256]
 	cmp	x12, x20
-	b.ge	.LBB2_16
-.LBB2_15:                               // %B14
+	b.ge	.LBB2_17
+.LBB2_16:                               // %B17
                                         // =>This Inner Loop Header: Depth=1
 	str	x8, [x12], #8
 	cmp	x12, x20
-	b.lt	.LBB2_15
-.LBB2_16:                               // %B15
+	b.lt	.LBB2_16
+.LBB2_17:                               // %B13
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.mi	.LBB2_21
+// %bb.18:                              // %B15
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB2_17:                               // %B17
+.LBB2_19:                               // %B31
 	b	.LThrowStackOverflow_Return_asm_h
+.LBB2_20:                               // %B26
+	add	x19, x19, #1
+	mov	x20, x8
+	b	.LPollInterrupts_asm_h
+.LBB2_21:                               // %B14
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
 .Lfunc_end2:
 	.size	.Lcommon_call_asm_h, .Lfunc_end2-.Lcommon_call_asm_h
                                         // -- End function
@@ -2000,54 +2031,64 @@
 	.p2align	2                               // -- Begin function if_false_0_asm_h
 	.type	.Lif_false_0_asm_h,@function
 .Lif_false_0_asm_h:                     // @if_false_0_asm_h
-// %bb.0:                               // %B25
+// %bb.0:                               // %B31
 	mov	x8, x20
 	ldr	x22, [x20, #-8]!
 	sub	x9, x22, #6
 	cmp	x9, #2
-	b.hs	.LBB34_3
+	b.hs	.LBB34_4
 // %bb.1:                               // %B1
-	cbz	x9, .LBB34_10
-.LBB34_2:                               // %B6
-	ldrb	w8, [x19, #4]
-	add	x19, x19, #5
+	cbnz	x9, .LBB34_13
+.LBB34_2:                               // %B8
+	ldrsw	x8, [x19]
+	add	x19, x19, x8
+	tbnz	w8, #31, .LBB34_6
+.LBB34_3:                               // %B10
+	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB34_3:                               // %B7
+.LBB34_4:                               // %B13
 	mov	w9, #65534                      // =0xfffe
 	cmp	x9, x22, lsr #48
-	b.ne	.LBB34_5
-// %bb.4:                               // %B9
-	cbnz	w22, .LBB34_2
-	b	.LBB34_10
-.LBB34_5:                               // %B13
+	b.ne	.LBB34_8
+// %bb.5:                               // %B15
+	cbnz	w22, .LBB34_13
+	b	.LBB34_2
+.LBB34_6:                               // %B5
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB34_3
+// %bb.7:                               // %B6
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
+.LBB34_8:                               // %B19
 	and	x9, x22, #0xffffffffffffffef
 	cmp	x9, #2
-	b.eq	.LBB34_10
-// %bb.6:                               // %B16
+	b.eq	.LBB34_2
+// %bb.9:                               // %B22
 	mov	x9, #2                          // =0x2
 	movk	x9, #65535, lsl #48
 	tst	x22, x9
-	b.eq	.LBB34_2
-// %bb.7:                               // %B19
+	b.eq	.LBB34_13
+// %bb.10:                              // %B25
 	mov	x9, #-562949953421312           // =0xfffe000000000000
 	mov	x10, #-1125899906842624         // =0xfffc000000000000
 	add	x9, x22, x9
 	cmp	x9, x10
-	b.lo	.LBB34_9
-// %bb.8:                               // %B24
+	b.lo	.LBB34_12
+// %bb.11:                              // %B30
 	mov	x20, x8
 	mov	x0, x22
 	b	.LSlowToBoolean_asm_h
-.LBB34_9:                               // %B21
+.LBB34_12:                              // %B27
 	fmov	d0, x9
 	fcmp	d0, #0.0
-	b.mi	.LBB34_2
-	b.gt	.LBB34_2
-.LBB34_10:                              // %B3
-	ldrsw	x8, [x19]
-	add	x19, x19, x8
-	ldrb	w8, [x19], #1
+	b.eq	.LBB34_2
+	b.vs	.LBB34_2
+.LBB34_13:                              // %B12
+	ldrb	w8, [x19, #4]
+	add	x19, x19, #5
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
 .Lfunc_end34:
@@ -2056,52 +2097,62 @@
 	.p2align	2                               // -- Begin function if_true_0_asm_h
 	.type	.Lif_true_0_asm_h,@function
 .Lif_true_0_asm_h:                      // @if_true_0_asm_h
-// %bb.0:                               // %B25
+// %bb.0:                               // %B31
 	mov	x8, x20
 	ldr	x22, [x20, #-8]!
 	sub	x9, x22, #6
 	cmp	x9, #2
-	b.hs	.LBB35_3
+	b.hs	.LBB35_4
 // %bb.1:                               // %B1
-	cbz	x9, .LBB35_10
-.LBB35_2:                               // %B6
+	cbz	x9, .LBB35_13
+.LBB35_2:                               // %B10
 	ldrsw	x8, [x19]
 	add	x19, x19, x8
+	tbnz	w8, #31, .LBB35_6
+.LBB35_3:                               // %B12
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB35_3:                               // %B7
+.LBB35_4:                               // %B13
 	mov	w9, #65534                      // =0xfffe
 	cmp	x9, x22, lsr #48
-	b.ne	.LBB35_5
-// %bb.4:                               // %B9
+	b.ne	.LBB35_8
+// %bb.5:                               // %B15
 	cbnz	w22, .LBB35_2
-	b	.LBB35_10
-.LBB35_5:                               // %B13
+	b	.LBB35_13
+.LBB35_6:                               // %B7
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB35_3
+// %bb.7:                               // %B8
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
+.LBB35_8:                               // %B19
 	and	x9, x22, #0xffffffffffffffef
 	cmp	x9, #2
-	b.eq	.LBB35_10
-// %bb.6:                               // %B16
+	b.eq	.LBB35_13
+// %bb.9:                               // %B22
 	mov	x9, #2                          // =0x2
 	movk	x9, #65535, lsl #48
 	tst	x22, x9
 	b.eq	.LBB35_2
-// %bb.7:                               // %B19
+// %bb.10:                              // %B25
 	mov	x9, #-562949953421312           // =0xfffe000000000000
 	mov	x10, #-1125899906842624         // =0xfffc000000000000
 	add	x9, x22, x9
 	cmp	x9, x10
-	b.lo	.LBB35_9
-// %bb.8:                               // %B24
+	b.lo	.LBB35_12
+// %bb.11:                              // %B30
 	mov	x20, x8
 	mov	x0, x22
 	b	.LSlowToBoolean_asm_h
-.LBB35_9:                               // %B21
+.LBB35_12:                              // %B27
 	fmov	d0, x9
 	fcmp	d0, #0.0
 	b.mi	.LBB35_2
 	b.gt	.LBB35_2
-.LBB35_10:                              // %B3
+.LBB35_13:                              // %B3
 	ldrb	w8, [x19, #4]
 	add	x19, x19, #5
 	ldr	x1, [x25, x8, lsl #3]
@@ -2112,12 +2163,22 @@
 	.p2align	2                               // -- Begin function goto_0_asm_h
 	.type	.Lgoto_0_asm_h,@function
 .Lgoto_0_asm_h:                         // @goto_0_asm_h
-// %bb.0:                               // %B0
+// %bb.0:                               // %B5
 	ldrsw	x8, [x19]
 	add	x19, x19, x8
+	tbnz	w8, #31, .LBB36_2
+.LBB36_1:                               // %B7
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
+.LBB36_2:                               // %B2
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB36_1
+// %bb.3:                               // %B3
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
 .Lfunc_end36:
 	.size	.Lgoto_0_asm_h, .Lfunc_end36-.Lgoto_0_asm_h
                                         // -- End function
@@ -5043,54 +5104,64 @@
 	.p2align	2                               // -- Begin function if_false8_0_asm_h
 	.type	.Lif_false8_0_asm_h,@function
 .Lif_false8_0_asm_h:                    // @if_false8_0_asm_h
-// %bb.0:                               // %B25
+// %bb.0:                               // %B31
 	mov	x8, x20
 	ldr	x22, [x20, #-8]!
 	sub	x9, x22, #6
 	cmp	x9, #2
-	b.hs	.LBB112_3
+	b.hs	.LBB112_4
 // %bb.1:                               // %B1
-	cbz	x9, .LBB112_10
-.LBB112_2:                              // %B6
-	ldrb	w8, [x19, #1]
-	add	x19, x19, #2
+	cbnz	x9, .LBB112_13
+.LBB112_2:                              // %B8
+	ldrsb	x8, [x19]
+	add	x19, x19, x8
+	tbnz	x8, #63, .LBB112_6
+.LBB112_3:                              // %B10
+	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB112_3:                              // %B7
+.LBB112_4:                              // %B13
 	mov	w9, #65534                      // =0xfffe
 	cmp	x9, x22, lsr #48
-	b.ne	.LBB112_5
-// %bb.4:                               // %B9
-	cbnz	w22, .LBB112_2
-	b	.LBB112_10
-.LBB112_5:                              // %B13
+	b.ne	.LBB112_8
+// %bb.5:                               // %B15
+	cbnz	w22, .LBB112_13
+	b	.LBB112_2
+.LBB112_6:                              // %B5
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB112_3
+// %bb.7:                               // %B6
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
+.LBB112_8:                              // %B19
 	and	x9, x22, #0xffffffffffffffef
 	cmp	x9, #2
-	b.eq	.LBB112_10
-// %bb.6:                               // %B16
+	b.eq	.LBB112_2
+// %bb.9:                               // %B22
 	mov	x9, #2                          // =0x2
 	movk	x9, #65535, lsl #48
 	tst	x22, x9
-	b.eq	.LBB112_2
-// %bb.7:                               // %B19
+	b.eq	.LBB112_13
+// %bb.10:                              // %B25
 	mov	x9, #-562949953421312           // =0xfffe000000000000
 	mov	x10, #-1125899906842624         // =0xfffc000000000000
 	add	x9, x22, x9
 	cmp	x9, x10
-	b.lo	.LBB112_9
-// %bb.8:                               // %B24
+	b.lo	.LBB112_12
+// %bb.11:                              // %B30
 	mov	x20, x8
 	mov	x0, x22
 	b	.LSlowToBoolean_asm_h
-.LBB112_9:                              // %B21
+.LBB112_12:                             // %B27
 	fmov	d0, x9
 	fcmp	d0, #0.0
-	b.mi	.LBB112_2
-	b.gt	.LBB112_2
-.LBB112_10:                             // %B3
-	ldrsb	x8, [x19]
-	add	x19, x19, x8
-	ldrb	w8, [x19], #1
+	b.eq	.LBB112_2
+	b.vs	.LBB112_2
+.LBB112_13:                             // %B12
+	ldrb	w8, [x19, #1]
+	add	x19, x19, #2
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
 .Lfunc_end112:
@@ -5099,52 +5170,62 @@
 	.p2align	2                               // -- Begin function if_true8_0_asm_h
 	.type	.Lif_true8_0_asm_h,@function
 .Lif_true8_0_asm_h:                     // @if_true8_0_asm_h
-// %bb.0:                               // %B25
+// %bb.0:                               // %B31
 	mov	x8, x20
 	ldr	x22, [x20, #-8]!
 	sub	x9, x22, #6
 	cmp	x9, #2
-	b.hs	.LBB113_3
+	b.hs	.LBB113_4
 // %bb.1:                               // %B1
-	cbz	x9, .LBB113_10
-.LBB113_2:                              // %B6
+	cbz	x9, .LBB113_13
+.LBB113_2:                              // %B10
 	ldrsb	x8, [x19]
 	add	x19, x19, x8
+	tbnz	x8, #63, .LBB113_6
+.LBB113_3:                              // %B12
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB113_3:                              // %B7
+.LBB113_4:                              // %B13
 	mov	w9, #65534                      // =0xfffe
 	cmp	x9, x22, lsr #48
-	b.ne	.LBB113_5
-// %bb.4:                               // %B9
+	b.ne	.LBB113_8
+// %bb.5:                               // %B15
 	cbnz	w22, .LBB113_2
-	b	.LBB113_10
-.LBB113_5:                              // %B13
+	b	.LBB113_13
+.LBB113_6:                              // %B7
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB113_3
+// %bb.7:                               // %B8
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
+.LBB113_8:                              // %B19
 	and	x9, x22, #0xffffffffffffffef
 	cmp	x9, #2
-	b.eq	.LBB113_10
-// %bb.6:                               // %B16
+	b.eq	.LBB113_13
+// %bb.9:                               // %B22
 	mov	x9, #2                          // =0x2
 	movk	x9, #65535, lsl #48
 	tst	x22, x9
 	b.eq	.LBB113_2
-// %bb.7:                               // %B19
+// %bb.10:                              // %B25
 	mov	x9, #-562949953421312           // =0xfffe000000000000
 	mov	x10, #-1125899906842624         // =0xfffc000000000000
 	add	x9, x22, x9
 	cmp	x9, x10
-	b.lo	.LBB113_9
-// %bb.8:                               // %B24
+	b.lo	.LBB113_12
+// %bb.11:                              // %B30
 	mov	x20, x8
 	mov	x0, x22
 	b	.LSlowToBoolean_asm_h
-.LBB113_9:                              // %B21
+.LBB113_12:                             // %B27
 	fmov	d0, x9
 	fcmp	d0, #0.0
 	b.mi	.LBB113_2
 	b.gt	.LBB113_2
-.LBB113_10:                             // %B3
+.LBB113_13:                             // %B3
 	ldrb	w8, [x19, #1]
 	add	x19, x19, #2
 	ldr	x1, [x25, x8, lsl #3]
@@ -5155,24 +5236,44 @@
 	.p2align	2                               // -- Begin function goto8_0_asm_h
 	.type	.Lgoto8_0_asm_h,@function
 .Lgoto8_0_asm_h:                        // @goto8_0_asm_h
-// %bb.0:                               // %B0
+// %bb.0:                               // %B5
 	ldrsb	x8, [x19]
 	add	x19, x19, x8
+	tbnz	x8, #63, .LBB114_2
+.LBB114_1:                              // %B7
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
+.LBB114_2:                              // %B2
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB114_1
+// %bb.3:                               // %B3
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
 .Lfunc_end114:
 	.size	.Lgoto8_0_asm_h, .Lfunc_end114-.Lgoto8_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function goto16_0_asm_h
 	.type	.Lgoto16_0_asm_h,@function
 .Lgoto16_0_asm_h:                       // @goto16_0_asm_h
-// %bb.0:                               // %B0
+// %bb.0:                               // %B5
 	ldrsh	x8, [x19]
 	add	x19, x19, x8
+	tbnz	x8, #63, .LBB115_2
+.LBB115_1:                              // %B7
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
+.LBB115_2:                              // %B2
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB115_1
+// %bb.3:                               // %B3
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
 .Lfunc_end115:
 	.size	.Lgoto16_0_asm_h, .Lfunc_end115-.Lgoto16_0_asm_h
                                         // -- End function
@@ -6613,52 +6714,62 @@
 	.p2align	2                               // -- Begin function if_false_1_asm_h
 	.type	.Lif_false_1_asm_h,@function
 .Lif_false_1_asm_h:                     // @if_false_1_asm_h
-// %bb.0:                               // %B25
+// %bb.0:                               // %B31
 	sub	x8, x22, #6
 	cmp	x8, #2
-	b.hs	.LBB152_3
+	b.hs	.LBB152_4
 // %bb.1:                               // %B1
-	cbz	x8, .LBB152_10
-.LBB152_2:                              // %B6
-	ldrb	w8, [x19, #4]
-	add	x19, x19, #5
+	cbnz	x8, .LBB152_13
+.LBB152_2:                              // %B8
+	ldrsw	x8, [x19]
+	add	x19, x19, x8
+	tbnz	w8, #31, .LBB152_6
+.LBB152_3:                              // %B10
+	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB152_3:                              // %B7
+.LBB152_4:                              // %B13
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x22, lsr #48
-	b.ne	.LBB152_5
-// %bb.4:                               // %B9
-	cbnz	w22, .LBB152_2
-	b	.LBB152_10
-.LBB152_5:                              // %B13
+	b.ne	.LBB152_8
+// %bb.5:                               // %B15
+	cbnz	w22, .LBB152_13
+	b	.LBB152_2
+.LBB152_6:                              // %B5
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB152_3
+// %bb.7:                               // %B6
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
+.LBB152_8:                              // %B19
 	and	x8, x22, #0xffffffffffffffef
 	cmp	x8, #2
-	b.eq	.LBB152_10
-// %bb.6:                               // %B16
+	b.eq	.LBB152_2
+// %bb.9:                               // %B22
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x22, x8
-	b.eq	.LBB152_2
-// %bb.7:                               // %B19
+	b.eq	.LBB152_13
+// %bb.10:                              // %B25
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1125899906842624          // =0xfffc000000000000
 	add	x8, x22, x8
 	cmp	x8, x9
-	b.lo	.LBB152_9
-// %bb.8:                               // %B24
+	b.lo	.LBB152_12
+// %bb.11:                              // %B30
 	str	x22, [x20], #8
 	mov	x0, x22
 	b	.LSlowToBoolean_asm_h
-.LBB152_9:                              // %B21
+.LBB152_12:                             // %B27
 	fmov	d0, x8
 	fcmp	d0, #0.0
-	b.mi	.LBB152_2
-	b.gt	.LBB152_2
-.LBB152_10:                             // %B3
-	ldrsw	x8, [x19]
-	add	x19, x19, x8
-	ldrb	w8, [x19], #1
+	b.eq	.LBB152_2
+	b.vs	.LBB152_2
+.LBB152_13:                             // %B12
+	ldrb	w8, [x19, #4]
+	add	x19, x19, #5
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
 .Lfunc_end152:
@@ -6667,50 +6778,60 @@
 	.p2align	2                               // -- Begin function if_true_1_asm_h
 	.type	.Lif_true_1_asm_h,@function
 .Lif_true_1_asm_h:                      // @if_true_1_asm_h
-// %bb.0:                               // %B25
+// %bb.0:                               // %B31
 	sub	x8, x22, #6
 	cmp	x8, #2
-	b.hs	.LBB153_3
+	b.hs	.LBB153_4
 // %bb.1:                               // %B1
-	cbz	x8, .LBB153_10
-.LBB153_2:                              // %B6
+	cbz	x8, .LBB153_13
+.LBB153_2:                              // %B10
 	ldrsw	x8, [x19]
 	add	x19, x19, x8
+	tbnz	w8, #31, .LBB153_6
+.LBB153_3:                              // %B12
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB153_3:                              // %B7
+.LBB153_4:                              // %B13
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x22, lsr #48
-	b.ne	.LBB153_5
-// %bb.4:                               // %B9
+	b.ne	.LBB153_8
+// %bb.5:                               // %B15
 	cbnz	w22, .LBB153_2
-	b	.LBB153_10
-.LBB153_5:                              // %B13
+	b	.LBB153_13
+.LBB153_6:                              // %B7
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB153_3
+// %bb.7:                               // %B8
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
+.LBB153_8:                              // %B19
 	and	x8, x22, #0xffffffffffffffef
 	cmp	x8, #2
-	b.eq	.LBB153_10
-// %bb.6:                               // %B16
+	b.eq	.LBB153_13
+// %bb.9:                               // %B22
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x22, x8
 	b.eq	.LBB153_2
-// %bb.7:                               // %B19
+// %bb.10:                              // %B25
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1125899906842624          // =0xfffc000000000000
 	add	x8, x22, x8
 	cmp	x8, x9
-	b.lo	.LBB153_9
-// %bb.8:                               // %B24
+	b.lo	.LBB153_12
+// %bb.11:                              // %B30
 	str	x22, [x20], #8
 	mov	x0, x22
 	b	.LSlowToBoolean_asm_h
-.LBB153_9:                              // %B21
+.LBB153_12:                             // %B27
 	fmov	d0, x8
 	fcmp	d0, #0.0
 	b.mi	.LBB153_2
 	b.gt	.LBB153_2
-.LBB153_10:                             // %B3
+.LBB153_13:                             // %B3
 	ldrb	w8, [x19, #4]
 	add	x19, x19, #5
 	ldr	x1, [x25, x8, lsl #3]
@@ -6721,13 +6842,23 @@
 	.p2align	2                               // -- Begin function goto_1_asm_h
 	.type	.Lgoto_1_asm_h,@function
 .Lgoto_1_asm_h:                         // @goto_1_asm_h
-// %bb.0:                               // %B0
+// %bb.0:                               // %B5
 	ldrsw	x8, [x19]
 	add	x19, x19, x8
+	tbnz	w8, #31, .LBB154_2
+.LBB154_1:                              // %B7
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
+.LBB154_2:                              // %B2
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB154_1
+// %bb.3:                               // %B3
+	add	x19, x19, #1
+	b	.LPollInterrupts_spill_top0_asm_h
 .Lfunc_end154:
 	.size	.Lgoto_1_asm_h, .Lfunc_end154-.Lgoto_1_asm_h
                                         // -- End function
@@ -9686,52 +9817,62 @@
 	.p2align	2                               // -- Begin function if_false8_1_asm_h
 	.type	.Lif_false8_1_asm_h,@function
 .Lif_false8_1_asm_h:                    // @if_false8_1_asm_h
-// %bb.0:                               // %B25
+// %bb.0:                               // %B31
 	sub	x8, x22, #6
 	cmp	x8, #2
-	b.hs	.LBB230_3
+	b.hs	.LBB230_4
 // %bb.1:                               // %B1
-	cbz	x8, .LBB230_10
-.LBB230_2:                              // %B6
-	ldrb	w8, [x19, #1]
-	add	x19, x19, #2
+	cbnz	x8, .LBB230_13
+.LBB230_2:                              // %B8
+	ldrsb	x8, [x19]
+	add	x19, x19, x8
+	tbnz	x8, #63, .LBB230_6
+.LBB230_3:                              // %B10
+	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB230_3:                              // %B7
+.LBB230_4:                              // %B13
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x22, lsr #48
-	b.ne	.LBB230_5
-// %bb.4:                               // %B9
-	cbnz	w22, .LBB230_2
-	b	.LBB230_10
-.LBB230_5:                              // %B13
+	b.ne	.LBB230_8
+// %bb.5:                               // %B15
+	cbnz	w22, .LBB230_13
+	b	.LBB230_2
+.LBB230_6:                              // %B5
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB230_3
+// %bb.7:                               // %B6
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
+.LBB230_8:                              // %B19
 	and	x8, x22, #0xffffffffffffffef
 	cmp	x8, #2
-	b.eq	.LBB230_10
-// %bb.6:                               // %B16
+	b.eq	.LBB230_2
+// %bb.9:                               // %B22
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x22, x8
-	b.eq	.LBB230_2
-// %bb.7:                               // %B19
+	b.eq	.LBB230_13
+// %bb.10:                              // %B25
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1125899906842624          // =0xfffc000000000000
 	add	x8, x22, x8
 	cmp	x8, x9
-	b.lo	.LBB230_9
-// %bb.8:                               // %B24
+	b.lo	.LBB230_12
+// %bb.11:                              // %B30
 	str	x22, [x20], #8
 	mov	x0, x22
 	b	.LSlowToBoolean_asm_h
-.LBB230_9:                              // %B21
+.LBB230_12:                             // %B27
 	fmov	d0, x8
 	fcmp	d0, #0.0
-	b.mi	.LBB230_2
-	b.gt	.LBB230_2
-.LBB230_10:                             // %B3
-	ldrsb	x8, [x19]
-	add	x19, x19, x8
-	ldrb	w8, [x19], #1
+	b.eq	.LBB230_2
+	b.vs	.LBB230_2
+.LBB230_13:                             // %B12
+	ldrb	w8, [x19, #1]
+	add	x19, x19, #2
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
 .Lfunc_end230:
@@ -9740,50 +9881,60 @@
 	.p2align	2                               // -- Begin function if_true8_1_asm_h
 	.type	.Lif_true8_1_asm_h,@function
 .Lif_true8_1_asm_h:                     // @if_true8_1_asm_h
-// %bb.0:                               // %B25
+// %bb.0:                               // %B31
 	sub	x8, x22, #6
 	cmp	x8, #2
-	b.hs	.LBB231_3
+	b.hs	.LBB231_4
 // %bb.1:                               // %B1
-	cbz	x8, .LBB231_10
-.LBB231_2:                              // %B6
+	cbz	x8, .LBB231_13
+.LBB231_2:                              // %B10
 	ldrsb	x8, [x19]
 	add	x19, x19, x8
+	tbnz	x8, #63, .LBB231_6
+.LBB231_3:                              // %B12
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB231_3:                              // %B7
+.LBB231_4:                              // %B13
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x22, lsr #48
-	b.ne	.LBB231_5
-// %bb.4:                               // %B9
+	b.ne	.LBB231_8
+// %bb.5:                               // %B15
 	cbnz	w22, .LBB231_2
-	b	.LBB231_10
-.LBB231_5:                              // %B13
+	b	.LBB231_13
+.LBB231_6:                              // %B7
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB231_3
+// %bb.7:                               // %B8
+	add	x19, x19, #1
+	b	.LPollInterrupts_asm_h
+.LBB231_8:                              // %B19
 	and	x8, x22, #0xffffffffffffffef
 	cmp	x8, #2
-	b.eq	.LBB231_10
-// %bb.6:                               // %B16
+	b.eq	.LBB231_13
+// %bb.9:                               // %B22
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x22, x8
 	b.eq	.LBB231_2
-// %bb.7:                               // %B19
+// %bb.10:                              // %B25
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1125899906842624          // =0xfffc000000000000
 	add	x8, x22, x8
 	cmp	x8, x9
-	b.lo	.LBB231_9
-// %bb.8:                               // %B24
+	b.lo	.LBB231_12
+// %bb.11:                              // %B30
 	str	x22, [x20], #8
 	mov	x0, x22
 	b	.LSlowToBoolean_asm_h
-.LBB231_9:                              // %B21
+.LBB231_12:                             // %B27
 	fmov	d0, x8
 	fcmp	d0, #0.0
 	b.mi	.LBB231_2
 	b.gt	.LBB231_2
-.LBB231_10:                             // %B3
+.LBB231_13:                             // %B3
 	ldrb	w8, [x19, #1]
 	add	x19, x19, #2
 	ldr	x1, [x25, x8, lsl #3]
@@ -9794,26 +9945,46 @@
 	.p2align	2                               // -- Begin function goto8_1_asm_h
 	.type	.Lgoto8_1_asm_h,@function
 .Lgoto8_1_asm_h:                        // @goto8_1_asm_h
-// %bb.0:                               // %B0
+// %bb.0:                               // %B5
 	ldrsb	x8, [x19]
 	add	x19, x19, x8
+	tbnz	x8, #63, .LBB232_2
+.LBB232_1:                              // %B7
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
+.LBB232_2:                              // %B2
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB232_1
+// %bb.3:                               // %B3
+	add	x19, x19, #1
+	b	.LPollInterrupts_spill_top0_asm_h
 .Lfunc_end232:
 	.size	.Lgoto8_1_asm_h, .Lfunc_end232-.Lgoto8_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function goto16_1_asm_h
 	.type	.Lgoto16_1_asm_h,@function
 .Lgoto16_1_asm_h:                       // @goto16_1_asm_h
-// %bb.0:                               // %B0
+// %bb.0:                               // %B5
 	ldrsh	x8, [x19]
 	add	x19, x19, x8
+	tbnz	x8, #63, .LBB233_2
+.LBB233_1:                              // %B7
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
+.LBB233_2:                              // %B2
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB233_1
+// %bb.3:                               // %B3
+	add	x19, x19, #1
+	b	.LPollInterrupts_spill_top0_asm_h
 .Lfunc_end233:
 	.size	.Lgoto16_1_asm_h, .Lfunc_end233-.Lgoto16_1_asm_h
                                         // -- End function
@@ -11222,55 +11393,65 @@
 	.p2align	2                               // -- Begin function if_false_2_asm_h
 	.type	.Lif_false_2_asm_h,@function
 .Lif_false_2_asm_h:                     // @if_false_2_asm_h
-// %bb.0:                               // %B25
+// %bb.0:                               // %B31
 	sub	x8, x21, #6
 	cmp	x8, #2
-	b.hs	.LBB270_3
+	b.hs	.LBB270_4
 // %bb.1:                               // %B1
-	cbz	x8, .LBB270_10
-.LBB270_2:                              // %B6
-	ldrb	w8, [x19, #4]
-	add	x19, x19, #5
+	cbnz	x8, .LBB270_13
+.LBB270_2:                              // %B8
+	ldrsw	x8, [x19]
+	add	x19, x19, x8
+	tbnz	w8, #31, .LBB270_6
+.LBB270_3:                              // %B10
+	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB270_3:                              // %B7
+.LBB270_4:                              // %B13
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x21, lsr #48
-	b.ne	.LBB270_5
-// %bb.4:                               // %B9
-	cbnz	w21, .LBB270_2
-	b	.LBB270_10
-.LBB270_5:                              // %B13
+	b.ne	.LBB270_8
+// %bb.5:                               // %B15
+	cbnz	w21, .LBB270_13
+	b	.LBB270_2
+.LBB270_6:                              // %B5
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB270_3
+// %bb.7:                               // %B6
+	add	x19, x19, #1
+	b	.LPollInterrupts_spill_top0_asm_h
+.LBB270_8:                              // %B19
 	and	x8, x21, #0xffffffffffffffef
 	cmp	x8, #2
-	b.eq	.LBB270_10
-// %bb.6:                               // %B16
+	b.eq	.LBB270_2
+// %bb.9:                               // %B22
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x21, x8
-	b.eq	.LBB270_2
-// %bb.7:                               // %B19
+	b.eq	.LBB270_13
+// %bb.10:                              // %B25
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1125899906842624          // =0xfffc000000000000
 	add	x8, x21, x8
 	cmp	x8, x9
-	b.lo	.LBB270_9
-// %bb.8:                               // %B24
+	b.lo	.LBB270_12
+// %bb.11:                              // %B30
 	mov	x8, x20
 	add	x20, x20, #16
 	mov	x0, x21
 	stp	x22, x21, [x8]
 	b	.LSlowToBoolean_asm_h
-.LBB270_9:                              // %B21
+.LBB270_12:                             // %B27
 	fmov	d0, x8
 	fcmp	d0, #0.0
-	b.mi	.LBB270_2
-	b.gt	.LBB270_2
-.LBB270_10:                             // %B3
-	ldrsw	x8, [x19]
-	add	x19, x19, x8
-	ldrb	w8, [x19], #1
+	b.eq	.LBB270_2
+	b.vs	.LBB270_2
+.LBB270_13:                             // %B12
+	ldrb	w8, [x19, #4]
+	add	x19, x19, #5
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
@@ -11280,53 +11461,63 @@
 	.p2align	2                               // -- Begin function if_true_2_asm_h
 	.type	.Lif_true_2_asm_h,@function
 .Lif_true_2_asm_h:                      // @if_true_2_asm_h
-// %bb.0:                               // %B25
+// %bb.0:                               // %B31
 	sub	x8, x21, #6
 	cmp	x8, #2
-	b.hs	.LBB271_3
+	b.hs	.LBB271_4
 // %bb.1:                               // %B1
-	cbz	x8, .LBB271_10
-.LBB271_2:                              // %B6
+	cbz	x8, .LBB271_13
+.LBB271_2:                              // %B10
 	ldrsw	x8, [x19]
 	add	x19, x19, x8
+	tbnz	w8, #31, .LBB271_6
+.LBB271_3:                              // %B12
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB271_3:                              // %B7
+.LBB271_4:                              // %B13
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x21, lsr #48
-	b.ne	.LBB271_5
-// %bb.4:                               // %B9
+	b.ne	.LBB271_8
+// %bb.5:                               // %B15
 	cbnz	w21, .LBB271_2
-	b	.LBB271_10
-.LBB271_5:                              // %B13
+	b	.LBB271_13
+.LBB271_6:                              // %B7
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB271_3
+// %bb.7:                               // %B8
+	add	x19, x19, #1
+	b	.LPollInterrupts_spill_top0_asm_h
+.LBB271_8:                              // %B19
 	and	x8, x21, #0xffffffffffffffef
 	cmp	x8, #2
-	b.eq	.LBB271_10
-// %bb.6:                               // %B16
+	b.eq	.LBB271_13
+// %bb.9:                               // %B22
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x21, x8
 	b.eq	.LBB271_2
-// %bb.7:                               // %B19
+// %bb.10:                              // %B25
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1125899906842624          // =0xfffc000000000000
 	add	x8, x21, x8
 	cmp	x8, x9
-	b.lo	.LBB271_9
-// %bb.8:                               // %B24
+	b.lo	.LBB271_12
+// %bb.11:                              // %B30
 	mov	x8, x20
 	add	x20, x20, #16
 	mov	x0, x21
 	stp	x22, x21, [x8]
 	b	.LSlowToBoolean_asm_h
-.LBB271_9:                              // %B21
+.LBB271_12:                             // %B27
 	fmov	d0, x8
 	fcmp	d0, #0.0
 	b.mi	.LBB271_2
 	b.gt	.LBB271_2
-.LBB271_10:                             // %B3
+.LBB271_13:                             // %B3
 	ldrb	w8, [x19, #4]
 	add	x19, x19, #5
 	add	x8, x25, x8, lsl #3
@@ -11338,13 +11529,23 @@
 	.p2align	2                               // -- Begin function goto_2_asm_h
 	.type	.Lgoto_2_asm_h,@function
 .Lgoto_2_asm_h:                         // @goto_2_asm_h
-// %bb.0:                               // %B0
+// %bb.0:                               // %B5
 	ldrsw	x8, [x19]
 	add	x19, x19, x8
+	tbnz	w8, #31, .LBB272_2
+.LBB272_1:                              // %B7
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
+.LBB272_2:                              // %B2
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB272_1
+// %bb.3:                               // %B3
+	add	x19, x19, #1
+	b	.LPollInterrupts_spill_top0_top1_asm_h
 .Lfunc_end272:
 	.size	.Lgoto_2_asm_h, .Lfunc_end272-.Lgoto_2_asm_h
                                         // -- End function
@@ -14323,55 +14524,65 @@
 	.p2align	2                               // -- Begin function if_false8_2_asm_h
 	.type	.Lif_false8_2_asm_h,@function
 .Lif_false8_2_asm_h:                    // @if_false8_2_asm_h
-// %bb.0:                               // %B25
+// %bb.0:                               // %B31
 	sub	x8, x21, #6
 	cmp	x8, #2
-	b.hs	.LBB348_3
+	b.hs	.LBB348_4
 // %bb.1:                               // %B1
-	cbz	x8, .LBB348_10
-.LBB348_2:                              // %B6
-	ldrb	w8, [x19, #1]
-	add	x19, x19, #2
+	cbnz	x8, .LBB348_13
+.LBB348_2:                              // %B8
+	ldrsb	x8, [x19]
+	add	x19, x19, x8
+	tbnz	x8, #63, .LBB348_6
+.LBB348_3:                              // %B10
+	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB348_3:                              // %B7
+.LBB348_4:                              // %B13
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x21, lsr #48
-	b.ne	.LBB348_5
-// %bb.4:                               // %B9
-	cbnz	w21, .LBB348_2
-	b	.LBB348_10
-.LBB348_5:                              // %B13
+	b.ne	.LBB348_8
+// %bb.5:                               // %B15
+	cbnz	w21, .LBB348_13
+	b	.LBB348_2
+.LBB348_6:                              // %B5
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB348_3
+// %bb.7:                               // %B6
+	add	x19, x19, #1
+	b	.LPollInterrupts_spill_top0_asm_h
+.LBB348_8:                              // %B19
 	and	x8, x21, #0xffffffffffffffef
 	cmp	x8, #2
-	b.eq	.LBB348_10
-// %bb.6:                               // %B16
+	b.eq	.LBB348_2
+// %bb.9:                               // %B22
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x21, x8
-	b.eq	.LBB348_2
-// %bb.7:                               // %B19
+	b.eq	.LBB348_13
+// %bb.10:                              // %B25
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1125899906842624          // =0xfffc000000000000
 	add	x8, x21, x8
 	cmp	x8, x9
-	b.lo	.LBB348_9
-// %bb.8:                               // %B24
+	b.lo	.LBB348_12
+// %bb.11:                              // %B30
 	mov	x8, x20
 	add	x20, x20, #16
 	mov	x0, x21
 	stp	x22, x21, [x8]
 	b	.LSlowToBoolean_asm_h
-.LBB348_9:                              // %B21
+.LBB348_12:                             // %B27
 	fmov	d0, x8
 	fcmp	d0, #0.0
-	b.mi	.LBB348_2
-	b.gt	.LBB348_2
-.LBB348_10:                             // %B3
-	ldrsb	x8, [x19]
-	add	x19, x19, x8
-	ldrb	w8, [x19], #1
+	b.eq	.LBB348_2
+	b.vs	.LBB348_2
+.LBB348_13:                             // %B12
+	ldrb	w8, [x19, #1]
+	add	x19, x19, #2
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
@@ -14381,53 +14592,63 @@
 	.p2align	2                               // -- Begin function if_true8_2_asm_h
 	.type	.Lif_true8_2_asm_h,@function
 .Lif_true8_2_asm_h:                     // @if_true8_2_asm_h
-// %bb.0:                               // %B25
+// %bb.0:                               // %B31
 	sub	x8, x21, #6
 	cmp	x8, #2
-	b.hs	.LBB349_3
+	b.hs	.LBB349_4
 // %bb.1:                               // %B1
-	cbz	x8, .LBB349_10
-.LBB349_2:                              // %B6
+	cbz	x8, .LBB349_13
+.LBB349_2:                              // %B10
 	ldrsb	x8, [x19]
 	add	x19, x19, x8
+	tbnz	x8, #63, .LBB349_6
+.LBB349_3:                              // %B12
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB349_3:                              // %B7
+.LBB349_4:                              // %B13
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x21, lsr #48
-	b.ne	.LBB349_5
-// %bb.4:                               // %B9
+	b.ne	.LBB349_8
+// %bb.5:                               // %B15
 	cbnz	w21, .LBB349_2
-	b	.LBB349_10
-.LBB349_5:                              // %B13
+	b	.LBB349_13
+.LBB349_6:                              // %B7
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB349_3
+// %bb.7:                               // %B8
+	add	x19, x19, #1
+	b	.LPollInterrupts_spill_top0_asm_h
+.LBB349_8:                              // %B19
 	and	x8, x21, #0xffffffffffffffef
 	cmp	x8, #2
-	b.eq	.LBB349_10
-// %bb.6:                               // %B16
+	b.eq	.LBB349_13
+// %bb.9:                               // %B22
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x21, x8
 	b.eq	.LBB349_2
-// %bb.7:                               // %B19
+// %bb.10:                              // %B25
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1125899906842624          // =0xfffc000000000000
 	add	x8, x21, x8
 	cmp	x8, x9
-	b.lo	.LBB349_9
-// %bb.8:                               // %B24
+	b.lo	.LBB349_12
+// %bb.11:                              // %B30
 	mov	x8, x20
 	add	x20, x20, #16
 	mov	x0, x21
 	stp	x22, x21, [x8]
 	b	.LSlowToBoolean_asm_h
-.LBB349_9:                              // %B21
+.LBB349_12:                             // %B27
 	fmov	d0, x8
 	fcmp	d0, #0.0
 	b.mi	.LBB349_2
 	b.gt	.LBB349_2
-.LBB349_10:                             // %B3
+.LBB349_13:                             // %B3
 	ldrb	w8, [x19, #1]
 	add	x19, x19, #2
 	add	x8, x25, x8, lsl #3
@@ -14439,26 +14660,46 @@
 	.p2align	2                               // -- Begin function goto8_2_asm_h
 	.type	.Lgoto8_2_asm_h,@function
 .Lgoto8_2_asm_h:                        // @goto8_2_asm_h
-// %bb.0:                               // %B0
+// %bb.0:                               // %B5
 	ldrsb	x8, [x19]
 	add	x19, x19, x8
+	tbnz	x8, #63, .LBB350_2
+.LBB350_1:                              // %B7
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
+.LBB350_2:                              // %B2
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB350_1
+// %bb.3:                               // %B3
+	add	x19, x19, #1
+	b	.LPollInterrupts_spill_top0_top1_asm_h
 .Lfunc_end350:
 	.size	.Lgoto8_2_asm_h, .Lfunc_end350-.Lgoto8_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function goto16_2_asm_h
 	.type	.Lgoto16_2_asm_h,@function
 .Lgoto16_2_asm_h:                       // @goto16_2_asm_h
-// %bb.0:                               // %B0
+// %bb.0:                               // %B5
 	ldrsh	x8, [x19]
 	add	x19, x19, x8
+	tbnz	x8, #63, .LBB351_2
+.LBB351_1:                              // %B7
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
+.LBB351_2:                              // %B2
+	ldr	w8, [x24, #232]
+	subs	w8, w8, #1
+	str	w8, [x24, #232]
+	b.pl	.LBB351_1
+// %bb.3:                               // %B3
+	add	x19, x19, #1
+	b	.LPollInterrupts_spill_top0_top1_asm_h
 .Lfunc_end351:
 	.size	.Lgoto16_2_asm_h, .Lfunc_end351-.Lgoto16_2_asm_h
                                         // -- End function
@@ -15946,6 +16187,25 @@
 .Lfunc_end368:
 	.size	.LThrowStackOverflow_Return_asm_h, .Lfunc_end368-.LThrowStackOverflow_Return_asm_h
                                         // -- End function
+	.text
+	.p2align	2                               // -- Begin function PollInterrupts_asm_h
+	.type	.LPollInterrupts_asm_h,@function
+.LPollInterrupts_asm_h:                 // @PollInterrupts_asm_h
+// %bb.0:                               // %B1
+	mov	x0, x24
+	str	x20, [x23, #48]
+	bl	js_poll_interrupts_slow_gc
+	tbnz	w0, #31, .LBB369_2
+// %bb.1:                               // %B3
+	ldurb	w8, [x19, #-1]
+	ldr	x1, [x25, x8, lsl #3]
+	br	x1
+.LBB369_2:                              // %B2
+	b	.Lexception_asm_h
+.Lfunc_end369:
+	.size	.LPollInterrupts_asm_h, .Lfunc_end369-.LPollInterrupts_asm_h
+                                        // -- End function
+	.section	.text.unlikely.,"ax",@progbits
 	.p2align	2                               // -- Begin function exception_asm_h
 	.type	.Lexception_asm_h,@function
 .Lexception_asm_h:                      // @exception_asm_h
@@ -15956,7 +16216,7 @@
 	ldr	w8, [x9, #248]
 	ldr	x20, [x9, #240]
 	str	x9, [sp, #8]                    // 8-byte Folded Spill
-	cbz	w8, .LBB369_2
+	cbz	w8, .LBB370_2
 // %bb.1:                               // %B18
 	mov	x0, x24
 	mov	x1, x20
@@ -15966,18 +16226,18 @@
 	mov	w5, wzr
 	mov	w6, wzr
 	bl	build_backtrace
-.LBB369_2:                              // %B2
+.LBB370_2:                              // %B2
 	mov	x0, x24
 	mov	x1, x20
 	str	x19, [sp, #16]                  // 8-byte Folded Spill
 	bl	JS_IsUncatchableError_GC
-	cbz	w0, .LBB369_4
-.LBB369_3:                              // %B4
+	cbz	w0, .LBB370_4
+.LBB370_3:                              // %B4
 	ldp	x19, x20, [sp, #16]             // 16-byte Folded Reload
 	mov	w0, #130                        // =0x82
 	add	sp, sp, #32
 	b	.Lcommon_return_asm_h
-.LBB369_4:                              // %B6
+.LBB370_4:                              // %B6
 	ldr	x8, [x23, #8]
 	mov	x11, #247                       // =0xf7
 	ldr	x20, [sp, #24]                  // 8-byte Folded Reload
@@ -15986,23 +16246,23 @@
 	str	x8, [sp]                        // 8-byte Folded Spill
 	ldrh	w8, [x8, #42]
 	add	x19, x27, x8, lsl #3
-.LBB369_5:                              // %B16
+.LBB370_5:                              // %B16
                                         // =>This Inner Loop Header: Depth=1
 	cmp	x20, x19
-	b.le	.LBB369_3
+	b.le	.LBB370_3
 // %bb.6:                               // %B12
-                                        //   in Loop: Header=BB369_5 Depth=1
+                                        //   in Loop: Header=BB370_5 Depth=1
 	mov	x8, x20
 	ldr	x9, [x20, #-8]!
 	and	x10, x9, x11
 	cmp	x10, #66
-	b.ne	.LBB369_5
+	b.ne	.LBB370_5
 // %bb.7:                               // %B9
-                                        //   in Loop: Header=BB369_5 Depth=1
+                                        //   in Loop: Header=BB370_5 Depth=1
 	lsr	x9, x9, #16
-	cbnz	w9, .LBB369_9
+	cbnz	w9, .LBB370_9
 // %bb.8:                               // %B10
-                                        //   in Loop: Header=BB369_5 Depth=1
+                                        //   in Loop: Header=BB370_5 Depth=1
 	ldur	x1, [x8, #-24]
 	mov	x0, x24
 	mov	w2, #1                          // =0x1
@@ -16010,8 +16270,8 @@
 	bl	JS_IteratorClose
 	mov	x11, #247                       // =0xf7
 	movk	x11, #65535, lsl #48
-	b	.LBB369_5
-.LBB369_9:                              // %B11
+	b	.LBB370_5
+.LBB370_9:                              // %B11
 	ldr	x12, [sp, #8]                   // 8-byte Folded Reload
 	mov	w11, #2                         // =0x2
 	mov	x20, x8
@@ -16025,8 +16285,8 @@
 	ldr	x1, [x25, x9, lsl #3]
 	add	sp, sp, #32
 	br	x1
-.Lfunc_end369:
-	.size	.Lexception_asm_h, .Lfunc_end369-.Lexception_asm_h
+.Lfunc_end370:
+	.size	.Lexception_asm_h, .Lfunc_end370-.Lexception_asm_h
                                         // -- End function
 	.text
 	.p2align	2                               // -- Begin function common_call_debugger0_asm_h
@@ -16038,8 +16298,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, x9]
 	br	x1
-.Lfunc_end370:
-	.size	.Lcommon_call_debugger0_asm_h, .Lfunc_end370-.Lcommon_call_debugger0_asm_h
+.Lfunc_end371:
+	.size	.Lcommon_call_debugger0_asm_h, .Lfunc_end371-.Lcommon_call_debugger0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function common_call_debugger1_asm_h
 	.type	.Lcommon_call_debugger1_asm_h,@function
@@ -16050,8 +16310,8 @@
 	sub	x8, x8, #3888
 	ldr	x1, [x8]
 	br	x1
-.Lfunc_end371:
-	.size	.Lcommon_call_debugger1_asm_h, .Lfunc_end371-.Lcommon_call_debugger1_asm_h
+.Lfunc_end372:
+	.size	.Lcommon_call_debugger1_asm_h, .Lfunc_end372-.Lcommon_call_debugger1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function common_call_debugger2_asm_h
 	.type	.Lcommon_call_debugger2_asm_h,@function
@@ -16062,8 +16322,8 @@
 	sub	x8, x8, #1944
 	ldr	x1, [x8]
 	br	x1
-.Lfunc_end372:
-	.size	.Lcommon_call_debugger2_asm_h, .Lfunc_end372-.Lcommon_call_debugger2_asm_h
+.Lfunc_end373:
+	.size	.Lcommon_call_debugger2_asm_h, .Lfunc_end373-.Lcommon_call_debugger2_asm_h
                                         // -- End function
 	.section	.text.unlikely.,"ax",@progbits
 	.p2align	2                               // -- Begin function SlowCloseVarRefs_asm_h
@@ -16076,8 +16336,8 @@
 	bl	prim_close_var_refs_gc
 	mov	x0, x22
 	b	.Lcommon_return_direct_asm_h
-.Lfunc_end373:
-	.size	.LSlowCloseVarRefs_asm_h, .Lfunc_end373-.LSlowCloseVarRefs_asm_h
+.Lfunc_end374:
+	.size	.LSlowCloseVarRefs_asm_h, .Lfunc_end374-.LSlowCloseVarRefs_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function exception_spill_top0_asm_h
 	.type	.Lexception_spill_top0_asm_h,@function
@@ -16085,8 +16345,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lexception_asm_h
-.Lfunc_end374:
-	.size	.Lexception_spill_top0_asm_h, .Lfunc_end374-.Lexception_spill_top0_asm_h
+.Lfunc_end375:
+	.size	.Lexception_spill_top0_asm_h, .Lfunc_end375-.Lexception_spill_top0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function exception_spill_top1_asm_h
 	.type	.Lexception_spill_top1_asm_h,@function
@@ -16094,8 +16354,8 @@
 // %bb.0:                               // %B0
 	str	x21, [x20], #8
 	b	.Lexception_asm_h
-.Lfunc_end375:
-	.size	.Lexception_spill_top1_asm_h, .Lfunc_end375-.Lexception_spill_top1_asm_h
+.Lfunc_end376:
+	.size	.Lexception_spill_top1_asm_h, .Lfunc_end376-.Lexception_spill_top1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function exception_spill_top0_top1_asm_h
 	.type	.Lexception_spill_top0_top1_asm_h,@function
@@ -16105,8 +16365,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lexception_asm_h
-.Lfunc_end376:
-	.size	.Lexception_spill_top0_top1_asm_h, .Lfunc_end376-.Lexception_spill_top0_top1_asm_h
+.Lfunc_end377:
+	.size	.Lexception_spill_top0_top1_asm_h, .Lfunc_end377-.Lexception_spill_top0_top1_asm_h
                                         // -- End function
 	.text
 	.p2align	2                               // -- Begin function spill_table1_to_table0_asm_h
@@ -16117,8 +16377,8 @@
 	ldurb	w8, [x19, #-1]
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end377:
-	.size	.Lspill_table1_to_table0_asm_h, .Lfunc_end377-.Lspill_table1_to_table0_asm_h
+.Lfunc_end378:
+	.size	.Lspill_table1_to_table0_asm_h, .Lfunc_end378-.Lspill_table1_to_table0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function spill_table2_to_table0_asm_h
 	.type	.Lspill_table2_to_table0_asm_h,@function
@@ -16128,8 +16388,8 @@
 	ldurb	w8, [x19, #-1]
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end378:
-	.size	.Lspill_table2_to_table0_asm_h, .Lfunc_end378-.Lspill_table2_to_table0_asm_h
+.Lfunc_end379:
+	.size	.Lspill_table2_to_table0_asm_h, .Lfunc_end379-.Lspill_table2_to_table0_asm_h
                                         // -- End function
 	.section	.text.unlikely.,"ax",@progbits
 	.p2align	2                               // -- Begin function SlowToBoolean_asm_h
@@ -16140,7 +16400,7 @@
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	JS_ToBoolFree_GC
-	tbnz	w0, #31, .LBB379_2
+	tbnz	w0, #31, .LBB380_2
 // %bb.1:                               // %B3
 	cmp	w0, #0
 	mov	w8, #6                          // =0x6
@@ -16149,10 +16409,10 @@
 	ldurb	w8, [x19, #-1]
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB379_2:                              // %B2
+.LBB380_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end379:
-	.size	.LSlowToBoolean_asm_h, .Lfunc_end379-.LSlowToBoolean_asm_h
+.Lfunc_end380:
+	.size	.LSlowToBoolean_asm_h, .Lfunc_end380-.LSlowToBoolean_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function SlowJSPostInc_asm_h
 	.type	.LSlowJSPostInc_asm_h,@function
@@ -16163,16 +16423,16 @@
 	mov	x1, x20
 	str	x20, [x23, #48]
 	bl	js_post_inc_slow_gc
-	tbnz	w0, #31, .LBB380_2
+	tbnz	w0, #31, .LBB381_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	add	x20, x20, #8
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB380_2:                              // %B2
+.LBB381_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end380:
-	.size	.LSlowJSPostInc_asm_h, .Lfunc_end380-.LSlowJSPostInc_asm_h
+.Lfunc_end381:
+	.size	.LSlowJSPostInc_asm_h, .Lfunc_end381-.LSlowJSPostInc_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function SlowJSNot_asm_h
 	.type	.LSlowJSNot_asm_h,@function
@@ -16183,25 +16443,25 @@
 	str	x20, [x23, #48]
 	bl	prim_js_not_slow_gc
 	cmp	x0, #130
-	b.eq	.LBB381_2
+	b.eq	.LBB382_2
 // %bb.1:                               // %B3
 	stur	x0, [x20, #-8]
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB381_2:                              // %B2
+.LBB382_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end381:
-	.size	.LSlowJSNot_asm_h, .Lfunc_end381-.LSlowJSNot_asm_h
+.Lfunc_end382:
+	.size	.LSlowJSNot_asm_h, .Lfunc_end382-.LSlowJSNot_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function SlowJSAdd_asm_h
 	.type	.LSlowJSAdd_asm_h,@function
 .LSlowJSAdd_asm_h:                      // @SlowJSAdd_asm_h
 // %bb.0:                               // %B11
-	cbnz	x0, .LBB382_4
+	cbnz	x0, .LBB383_4
 // %bb.1:                               // %B14
 	sub	x8, x20, #16
-.LBB382_2:                              // %B8
+.LBB383_2:                              // %B8
 	ldur	x2, [x20, #-8]
 	ldr	x1, [x8]
 	mov	x9, #-281474976710653           // =0xffff000000000003
@@ -16215,32 +16475,32 @@
 	cmp	x11, x10
 	ccmp	x11, x9, #4, ne
 	ccmp	w8, #0, #4, eq
-	b.eq	.LBB382_5
+	b.eq	.LBB383_5
 // %bb.3:                               // %B9
 	b	.LFastJSConcatString_asm_h
-.LBB382_4:                              // %B12
+.LBB383_4:                              // %B12
 	ldrb	w8, [x19]
 	add	x8, x27, x8, lsl #3
-	b	.LBB382_2
-.LBB382_5:                              // %B1
+	b	.LBB383_2
+.LBB383_5:                              // %B1
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	prim_js_add_slow_gc
 	cmp	x0, #130
-	b.eq	.LBB382_8
+	b.eq	.LBB383_8
 // %bb.6:                               // %B4
 	ldurb	w8, [x19, #-1]
 	cmp	w8, #148
-	b.eq	.LBB382_9
+	b.eq	.LBB383_9
 // %bb.7:                               // %B7
 	stur	x0, [x20, #-16]
 	sub	x20, x20, #8
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB382_8:                              // %B2
+.LBB383_8:                              // %B2
 	b	.Lexception_asm_h
-.LBB382_9:                              // %B5
+.LBB383_9:                              // %B5
 	ldrb	w8, [x19]
 	sub	x20, x20, #8
 	str	x0, [x27, x8, lsl #3]
@@ -16248,8 +16508,8 @@
 	add	x19, x19, #2
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end382:
-	.size	.LSlowJSAdd_asm_h, .Lfunc_end382-.LSlowJSAdd_asm_h
+.Lfunc_end383:
+	.size	.LSlowJSAdd_asm_h, .Lfunc_end383-.LSlowJSAdd_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function SlowPutField_asm_h
 	.type	.LSlowPutField_asm_h,@function
@@ -16257,41 +16517,41 @@
 // %bb.0:                               // %B15
 	ldur	x1, [x20, #-16]
 	ldr	w2, [x19]
-	cbnz	x0, .LBB383_3
+	cbnz	x0, .LBB384_3
 // %bb.1:                               // %B12
 	ldur	x3, [x20, #-8]
 	mov	x0, x24
 	mov	w4, #32768                      // =0x8000
 	str	x20, [x23, #48]
 	bl	JS_SetPropertyInternalImpl_GC
-	tbnz	w0, #31, .LBB383_8
-.LBB383_2:                              // %B14
+	tbnz	w0, #31, .LBB384_8
+.LBB384_2:                              // %B14
 	ldrb	w8, [x19, #4]
 	sub	x20, x20, #16
 	add	x19, x19, #5
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB383_3:                              // %B1
+.LBB384_3:                              // %B1
 	mov	x0, x24
 	mov	w3, #7                          // =0x7
 	str	x20, [x23, #48]
 	bl	add_property_gc
-	cbz	x0, .LBB383_9
+	cbz	x0, .LBB384_9
 // %bb.4:                               // %B9
 	ldur	x8, [x20, #-8]
 	str	x8, [x0]
 	ldrb	w9, [x24, #376]
-	cbz	w9, .LBB383_2
+	cbz	w9, .LBB384_2
 // %bb.5:                               // %B4
 	mov	w9, #65534                      // =0xfffe
 	cmp	x9, x8, lsr #48
-	b.eq	.LBB383_2
+	b.eq	.LBB384_2
 // %bb.6:                               // %B4
 	mov	x9, #-562949953421312           // =0xfffe000000000000
 	mov	x10, #-1688849860263936         // =0xfffa000000000000
 	add	x9, x8, x9
 	cmp	x9, x10
-	b.lo	.LBB383_2
+	b.lo	.LBB384_2
 // %bb.7:                               // %B8
 	mov	x0, x8
 	mov	x1, x24
@@ -16301,13 +16561,13 @@
 	add	x19, x19, #5
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB383_8:                              // %B13
+.LBB384_8:                              // %B13
 	b	.Lexception_asm_h
-.LBB383_9:                              // %B2
+.LBB384_9:                              // %B2
 	sub	x20, x20, #16
 	b	.Lexception_asm_h
-.Lfunc_end383:
-	.size	.LSlowPutField_asm_h, .Lfunc_end383-.LSlowPutField_asm_h
+.Lfunc_end384:
+	.size	.LSlowPutField_asm_h, .Lfunc_end384-.LSlowPutField_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function SlowGetArrayEl_asm_h
 	.type	.LSlowGetArrayEl_asm_h,@function
@@ -16317,68 +16577,68 @@
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x1, x8
-	b.ne	.LBB384_4
+	b.ne	.LBB385_4
 // %bb.1:                               // %B1
 	ldrh	w8, [x1, #6]
 	cmp	w8, #1
-	b.ne	.LBB384_4
+	b.ne	.LBB385_4
 // %bb.2:                               // %B13
 	ldrb	w8, [x1, #5]
-	tbnz	w8, #2, .LBB384_4
+	tbnz	w8, #2, .LBB385_4
 // %bb.3:                               // %B13
 	ldur	x8, [x20, #-8]
 	mov	x10, #2                         // =0x2
 	movk	x10, #1, lsl #48
 	and	x9, x8, #0xffff000000000003
 	cmp	x9, x10
-	b.eq	.LBB384_9
-.LBB384_4:                              // %B4
+	b.eq	.LBB385_9
+.LBB385_4:                              // %B4
 	ldur	x2, [x20, #-8]
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	JS_GetPropertyValue_GC
 	cmp	x0, #130
 	mov	x8, x0
-	b.eq	.LBB384_7
-.LBB384_5:                              // %B9
+	b.eq	.LBB385_7
+.LBB385_5:                              // %B9
 	ldurb	w9, [x19, #-1]
 	cmp	w9, #72
-	b.eq	.LBB384_8
+	b.eq	.LBB385_8
 // %bb.6:                               // %B11
 	stur	x8, [x20, #-16]
 	sub	x20, x20, #8
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB384_7:                              // %B5
+.LBB385_7:                              // %B5
 	b	.Lexception_asm_h
-.LBB384_8:                              // %B10
+.LBB385_8:                              // %B10
 	stur	x8, [x20, #-8]
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB384_9:                              // %B42
+.LBB385_9:                              // %B42
 	and	x8, x8, #0xfffffffffffc
 	ldrb	w10, [x8, #7]
 	add	x9, x8, #8
-	tbnz	w10, #6, .LBB384_20
+	tbnz	w10, #6, .LBB385_20
 // %bb.10:                              // %B39
 	ldr	w9, [x9]
 	lsr	w9, w9, #30
 	cmp	w9, #1
-	b.ne	.LBB384_4
-.LBB384_11:                             // %B18
+	b.ne	.LBB385_4
+.LBB385_11:                             // %B18
 	ldr	x0, [x24, #8]
 	mov	x1, x8
 	bl	prim_get_interned_non_index_atom
 	ldur	x1, [x20, #-16]
-	cbz	w0, .LBB384_4
+	cbz	w0, .LBB385_4
 // %bb.12:                              // %B20
 	mov	w8, #18                         // =0x12
 	mov	x9, x1
-.LBB384_13:                             // %B21
+.LBB385_13:                             // %B21
                                         // =>This Loop Header: Depth=1
-                                        //     Child Loop BB384_14 Depth 2
+                                        //     Child Loop BB385_14 Depth 2
 	ldr	x10, [x9, #8]
 	ldr	w11, [x10, #12]
 	add	x13, x10, #64
@@ -16387,56 +16647,56 @@
 	ldr	w11, [x13, w11, sxtw #2]
 	add	w12, w12, #4
 	add	x12, x13, x12
-	cbz	w11, .LBB384_16
-.LBB384_14:                             // %B31
-                                        //   Parent Loop BB384_13 Depth=1
+	cbz	w11, .LBB385_16
+.LBB385_14:                             // %B31
+                                        //   Parent Loop BB385_13 Depth=1
                                         // =>  This Inner Loop Header: Depth=2
 	lsl	w13, w11, #3
 	sub	w13, w13, #8
 	add	x13, x12, x13
 	ldp	w13, w14, [x13]
 	cmp	w0, w14
-	b.eq	.LBB384_18
+	b.eq	.LBB385_18
 // %bb.15:                              // %B36
-                                        //   in Loop: Header=BB384_14 Depth=2
+                                        //   in Loop: Header=BB385_14 Depth=2
 	and	w11, w13, #0x3ffffff
-	cbnz	w11, .LBB384_14
-.LBB384_16:                             // %B22
-                                        //   in Loop: Header=BB384_13 Depth=1
+	cbnz	w11, .LBB385_14
+.LBB385_16:                             // %B22
+                                        //   in Loop: Header=BB385_13 Depth=1
 	ldrb	w9, [x9, #5]
-	tbnz	w9, #2, .LBB384_4
+	tbnz	w9, #2, .LBB385_4
 // %bb.17:                              // %B25
-                                        //   in Loop: Header=BB384_13 Depth=1
+                                        //   in Loop: Header=BB385_13 Depth=1
 	ldr	x9, [x10, #32]
-	cbnz	x9, .LBB384_13
-	b	.LBB384_5
-.LBB384_18:                             // %B33
+	cbnz	x9, .LBB385_13
+	b	.LBB385_5
+.LBB385_18:                             // %B33
 	lsr	w8, w13, #30
-	cbnz	w8, .LBB384_4
+	cbnz	w8, .LBB385_4
 // %bb.19:                              // %B34
 	ldr	x8, [x9, #16]
 	sub	w9, w11, #1
 	ldr	x8, [x8, w9, sxtw #3]
-	b	.LBB384_5
-.LBB384_20:                             // %B43
+	b	.LBB385_5
+.LBB385_20:                             // %B43
 	ldr	x9, [x9]
 	ldr	w9, [x9]
 	lsr	w9, w9, #30
 	cmp	w9, #1
-	b.eq	.LBB384_11
-	b	.LBB384_4
-.Lfunc_end384:
-	.size	.LSlowGetArrayEl_asm_h, .Lfunc_end384-.LSlowGetArrayEl_asm_h
+	b.eq	.LBB385_11
+	b	.LBB385_4
+.Lfunc_end385:
+	.size	.LSlowGetArrayEl_asm_h, .Lfunc_end385-.LSlowGetArrayEl_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function SlowPutArrayEl_asm_h
 	.type	.LSlowPutArrayEl_asm_h,@function
 .LSlowPutArrayEl_asm_h:                 // @SlowPutArrayEl_asm_h
 // %bb.0:                               // %B78
 	cmp	w0, #1
-	b.eq	.LBB385_4
+	b.eq	.LBB386_4
 // %bb.1:                               // %B78
 	cmp	w0, #2
-	b.ne	.LBB385_6
+	b.ne	.LBB386_6
 // %bb.2:                               // %B5
 	ldur	x1, [x20, #-24]
 	ldur	w2, [x20, #-16]
@@ -16445,67 +16705,67 @@
 	mov	w4, #32768                      // =0x8000
 	str	x20, [x23, #48]
 	bl	JS_SetArrayIntPropertyValue_GC
-	tbnz	w0, #31, .LBB385_5
-.LBB385_3:                              // %B7
+	tbnz	w0, #31, .LBB386_5
+.LBB386_3:                              // %B7
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #24
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB385_4:                              // %B1
+.LBB386_4:                              // %B1
 	ldur	x1, [x20, #-24]
 	ldur	x2, [x20, #-8]
 	mov	x0, x24
 	mov	w3, #32768                      // =0x8000
 	str	x20, [x23, #48]
 	bl	add_fast_array_element_gc
-	tbz	w0, #31, .LBB385_3
-.LBB385_5:                              // %B6
+	tbz	w0, #31, .LBB386_3
+.LBB386_5:                              // %B6
 	b	.Lexception_asm_h
-.LBB385_6:                              // %B8
+.LBB386_6:                              // %B8
 	ldur	x1, [x20, #-24]
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x1, x8
-	b.ne	.LBB385_10
+	b.ne	.LBB386_10
 // %bb.7:                               // %B74
 	ldrh	w8, [x1, #6]
 	cmp	w8, #1
-	b.ne	.LBB385_10
+	b.ne	.LBB386_10
 // %bb.8:                               // %B10
 	ldrb	w8, [x1, #5]
-	tbnz	w8, #2, .LBB385_10
+	tbnz	w8, #2, .LBB386_10
 // %bb.9:                               // %B17
 	ldur	x8, [x20, #-16]
 	mov	x10, #2                         // =0x2
 	movk	x10, #1, lsl #48
 	and	x9, x8, #0xffff000000000003
 	cmp	x9, x10
-	b.eq	.LBB385_12
-.LBB385_10:                             // %B13
+	b.eq	.LBB386_12
+.LBB386_10:                             // %B13
 	ldp	x2, x3, [x20, #-16]
 	mov	x0, x24
 	mov	w4, #32768                      // =0x8000
 	str	x20, [x23, #48]
 	bl	JS_SetPropertyValue_GC
-	tbz	w0, #31, .LBB385_3
+	tbz	w0, #31, .LBB386_3
 // %bb.11:                              // %B14
 	b	.Lexception_asm_h
-.LBB385_12:                             // %B69
+.LBB386_12:                             // %B69
 	and	x8, x8, #0xfffffffffffc
 	ldrb	w10, [x8, #7]
 	add	x9, x8, #8
-	tbnz	w10, #6, .LBB385_31
+	tbnz	w10, #6, .LBB386_31
 // %bb.13:                              // %B66
 	ldr	w9, [x9]
 	lsr	w9, w9, #30
 	cmp	w9, #1
-	b.ne	.LBB385_10
-.LBB385_14:                             // %B19
+	b.ne	.LBB386_10
+.LBB386_14:                             // %B19
 	ldr	x0, [x24, #8]
 	mov	x1, x8
 	bl	prim_get_interned_non_index_atom
 	ldur	x1, [x20, #-24]
-	cbz	w0, .LBB385_10
+	cbz	w0, .LBB386_10
 // %bb.15:                              // %B21
 	ldr	x9, [x1, #8]
 	ldr	w8, [x9, #12]
@@ -16516,28 +16776,28 @@
 	ldr	w10, [x12, w10, sxtw #2]
 	add	w11, w11, #4
 	add	x11, x12, x11
-	cbz	w10, .LBB385_18
-.LBB385_16:                             // %B31
+	cbz	w10, .LBB386_18
+.LBB386_16:                             // %B31
                                         // =>This Inner Loop Header: Depth=1
 	lsl	w12, w10, #3
 	sub	w12, w12, #8
 	add	x12, x11, x12
 	ldp	w12, w13, [x12]
 	cmp	w0, w13
-	b.eq	.LBB385_26
+	b.eq	.LBB386_26
 // %bb.17:                              // %B36
-                                        //   in Loop: Header=BB385_16 Depth=1
+                                        //   in Loop: Header=BB386_16 Depth=1
 	and	w10, w12, #0x3ffffff
-	cbnz	w10, .LBB385_16
-.LBB385_18:                             // %B62
+	cbnz	w10, .LBB386_16
+.LBB386_18:                             // %B62
 	ldr	w8, [x1, #4]
-	tbnz	w8, #10, .LBB385_10
+	tbnz	w8, #10, .LBB386_10
 // %bb.19:                              // %B38
 	ldr	x9, [x9, #32]
-	cbz	x9, .LBB385_25
-.LBB385_20:                             // %B40
+	cbz	x9, .LBB386_25
+.LBB386_20:                             // %B40
                                         // =>This Loop Header: Depth=1
-                                        //     Child Loop BB385_21 Depth 2
+                                        //     Child Loop BB386_21 Depth 2
 	ldr	x10, [x9, #8]
 	ldr	w11, [x10, #12]
 	add	x14, x10, #64
@@ -16546,53 +16806,53 @@
 	ldr	w12, [x14, w11, sxtw #2]
 	add	w11, w13, #4
 	add	x11, x14, x11
-	cbz	w12, .LBB385_23
-.LBB385_21:                             // %B43
-                                        //   Parent Loop BB385_20 Depth=1
+	cbz	w12, .LBB386_23
+.LBB386_21:                             // %B43
+                                        //   Parent Loop BB386_20 Depth=1
                                         // =>  This Inner Loop Header: Depth=2
 	lsl	w12, w12, #3
 	sub	w12, w12, #8
 	add	x12, x11, x12
 	ldp	w12, w13, [x12]
 	cmp	w0, w13
-	b.eq	.LBB385_32
+	b.eq	.LBB386_32
 // %bb.22:                              // %B52
-                                        //   in Loop: Header=BB385_21 Depth=2
+                                        //   in Loop: Header=BB386_21 Depth=2
 	and	w12, w12, #0x3ffffff
-	cbnz	w12, .LBB385_21
-.LBB385_23:                             // %B57
-                                        //   in Loop: Header=BB385_20 Depth=1
+	cbnz	w12, .LBB386_21
+.LBB386_23:                             // %B57
+                                        //   in Loop: Header=BB386_20 Depth=1
 	ldrb	w9, [x9, #5]
-	tbnz	w9, #2, .LBB385_10
+	tbnz	w9, #2, .LBB386_10
 // %bb.24:                              // %B54
-                                        //   in Loop: Header=BB385_20 Depth=1
+                                        //   in Loop: Header=BB386_20 Depth=1
 	ldr	x9, [x10, #32]
-	cbnz	x9, .LBB385_20
-.LBB385_25:                             // %B48
-	tbz	w8, #8, .LBB385_10
-	b	.LBB385_33
-.LBB385_26:                             // %B33
+	cbnz	x9, .LBB386_20
+.LBB386_25:                             // %B48
+	tbz	w8, #8, .LBB386_10
+	b	.LBB386_33
+.LBB386_26:                             // %B33
 	mov	w9, #-402653184                 // =0xe8000000
 	mov	w11, #134217728                 // =0x8000000
 	and	w9, w12, w9
 	cmp	w9, w11
-	b.ne	.LBB385_10
+	b.ne	.LBB386_10
 // %bb.27:                              // %B22
 	ldr	x9, [x1, #16]
 	sub	w10, w10, #1
 	str	x8, [x9, w10, sxtw #3]
 	ldrb	w9, [x24, #376]
-	cbz	w9, .LBB385_3
+	cbz	w9, .LBB386_3
 // %bb.28:                              // %B26
 	mov	w9, #65534                      // =0xfffe
 	cmp	x9, x8, lsr #48
-	b.eq	.LBB385_3
+	b.eq	.LBB386_3
 // %bb.29:                              // %B26
 	mov	x9, #-562949953421312           // =0xfffe000000000000
 	mov	x10, #-1688849860263936         // =0xfffa000000000000
 	add	x9, x8, x9
 	cmp	x9, x10
-	b.lo	.LBB385_3
+	b.lo	.LBB386_3
 // %bb.30:                              // %B28
 	mov	x0, x8
 	mov	x1, x24
@@ -16601,26 +16861,26 @@
 	sub	x20, x20, #24
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB385_31:                             // %B70
+.LBB386_31:                             // %B70
 	ldr	x9, [x9]
 	ldr	w9, [x9]
 	lsr	w9, w9, #30
 	cmp	w9, #1
-	b.eq	.LBB385_14
-	b	.LBB385_10
-.LBB385_32:                             // %B45
+	b.eq	.LBB386_14
+	b	.LBB386_10
+.LBB386_32:                             // %B45
 	mov	w9, #-402653184                 // =0xe8000000
 	mov	w10, #134217728                 // =0x8000000
 	and	w8, w8, #0x100
 	and	w9, w12, w9
 	cmp	w9, w10
 	ccmp	w8, #0, #4, eq
-	b.eq	.LBB385_10
-.LBB385_33:                             // %B49
+	b.eq	.LBB386_10
+.LBB386_33:                             // %B49
 	mov	w0, w0
 	b	.LFastAddNamedProperty_asm_h
-.Lfunc_end385:
-	.size	.LSlowPutArrayEl_asm_h, .Lfunc_end385-.LSlowPutArrayEl_asm_h
+.Lfunc_end386:
+	.size	.LSlowPutArrayEl_asm_h, .Lfunc_end386-.LSlowPutArrayEl_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function ThrowReferenceErrorUninitialized_asm_h
 	.type	.LThrowReferenceErrorUninitialized_asm_h,@function
@@ -16631,8 +16891,8 @@
 	str	x20, [x23, #48]
 	bl	JS_ThrowReferenceErrorUninitialized_GC
 	b	.Lexception_asm_h
-.Lfunc_end386:
-	.size	.LThrowReferenceErrorUninitialized_asm_h, .Lfunc_end386-.LThrowReferenceErrorUninitialized_asm_h
+.Lfunc_end387:
+	.size	.LThrowReferenceErrorUninitialized_asm_h, .Lfunc_end387-.LThrowReferenceErrorUninitialized_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function ThrowThisReferenceError_asm_h
 	.type	.LThrowThisReferenceError_asm_h,@function
@@ -16644,10 +16904,30 @@
 	str	x20, [x23, #48]
 	bl	LEPUS_ThrowReferenceError
 	b	.Lexception_asm_h
-.Lfunc_end387:
-	.size	.LThrowThisReferenceError_asm_h, .Lfunc_end387-.LThrowThisReferenceError_asm_h
+.Lfunc_end388:
+	.size	.LThrowThisReferenceError_asm_h, .Lfunc_end388-.LThrowThisReferenceError_asm_h
                                         // -- End function
 	.text
+	.p2align	2                               // -- Begin function PollInterrupts_spill_top0_asm_h
+	.type	.LPollInterrupts_spill_top0_asm_h,@function
+.LPollInterrupts_spill_top0_asm_h:      // @PollInterrupts_spill_top0_asm_h
+// %bb.0:                               // %B0
+	str	x22, [x20], #8
+	b	.LPollInterrupts_asm_h
+.Lfunc_end389:
+	.size	.LPollInterrupts_spill_top0_asm_h, .Lfunc_end389-.LPollInterrupts_spill_top0_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function PollInterrupts_spill_top0_top1_asm_h
+	.type	.LPollInterrupts_spill_top0_top1_asm_h,@function
+.LPollInterrupts_spill_top0_top1_asm_h: // @PollInterrupts_spill_top0_top1_asm_h
+// %bb.0:                               // %B0
+	mov	x8, x20
+	add	x20, x20, #16
+	stp	x22, x21, [x8]
+	b	.LPollInterrupts_asm_h
+.Lfunc_end390:
+	.size	.LPollInterrupts_spill_top0_top1_asm_h, .Lfunc_end390-.LPollInterrupts_spill_top0_top1_asm_h
+                                        // -- End function
 	.p2align	2                               // -- Begin function FastBuildArguments_asm_h
 	.type	.LFastBuildArguments_asm_h,@function
 .LFastBuildArguments_asm_h:             // @FastBuildArguments_asm_h
@@ -16657,14 +16937,14 @@
 	ldr	w9, [x23, #112]
 	str	x19, [sp, #24]                  // 8-byte Folded Spill
 	stp	x9, x20, [sp, #32]              // 16-byte Folded Spill
-	cbnz	w8, .LBB388_20
+	cbnz	w8, .LBB391_20
 // %bb.1:                               // %B63
 	ldr	x8, [x24, #400]
 	str	x8, [sp, #16]                   // 8-byte Folded Spill
-	cbz	x8, .LBB388_20
+	cbz	x8, .LBB391_20
 // %bb.2:                               // %B60
 	ldr	x8, [sp, #32]                   // 8-byte Folded Reload
-	cbz	w8, .LBB388_11
+	cbz	w8, .LBB391_11
 // %bb.3:                               // %B6
 	lsl	x20, x8, #3
 	ldr	x8, [sp, #40]                   // 8-byte Folded Reload
@@ -16673,7 +16953,7 @@
 	mov	x1, x20
 	str	x8, [x23, #48]
 	bl	prim_try_malloc_gc
-	cbz	x0, .LBB388_20
+	cbz	x0, .LBB391_20
 // %bb.4:                               // %B8.preheader
 	mov	x8, x0
 	mov	x19, x28
@@ -16683,32 +16963,32 @@
 	mov	x13, #-1688849860263936         // =0xfffa000000000000
 	mov	x20, x8
 	str	x8, [sp, #8]                    // 8-byte Folded Spill
-	b	.LBB388_6
-.LBB388_5:                              // %B13
-                                        //   in Loop: Header=BB388_6 Depth=1
+	b	.LBB391_6
+.LBB391_5:                              // %B13
+                                        //   in Loop: Header=BB391_6 Depth=1
 	add	x20, x20, #8
 	add	x19, x19, #8
-.LBB388_6:                              // %B8
+.LBB391_6:                              // %B8
                                         // =>This Inner Loop Header: Depth=1
 	cmp	x20, x10
-	b.ge	.LBB388_12
+	b.ge	.LBB391_12
 // %bb.7:                               // %B15
-                                        //   in Loop: Header=BB388_6 Depth=1
+                                        //   in Loop: Header=BB391_6 Depth=1
 	ldr	x8, [x19]
 	str	x8, [x20]
 	ldrb	w9, [x24, #376]
-	cbz	w9, .LBB388_5
+	cbz	w9, .LBB391_5
 // %bb.8:                               // %B11
-                                        //   in Loop: Header=BB388_6 Depth=1
+                                        //   in Loop: Header=BB391_6 Depth=1
 	cmp	x12, x8, lsr #48
-	b.eq	.LBB388_5
+	b.eq	.LBB391_5
 // %bb.9:                               // %B11
-                                        //   in Loop: Header=BB388_6 Depth=1
+                                        //   in Loop: Header=BB391_6 Depth=1
 	add	x9, x8, x11
 	cmp	x9, x13
-	b.lo	.LBB388_5
+	b.lo	.LBB391_5
 // %bb.10:                              // %B14
-                                        //   in Loop: Header=BB388_6 Depth=1
+                                        //   in Loop: Header=BB391_6 Depth=1
 	mov	x0, x8
 	mov	x1, x24
 	str	x10, [sp]                       // 8-byte Folded Spill
@@ -16717,10 +16997,10 @@
 	mov	x13, #-1688849860263936         // =0xfffa000000000000
 	mov	w12, #65534                     // =0xfffe
 	mov	x11, #-562949953421312          // =0xfffe000000000000
-	b	.LBB388_5
-.LBB388_11:
+	b	.LBB391_5
+.LBB391_11:
 	str	xzr, [sp, #8]                   // 8-byte Folded Spill
-.LBB388_12:                             // %B20
+.LBB391_12:                             // %B20
 	ldr	x8, [sp, #40]                   // 8-byte Folded Reload
 	mov	x0, x24
 	mov	w1, #16                         // =0x10
@@ -16728,17 +17008,17 @@
 	str	x8, [x23, #48]
 	bl	prim_try_malloc_gc
 	mov	x20, x0
-	cbz	x20, .LBB388_20
+	cbz	x20, .LBB391_20
 // %bb.13:                              // %B52
 	ldr	x19, [x24, #192]
 	str	x19, [x20]
 	ldrb	w8, [x24, #376]
-	cbnz	w8, .LBB388_22
-.LBB388_14:                             // %B46
+	cbnz	w8, .LBB391_22
+.LBB391_14:                             // %B46
 	str	x19, [x20, #8]
 	ldrb	w8, [x24, #376]
-	cbnz	w8, .LBB388_25
-.LBB388_15:                             // %B24
+	cbnz	w8, .LBB391_25
+.LBB391_15:                             // %B24
 	ldr	x8, [sp, #40]                   // 8-byte Folded Reload
 	mov	x0, x24
 	mov	w1, #88                         // =0x58
@@ -16746,7 +17026,7 @@
 	str	x8, [x23, #48]
 	bl	prim_try_malloc_gc
 	mov	x19, x0
-	cbz	x19, .LBB388_20
+	cbz	x19, .LBB391_20
 // %bb.16:                              // %B41
 	ldr	x9, [sp, #16]                   // 8-byte Folded Reload
 	ldr	w8, [x9]
@@ -16761,8 +17041,8 @@
 	add	x8, x19, #8
 	stlr	x9, [x8]
 	ldrb	w8, [x24, #376]
-	cbnz	w8, .LBB388_28
-.LBB388_17:                             // %B38
+	cbnz	w8, .LBB391_28
+.LBB391_17:                             // %B38
 	ldr	x10, [sp, #32]                  // 8-byte Folded Reload
 	mov	x9, x19
 	orr	x8, x10, #0xfffe000000000000
@@ -16774,12 +17054,12 @@
 	ldr	x8, [x24, #184]
 	str	x8, [x9, #8]
 	ldrb	w9, [x24, #376]
-	cbnz	w9, .LBB388_29
-.LBB388_18:                             // %B31
+	cbnz	w9, .LBB391_29
+.LBB391_18:                             // %B31
 	str	x20, [x19, #72]
 	ldrb	w8, [x24, #376]
-	cbnz	w8, .LBB388_32
-.LBB388_19:                             // %B4
+	cbnz	w8, .LBB391_32
+.LBB391_19:                             // %B4
 	ldr	x20, [sp, #40]                  // 8-byte Folded Reload
 	ldr	x9, [sp, #24]                   // 8-byte Folded Reload
 	str	x19, [x20], #8
@@ -16788,7 +17068,7 @@
 	ldr	x1, [x25, x8, lsl #3]
 	add	sp, sp, #48
 	br	x1
-.LBB388_20:                             // %B1
+.LBB391_20:                             // %B1
 	ldp	x1, x8, [sp, #32]               // 16-byte Folded Reload
 	mov	x0, x24
 	mov	x2, x28
@@ -16796,83 +17076,83 @@
 	str	x8, [x23, #48]
 	bl	js_build_arguments_gc
 	cmp	x0, #130
-	b.eq	.LBB388_35
+	b.eq	.LBB391_35
 // %bb.21:
 	mov	x19, x0
-	b	.LBB388_19
-.LBB388_22:                             // %B55
+	b	.LBB391_19
+.LBB391_22:                             // %B55
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x19, lsr #48
-	b.eq	.LBB388_14
+	b.eq	.LBB391_14
 // %bb.23:                              // %B55
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1688849860263936          // =0xfffa000000000000
 	add	x8, x19, x8
 	cmp	x8, x9
-	b.lo	.LBB388_14
+	b.lo	.LBB391_14
 // %bb.24:                              // %B57
 	mov	x0, x19
 	mov	x1, x24
 	bl	prim_WriteBarrierNoStore
-	b	.LBB388_14
-.LBB388_25:                             // %B49
+	b	.LBB391_14
+.LBB391_25:                             // %B49
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x19, lsr #48
-	b.eq	.LBB388_15
+	b.eq	.LBB391_15
 // %bb.26:                              // %B49
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1688849860263936          // =0xfffa000000000000
 	add	x8, x19, x8
 	cmp	x8, x9
-	b.lo	.LBB388_15
+	b.lo	.LBB391_15
 // %bb.27:                              // %B51
 	mov	x0, x19
 	mov	x1, x24
 	bl	prim_WriteBarrierNoStore
-	b	.LBB388_15
-.LBB388_28:                             // %B43
+	b	.LBB391_15
+.LBB391_28:                             // %B43
 	mov	x8, #-844424930131968           // =0xfffd000000000000
 	mov	x1, x24
 	orr	x0, x9, x8
 	bl	prim_WriteBarrierNoStore
-	b	.LBB388_17
-.LBB388_29:                             // %B27
+	b	.LBB391_17
+.LBB391_29:                             // %B27
 	mov	w9, #65534                      // =0xfffe
 	cmp	x9, x8, lsr #48
-	b.eq	.LBB388_18
+	b.eq	.LBB391_18
 // %bb.30:                              // %B27
 	mov	x9, #-562949953421312           // =0xfffe000000000000
 	mov	x10, #-1688849860263936         // =0xfffa000000000000
 	add	x9, x8, x9
 	cmp	x9, x10
-	b.lo	.LBB388_18
+	b.lo	.LBB391_18
 // %bb.31:                              // %B37
 	mov	x0, x8
 	mov	x1, x24
 	bl	prim_WriteBarrierNoStore
-	b	.LBB388_18
-.LBB388_32:                             // %B34
+	b	.LBB391_18
+.LBB391_32:                             // %B34
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x20, lsr #48
-	b.eq	.LBB388_19
+	b.eq	.LBB391_19
 // %bb.33:                              // %B34
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1688849860263936          // =0xfffa000000000000
 	add	x8, x20, x8
 	cmp	x8, x9
-	b.lo	.LBB388_19
+	b.lo	.LBB391_19
 // %bb.34:                              // %B36
 	mov	x0, x20
 	mov	x1, x24
 	bl	prim_WriteBarrierNoStore
-	b	.LBB388_19
-.LBB388_35:                             // %B2
+	b	.LBB391_19
+.LBB391_35:                             // %B2
 	ldr	x19, [sp, #24]                  // 8-byte Folded Reload
 	ldr	x20, [sp, #40]                  // 8-byte Folded Reload
 	add	sp, sp, #48
 	b	.Lexception_asm_h
-.Lfunc_end388:
-	.size	.LFastBuildArguments_asm_h, .Lfunc_end388-.LFastBuildArguments_asm_h
+.Lfunc_end391:
+	.size	.LFastBuildArguments_asm_h, .Lfunc_end391-.LFastBuildArguments_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function FastCallDerivedConstructor_asm_h
 	.type	.LFastCallDerivedConstructor_asm_h,@function
@@ -16895,7 +17175,7 @@
 	ldr	x20, [x23, #48]
 	ldr	x28, [x23, #16]
 	ldr	x26, [x23, #96]
-	b.eq	.LBB389_2
+	b.eq	.LBB392_2
 // %bb.1:                               // %B4
 	ldurh	w8, [x19, #-2]
 	sub	x8, x20, x8, lsl #3
@@ -16904,10 +17184,10 @@
 	ldrb	w9, [x19], #1
 	ldr	x1, [x25, x9, lsl #3]
 	br	x1
-.LBB389_2:                              // %B3
+.LBB392_2:                              // %B3
 	b	.Lexception_asm_h
-.Lfunc_end389:
-	.size	.LFastCallDerivedConstructor_asm_h, .Lfunc_end389-.LFastCallDerivedConstructor_asm_h
+.Lfunc_end392:
+	.size	.LFastCallDerivedConstructor_asm_h, .Lfunc_end392-.LFastCallDerivedConstructor_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function invalid_0_asm_h
 	.type	.Linvalid_0_asm_h,@function
@@ -16925,28 +17205,28 @@
 	add	w2, w8, w19
 	bl	LEPUS_ThrowInternalError
 	b	.Lexception_asm_h
-.Lfunc_end390:
-	.size	.Linvalid_0_asm_h, .Lfunc_end390-.Linvalid_0_asm_h
+.Lfunc_end393:
+	.size	.Linvalid_0_asm_h, .Lfunc_end393-.Linvalid_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function push_atom_value_0_asm_h
 	.type	.Lpush_atom_value_0_asm_h,@function
 .Lpush_atom_value_0_asm_h:              // @push_atom_value_0_asm_h
 // %bb.0:                               // %B13
 	ldr	w1, [x19]
-	tbnz	w1, #31, .LBB391_5
+	tbnz	w1, #31, .LBB394_5
 // %bb.1:                               // %B1
 	ldr	x8, [x24, #8]
 	ldr	x8, [x8, #64]
 	ldr	x8, [x8, x1, lsl #3]
 	ldrb	w10, [x8, #7]
 	add	x9, x8, #8
-	tbnz	w10, #6, .LBB391_4
+	tbnz	w10, #6, .LBB394_4
 // %bb.2:                               // %B4
 	ldr	w9, [x9]
 	lsr	w9, w9, #30
 	cmp	w9, #1
-	b.ne	.LBB391_5
-.LBB391_3:                              // %B7
+	b.ne	.LBB394_5
+.LBB394_3:                              // %B7
 	ldrb	w9, [x19, #4]
 	add	x19, x19, #5
 	add	x9, x25, x9, lsl #3
@@ -16955,20 +17235,20 @@
 	movk	x9, #1, lsl #48
 	orr	x22, x8, x9
 	br	x1
-.LBB391_4:                              // %B2
+.LBB394_4:                              // %B2
 	ldr	x9, [x9]
 	ldr	w9, [x9]
 	lsr	w9, w9, #30
 	cmp	w9, #1
-	b.eq	.LBB391_3
-.LBB391_5:                              // %B10
+	b.eq	.LBB394_3
+.LBB394_5:                              // %B10
 	mov	x0, x24
 	mov	w2, wzr
 	str	x20, [x23, #48]
                                         // kill: def $w1 killed $w1 killed $x1
 	bl	__JS_AtomToValue_GC
 	cmp	x0, #130
-	b.eq	.LBB391_7
+	b.eq	.LBB394_7
 // %bb.6:                               // %B12
 	ldrb	w8, [x19, #4]
 	add	x19, x19, #5
@@ -16976,10 +17256,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB391_7:                              // %B11
+.LBB394_7:                              // %B11
 	b	.Lexception_asm_h
-.Lfunc_end391:
-	.size	.Lpush_atom_value_0_asm_h, .Lfunc_end391-.Lpush_atom_value_0_asm_h
+.Lfunc_end394:
+	.size	.Lpush_atom_value_0_asm_h, .Lfunc_end394-.Lpush_atom_value_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function private_symbol_0_asm_h
 	.type	.Lprivate_symbol_0_asm_h,@function
@@ -16991,7 +17271,7 @@
 	str	x20, [x23, #48]
 	bl	JS_NewSymbolFromAtom_GC
 	cmp	x0, #130
-	b.eq	.LBB392_2
+	b.eq	.LBB395_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #4]
 	add	x19, x19, #5
@@ -16999,10 +17279,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB392_2:                              // %B2
+.LBB395_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end392:
-	.size	.Lprivate_symbol_0_asm_h, .Lfunc_end392-.Lprivate_symbol_0_asm_h
+.Lfunc_end395:
+	.size	.Lprivate_symbol_0_asm_h, .Lfunc_end395-.Lprivate_symbol_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function special_object_0_asm_h
 	.type	.Lspecial_object_0_asm_h,@function
@@ -17010,12 +17290,12 @@
 // %bb.0:                               // %B12
 	ldrb	w8, [x19]
 	cmp	w8, #2
-	b.gt	.LBB393_4
+	b.gt	.LBB396_4
 // %bb.1:                               // %B12
-	cbz	w8, .LBB393_7
+	cbz	w8, .LBB396_7
 // %bb.2:                               // %B12
 	cmp	w8, #2
-	b.ne	.LBB393_9
+	b.ne	.LBB396_9
 // %bb.3:                               // %B15
 	ldr	x8, [x23, #8]
 	ldrb	w9, [x19, #1]
@@ -17024,12 +17304,12 @@
 	add	x9, x25, x9, lsl #3
 	ldr	x1, [x9, #1944]
 	br	x1
-.LBB393_4:                              // %B12
+.LBB396_4:                              // %B12
 	cmp	w8, #3
-	b.eq	.LBB393_8
+	b.eq	.LBB396_8
 // %bb.5:                               // %B12
 	cmp	w8, #4
-	b.ne	.LBB393_11
+	b.ne	.LBB396_11
 // %bb.6:                               // %B6
 	ldr	x8, [x23, #8]
 	mov	w9, #18                         // =0x12
@@ -17042,9 +17322,9 @@
 	add	x9, x25, x9, lsl #3
 	ldr	x1, [x9, #1944]
 	br	x1
-.LBB393_7:                              // %B13
+.LBB396_7:                              // %B13
 	b	.LFastBuildArguments_asm_h
-.LBB393_8:                              // %B16
+.LBB396_8:                              // %B16
 	ldr	x8, [x23, #88]
 	ldrb	w9, [x19, #1]
 	add	x19, x19, #2
@@ -17052,7 +17332,7 @@
 	add	x9, x25, x9, lsl #3
 	ldr	x1, [x9, #1944]
 	br	x1
-.LBB393_9:                              // %B2
+.LBB396_9:                              // %B2
 	ldr	x8, [x23, #8]
 	ldr	w1, [x23, #112]
 	mov	x0, x24
@@ -17065,8 +17345,8 @@
 	csel	w4, w8, w1, lt
 	bl	js_build_mapped_arguments_gc
 	cmp	x0, #130
-	b.eq	.LBB393_12
-.LBB393_10:
+	b.eq	.LBB396_12
+.LBB396_10:
 	mov	x8, x0
 	ldrb	w9, [x19, #1]
 	add	x19, x19, #2
@@ -17074,17 +17354,17 @@
 	add	x9, x25, x9, lsl #3
 	ldr	x1, [x9, #1944]
 	br	x1
-.LBB393_11:                             // %B9
+.LBB396_11:                             // %B9
 	mov	x0, x24
 	mov	w1, #2                          // =0x2
 	str	x20, [x23, #48]
 	bl	JS_NewObjectProto_GC
 	cmp	x0, #130
-	b.ne	.LBB393_10
-.LBB393_12:                             // %B10
+	b.ne	.LBB396_10
+.LBB396_12:                             // %B10
 	b	.Lexception_asm_h
-.Lfunc_end393:
-	.size	.Lspecial_object_0_asm_h, .Lfunc_end393-.Lspecial_object_0_asm_h
+.Lfunc_end396:
+	.size	.Lspecial_object_0_asm_h, .Lfunc_end396-.Lspecial_object_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rest_0_asm_h
 	.type	.Lrest_0_asm_h,@function
@@ -17097,7 +17377,7 @@
 	str	x20, [x23, #48]
 	bl	js_build_rest_gc
 	cmp	x0, #130
-	b.eq	.LBB394_2
+	b.eq	.LBB397_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #2]
 	add	x19, x19, #3
@@ -17105,10 +17385,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB394_2:                              // %B2
+.LBB397_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end394:
-	.size	.Lrest_0_asm_h, .Lfunc_end394-.Lrest_0_asm_h
+.Lfunc_end397:
+	.size	.Lrest_0_asm_h, .Lfunc_end397-.Lrest_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function nip1_0_asm_h
 	.type	.Lnip1_0_asm_h,@function
@@ -17121,8 +17401,8 @@
 	sub	x8, x20, #24
 	mov	x20, x8
 	br	x1
-.Lfunc_end395:
-	.size	.Lnip1_0_asm_h, .Lfunc_end395-.Lnip1_0_asm_h
+.Lfunc_end398:
+	.size	.Lnip1_0_asm_h, .Lfunc_end398-.Lnip1_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function dup2_0_asm_h
 	.type	.Ldup2_0_asm_h,@function
@@ -17133,8 +17413,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end396:
-	.size	.Ldup2_0_asm_h, .Lfunc_end396-.Ldup2_0_asm_h
+.Lfunc_end399:
+	.size	.Ldup2_0_asm_h, .Lfunc_end399-.Ldup2_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function dup3_0_asm_h
 	.type	.Ldup3_0_asm_h,@function
@@ -17147,8 +17427,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end397:
-	.size	.Ldup3_0_asm_h, .Lfunc_end397-.Ldup3_0_asm_h
+.Lfunc_end400:
+	.size	.Ldup3_0_asm_h, .Lfunc_end400-.Ldup3_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function insert2_0_asm_h
 	.type	.Linsert2_0_asm_h,@function
@@ -17164,8 +17444,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x2, [x8, #3888]
 	br	x2
-.Lfunc_end398:
-	.size	.Linsert2_0_asm_h, .Lfunc_end398-.Linsert2_0_asm_h
+.Lfunc_end401:
+	.size	.Linsert2_0_asm_h, .Lfunc_end401-.Linsert2_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function insert3_0_asm_h
 	.type	.Linsert3_0_asm_h,@function
@@ -17181,8 +17461,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end399:
-	.size	.Linsert3_0_asm_h, .Lfunc_end399-.Linsert3_0_asm_h
+.Lfunc_end402:
+	.size	.Linsert3_0_asm_h, .Lfunc_end402-.Linsert3_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function insert4_0_asm_h
 	.type	.Linsert4_0_asm_h,@function
@@ -17200,8 +17480,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x2, [x8, #3888]
 	br	x2
-.Lfunc_end400:
-	.size	.Linsert4_0_asm_h, .Lfunc_end400-.Linsert4_0_asm_h
+.Lfunc_end403:
+	.size	.Linsert4_0_asm_h, .Lfunc_end403-.Linsert4_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function perm3_0_asm_h
 	.type	.Lperm3_0_asm_h,@function
@@ -17215,8 +17495,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end401:
-	.size	.Lperm3_0_asm_h, .Lfunc_end401-.Lperm3_0_asm_h
+.Lfunc_end404:
+	.size	.Lperm3_0_asm_h, .Lfunc_end404-.Lperm3_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function perm4_0_asm_h
 	.type	.Lperm4_0_asm_h,@function
@@ -17230,8 +17510,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end402:
-	.size	.Lperm4_0_asm_h, .Lfunc_end402-.Lperm4_0_asm_h
+.Lfunc_end405:
+	.size	.Lperm4_0_asm_h, .Lfunc_end405-.Lperm4_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function perm5_0_asm_h
 	.type	.Lperm5_0_asm_h,@function
@@ -17247,8 +17527,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end403:
-	.size	.Lperm5_0_asm_h, .Lfunc_end403-.Lperm5_0_asm_h
+.Lfunc_end406:
+	.size	.Lperm5_0_asm_h, .Lfunc_end406-.Lperm5_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function swap2_0_asm_h
 	.type	.Lswap2_0_asm_h,@function
@@ -17263,8 +17543,8 @@
 	add	x10, x25, x10, lsl #3
 	ldr	x1, [x10, #3888]
 	br	x1
-.Lfunc_end404:
-	.size	.Lswap2_0_asm_h, .Lfunc_end404-.Lswap2_0_asm_h
+.Lfunc_end407:
+	.size	.Lswap2_0_asm_h, .Lfunc_end407-.Lswap2_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rot3l_0_asm_h
 	.type	.Lrot3l_0_asm_h,@function
@@ -17280,8 +17560,8 @@
 	add	x9, x25, x9, lsl #3
 	ldr	x1, [x9, #3888]
 	br	x1
-.Lfunc_end405:
-	.size	.Lrot3l_0_asm_h, .Lfunc_end405-.Lrot3l_0_asm_h
+.Lfunc_end408:
+	.size	.Lrot3l_0_asm_h, .Lfunc_end408-.Lrot3l_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rot3r_0_asm_h
 	.type	.Lrot3r_0_asm_h,@function
@@ -17296,8 +17576,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end406:
-	.size	.Lrot3r_0_asm_h, .Lfunc_end406-.Lrot3r_0_asm_h
+.Lfunc_end409:
+	.size	.Lrot3r_0_asm_h, .Lfunc_end409-.Lrot3r_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rot4l_0_asm_h
 	.type	.Lrot4l_0_asm_h,@function
@@ -17312,8 +17592,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end407:
-	.size	.Lrot4l_0_asm_h, .Lfunc_end407-.Lrot4l_0_asm_h
+.Lfunc_end410:
+	.size	.Lrot4l_0_asm_h, .Lfunc_end410-.Lrot4l_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rot5l_0_asm_h
 	.type	.Lrot5l_0_asm_h,@function
@@ -17331,8 +17611,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end408:
-	.size	.Lrot5l_0_asm_h, .Lfunc_end408-.Lrot5l_0_asm_h
+.Lfunc_end411:
+	.size	.Lrot5l_0_asm_h, .Lfunc_end411-.Lrot5l_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function tail_call_0_asm_h
 	.type	.Ltail_call_0_asm_h,@function
@@ -17349,18 +17629,18 @@
 	mov	x20, x8
 	bl	.Lcommon_call_asm_h
 	cmp	x0, #130
-	b.eq	.LBB409_2
+	b.eq	.LBB412_2
 // %bb.1:                               // %B4
 	ldr	x26, [x23, #96]
 	mov	x19, xzr
 	mov	x20, xzr
 	b	.Lcommon_return_asm_h
-.LBB409_2:                              // %B3
+.LBB412_2:                              // %B3
 	mov	x19, xzr
 	mov	x20, xzr
 	b	.Lexception_asm_h
-.Lfunc_end409:
-	.size	.Ltail_call_0_asm_h, .Lfunc_end409-.Ltail_call_0_asm_h
+.Lfunc_end412:
+	.size	.Ltail_call_0_asm_h, .Lfunc_end412-.Ltail_call_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function tail_call_method_0_asm_h
 	.type	.Ltail_call_method_0_asm_h,@function
@@ -17376,18 +17656,18 @@
 	mov	x20, x8
 	bl	.Lcommon_call_asm_h
 	cmp	x0, #130
-	b.eq	.LBB410_2
+	b.eq	.LBB413_2
 // %bb.1:                               // %B4
 	ldr	x26, [x23, #96]
 	mov	x19, xzr
 	mov	x20, xzr
 	b	.Lcommon_return_asm_h
-.LBB410_2:                              // %B3
+.LBB413_2:                              // %B3
 	mov	x19, xzr
 	mov	x20, xzr
 	b	.Lexception_asm_h
-.Lfunc_end410:
-	.size	.Ltail_call_method_0_asm_h, .Lfunc_end410-.Ltail_call_method_0_asm_h
+.Lfunc_end413:
+	.size	.Ltail_call_method_0_asm_h, .Lfunc_end413-.Ltail_call_method_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function apply_0_asm_h
 	.type	.Lapply_0_asm_h,@function
@@ -17403,7 +17683,7 @@
 	str	x3, [sp, #8]                    // 8-byte Folded Spill
 	bl	js_function_apply_gc
 	cmp	x0, #130
-	b.eq	.LBB411_2
+	b.eq	.LBB414_2
 // %bb.1:                               // %B3
 	ldr	x20, [sp, #8]                   // 8-byte Folded Reload
 	stur	x0, [x20, #-8]
@@ -17412,11 +17692,11 @@
 	ldr	x1, [x25, x8, lsl #3]
 	add	sp, sp, #16
 	br	x1
-.LBB411_2:                              // %B2
+.LBB414_2:                              // %B2
 	add	sp, sp, #16
 	b	.Lexception_asm_h
-.Lfunc_end411:
-	.size	.Lapply_0_asm_h, .Lfunc_end411-.Lapply_0_asm_h
+.Lfunc_end414:
+	.size	.Lapply_0_asm_h, .Lfunc_end414-.Lapply_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_ctor_return_0_asm_h
 	.type	.Lcheck_ctor_return_0_asm_h,@function
@@ -17426,10 +17706,10 @@
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x22, x8
-	b.eq	.LBB412_3
+	b.eq	.LBB415_3
 // %bb.1:                               // %B2
 	cmp	x22, #18
-	b.ne	.LBB412_4
+	b.ne	.LBB415_4
 // %bb.2:                               // %B4
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
@@ -17437,22 +17717,22 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB412_3:                              // %B6
+.LBB415_3:                              // %B6
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
 	mov	w21, #6                         // =0x6
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB412_4:                              // %B3
+.LBB415_4:                              // %B3
 	adrp	x1, .L__unnamed_3
 	add	x1, x1, :lo12:.L__unnamed_3
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	LEPUS_ThrowTypeError
 	b	.Lexception_asm_h
-.Lfunc_end412:
-	.size	.Lcheck_ctor_return_0_asm_h, .Lfunc_end412-.Lcheck_ctor_return_0_asm_h
+.Lfunc_end415:
+	.size	.Lcheck_ctor_return_0_asm_h, .Lfunc_end415-.Lcheck_ctor_return_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_ctor_0_asm_h
 	.type	.Lcheck_ctor_0_asm_h,@function
@@ -17460,20 +17740,20 @@
 // %bb.0:                               // %B2
 	ldr	x8, [x23, #88]
 	cmp	x8, #18
-	b.eq	.LBB413_2
+	b.eq	.LBB416_2
 // %bb.1:                               // %B4
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB413_2:                              // %B3
+.LBB416_2:                              // %B3
 	adrp	x1, .L__unnamed_4
 	add	x1, x1, :lo12:.L__unnamed_4
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	LEPUS_ThrowTypeError
 	b	.Lexception_asm_h
-.Lfunc_end413:
-	.size	.Lcheck_ctor_0_asm_h, .Lfunc_end413-.Lcheck_ctor_0_asm_h
+.Lfunc_end416:
+	.size	.Lcheck_ctor_0_asm_h, .Lfunc_end416-.Lcheck_ctor_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_brand_0_asm_h
 	.type	.Lcheck_brand_0_asm_h,@function
@@ -17485,17 +17765,17 @@
 	mov	x1, x22
 	mov	x2, x21
 	bl	JS_CheckBrand_GC
-	tbnz	w0, #31, .LBB414_2
+	tbnz	w0, #31, .LBB417_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB414_2:                              // %B2
+.LBB417_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end414:
-	.size	.Lcheck_brand_0_asm_h, .Lfunc_end414-.Lcheck_brand_0_asm_h
+.Lfunc_end417:
+	.size	.Lcheck_brand_0_asm_h, .Lfunc_end417-.Lcheck_brand_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function add_brand_0_asm_h
 	.type	.Ladd_brand_0_asm_h,@function
@@ -17507,16 +17787,16 @@
 	mov	x1, x22
 	mov	x2, x21
 	bl	JS_AddBrand_GC
-	tbnz	w0, #31, .LBB415_2
+	tbnz	w0, #31, .LBB418_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB415_2:                              // %B2
+.LBB418_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end415:
-	.size	.Ladd_brand_0_asm_h, .Lfunc_end415-.Ladd_brand_0_asm_h
+.Lfunc_end418:
+	.size	.Ladd_brand_0_asm_h, .Lfunc_end418-.Ladd_brand_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function return_async_0_asm_h
 	.type	.Lreturn_async_0_asm_h,@function
@@ -17526,8 +17806,8 @@
 	mov	w0, #18                         // =0x12
 	str	x20, [x23, #48]
 	b	.Lcommon_return_direct_asm_h
-.Lfunc_end416:
-	.size	.Lreturn_async_0_asm_h, .Lfunc_end416-.Lreturn_async_0_asm_h
+.Lfunc_end419:
+	.size	.Lreturn_async_0_asm_h, .Lfunc_end419-.Lreturn_async_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function throw_0_asm_h
 	.type	.Lthrow_0_asm_h,@function
@@ -17538,8 +17818,8 @@
 	str	x20, [x23, #48]
 	bl	LEPUS_Throw
 	b	.Lexception_asm_h
-.Lfunc_end417:
-	.size	.Lthrow_0_asm_h, .Lfunc_end417-.Lthrow_0_asm_h
+.Lfunc_end420:
+	.size	.Lthrow_0_asm_h, .Lfunc_end420-.Lthrow_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function throw_var_0_asm_h
 	.type	.Lthrow_var_0_asm_h,@function
@@ -17549,65 +17829,65 @@
 	ldr	w2, [x19]
 	str	x20, [x23, #48]
 	cmp	w8, #2
-	b.gt	.LBB418_5
+	b.gt	.LBB421_5
 // %bb.1:                               // %B3
-	cbz	w8, .LBB418_9
+	cbz	w8, .LBB421_9
 // %bb.2:                               // %B3
 	cmp	w8, #1
-	b.eq	.LBB418_12
+	b.eq	.LBB421_12
 // %bb.3:                               // %B3
 	cmp	w8, #2
-	b.ne	.LBB418_11
+	b.ne	.LBB421_11
 // %bb.4:                               // %B6
 	mov	x0, x24
 	mov	w1, w2
 	bl	JS_ThrowReferenceErrorUninitialized_GC
 	b	.Lexception_asm_h
-.LBB418_5:                              // %B3
+.LBB421_5:                              // %B3
 	cmp	w8, #3
-	b.eq	.LBB418_10
+	b.eq	.LBB421_10
 // %bb.6:                               // %B3
 	cmp	w8, #4
-	b.eq	.LBB418_13
+	b.eq	.LBB421_13
 // %bb.7:                               // %B3
 	cmp	w8, #5
-	b.ne	.LBB418_11
+	b.ne	.LBB421_11
 // %bb.8:                               // %B9
 	adrp	x1, .L__unnamed_5
 	add	x1, x1, :lo12:.L__unnamed_5
 	mov	x0, x24
 	bl	LEPUS_ThrowReferenceError
 	b	.Lexception_asm_h
-.LBB418_9:                              // %B4
+.LBB421_9:                              // %B4
 	mov	x0, x24
 	mov	w1, #16384                      // =0x4000
 	bl	JS_ThrowTypeErrorReadOnly
 	b	.Lexception_asm_h
-.LBB418_10:                             // %B7
+.LBB421_10:                             // %B7
 	adrp	x1, .L__unnamed_6
 	add	x1, x1, :lo12:.L__unnamed_6
 	mov	x0, x24
 	bl	LEPUS_ThrowReferenceError
 	b	.Lexception_asm_h
-.LBB418_11:                             // %B10
+.LBB421_11:                             // %B10
 	adrp	x1, .L__unnamed_7
 	add	x1, x1, :lo12:.L__unnamed_7
 	mov	x0, x24
 	bl	LEPUS_ThrowInternalError
 	b	.Lexception_asm_h
-.LBB418_12:                             // %B5
+.LBB421_12:                             // %B5
 	mov	x0, x24
 	mov	w1, w2
 	bl	JS_ThrowSyntaxErrorVarRedeclaration_GC
 	b	.Lexception_asm_h
-.LBB418_13:                             // %B8
+.LBB421_13:                             // %B8
 	adrp	x1, .L__unnamed_8
 	add	x1, x1, :lo12:.L__unnamed_8
 	mov	x0, x24
 	bl	LEPUS_ThrowTypeError
 	b	.Lexception_asm_h
-.Lfunc_end418:
-	.size	.Lthrow_var_0_asm_h, .Lfunc_end418-.Lthrow_var_0_asm_h
+.Lfunc_end421:
+	.size	.Lthrow_var_0_asm_h, .Lfunc_end421-.Lthrow_var_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function eval_0_asm_h
 	.type	.Leval_0_asm_h,@function
@@ -17620,17 +17900,17 @@
 	sub	w1, w8, #1
 	bl	prim_js_op_eval_gc
 	cmp	x0, #130
-	b.eq	.LBB419_2
+	b.eq	.LBB422_2
 // %bb.1:                               // %B3
 	stur	x0, [x20, #-8]
 	ldrb	w8, [x19, #2]
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB419_2:                              // %B2
+.LBB422_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end419:
-	.size	.Leval_0_asm_h, .Lfunc_end419-.Leval_0_asm_h
+.Lfunc_end422:
+	.size	.Leval_0_asm_h, .Lfunc_end422-.Leval_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function regexp_0_asm_h
 	.type	.Lregexp_0_asm_h,@function
@@ -17644,7 +17924,7 @@
 	mov	x3, x21
 	bl	js_regexp_constructor_internal_gc
 	cmp	x0, #130
-	b.eq	.LBB420_2
+	b.eq	.LBB423_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
@@ -17652,10 +17932,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB420_2:                              // %B2
+.LBB423_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end420:
-	.size	.Lregexp_0_asm_h, .Lfunc_end420-.Lregexp_0_asm_h
+.Lfunc_end423:
+	.size	.Lregexp_0_asm_h, .Lfunc_end423-.Lregexp_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_super_ctor_0_asm_h
 	.type	.Lget_super_ctor_0_asm_h,@function
@@ -17667,7 +17947,7 @@
 	mov	x1, x22
 	bl	primjs_get_super_ctor_gc
 	cmp	x0, #130
-	b.eq	.LBB421_2
+	b.eq	.LBB424_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
@@ -17675,10 +17955,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB421_2:                              // %B2
+.LBB424_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end421:
-	.size	.Lget_super_ctor_0_asm_h, .Lfunc_end421-.Lget_super_ctor_0_asm_h
+.Lfunc_end424:
+	.size	.Lget_super_ctor_0_asm_h, .Lfunc_end424-.Lget_super_ctor_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_super_0_asm_h
 	.type	.Lget_super_0_asm_h,@function
@@ -17690,7 +17970,7 @@
 	mov	x1, x22
 	bl	JS_GetPrototype_GC
 	cmp	x0, #130
-	b.eq	.LBB422_2
+	b.eq	.LBB425_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
@@ -17698,10 +17978,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB422_2:                              // %B2
+.LBB425_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end422:
-	.size	.Lget_super_0_asm_h, .Lfunc_end422-.Lget_super_0_asm_h
+.Lfunc_end425:
+	.size	.Lget_super_0_asm_h, .Lfunc_end425-.Lget_super_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function import_0_asm_h
 	.type	.Limport_0_asm_h,@function
@@ -17713,7 +17993,7 @@
 	mov	x1, x22
 	bl	js_dynamic_import
 	cmp	x0, #130
-	b.eq	.LBB423_2
+	b.eq	.LBB426_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
@@ -17721,10 +18001,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB423_2:                              // %B2
+.LBB426_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end423:
-	.size	.Limport_0_asm_h, .Lfunc_end423-.Limport_0_asm_h
+.Lfunc_end426:
+	.size	.Limport_0_asm_h, .Lfunc_end426-.Limport_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_var_0_asm_h
 	.type	.Lcheck_var_0_asm_h,@function
@@ -17734,7 +18014,7 @@
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	JS_CheckGlobalVar_GC
-	tbnz	w0, #31, .LBB424_2
+	tbnz	w0, #31, .LBB427_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #4]
 	cmp	w0, #0
@@ -17744,10 +18024,10 @@
 	mov	w8, #6                          // =0x6
 	cinc	x22, x8, ne
 	br	x1
-.LBB424_2:                              // %B2
+.LBB427_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end424:
-	.size	.Lcheck_var_0_asm_h, .Lfunc_end424-.Lcheck_var_0_asm_h
+.Lfunc_end427:
+	.size	.Lcheck_var_0_asm_h, .Lfunc_end427-.Lcheck_var_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_init_0_asm_h
 	.type	.Lput_var_init_0_asm_h,@function
@@ -17760,17 +18040,17 @@
 	str	x20, [x23, #48]
 	mov	x2, x22
 	bl	JS_SetGlobalVar_GC
-	tbnz	w0, #31, .LBB425_2
+	tbnz	w0, #31, .LBB428_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #4]
 	sub	x20, x20, #8
 	add	x19, x19, #5
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB425_2:                              // %B2
+.LBB428_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end425:
-	.size	.Lput_var_init_0_asm_h, .Lfunc_end425-.Lput_var_init_0_asm_h
+.Lfunc_end428:
+	.size	.Lput_var_init_0_asm_h, .Lfunc_end428-.Lput_var_init_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_strict_0_asm_h
 	.type	.Lput_var_strict_0_asm_h,@function
@@ -17779,7 +18059,7 @@
 	ldp	x22, x21, [x20, #-16]
 	ldr	w1, [x19]
 	cmp	x22, #7
-	b.ne	.LBB426_11
+	b.ne	.LBB429_11
 // %bb.1:                               // %B46
 	ldr	x8, [x24, #216]
 	ldr	x9, [x8, #8]
@@ -17790,20 +18070,20 @@
 	ldr	w9, [x12, w9, sxtw #2]
 	add	w10, w11, #4
 	add	x10, x12, x10
-	cbz	w9, .LBB426_4
-.LBB426_2:                              // %B36
+	cbz	w9, .LBB429_4
+.LBB429_2:                              // %B36
                                         // =>This Inner Loop Header: Depth=1
 	lsl	w11, w9, #3
 	sub	w11, w11, #8
 	add	x11, x10, x11
 	ldp	w11, w12, [x11]
 	cmp	w1, w12
-	b.eq	.LBB426_7
+	b.eq	.LBB429_7
 // %bb.3:                               // %B38
-                                        //   in Loop: Header=BB426_2 Depth=1
+                                        //   in Loop: Header=BB429_2 Depth=1
 	and	w9, w11, #0x3ffffff
-	cbnz	w9, .LBB426_2
-.LBB426_4:                              // %B40
+	cbnz	w9, .LBB429_2
+.LBB429_4:                              // %B40
 	ldr	x8, [x24, #208]
 	ldr	x9, [x8, #8]
 	ldr	w10, [x9, #12]
@@ -17813,69 +18093,69 @@
 	ldr	w9, [x12, w9, sxtw #2]
 	add	w10, w11, #4
 	add	x10, x12, x10
-	cbz	w9, .LBB426_17
-.LBB426_5:                              // %B29
+	cbz	w9, .LBB429_17
+.LBB429_5:                              // %B29
                                         // =>This Inner Loop Header: Depth=1
 	lsl	w11, w9, #3
 	sub	w11, w11, #8
 	add	x11, x10, x11
 	ldp	w11, w12, [x11]
 	cmp	w1, w12
-	b.eq	.LBB426_12
+	b.eq	.LBB429_12
 // %bb.6:                               // %B31
-                                        //   in Loop: Header=BB426_5 Depth=1
+                                        //   in Loop: Header=BB429_5 Depth=1
 	and	w9, w11, #0x3ffffff
-	cbnz	w9, .LBB426_5
-	b	.LBB426_17
-.LBB426_7:                              // %B1
+	cbnz	w9, .LBB429_5
+	b	.LBB429_17
+.LBB429_7:                              // %B1
 	mov	w10, #-402653184                // =0xe8000000
 	and	w10, w11, w10
 	mov	w11, #134217728                 // =0x8000000
 	cmp	w10, w11
-	b.ne	.LBB426_17
+	b.ne	.LBB429_17
 // %bb.8:                               // %B12
 	ldr	x8, [x8, #16]
 	sub	w9, w9, #1
 	ldr	x10, [x8, w9, sxtw #3]
 	cmp	x10, #34
-	b.eq	.LBB426_17
+	b.eq	.LBB429_17
 // %bb.9:                               // %B17
 	str	x21, [x8, w9, sxtw #3]
 	ldrb	w8, [x24, #376]
-	cbnz	w8, .LBB426_14
-.LBB426_10:                             // %B6
+	cbnz	w8, .LBB429_14
+.LBB429_10:                             // %B6
 	ldrb	w8, [x19, #4]
 	sub	x20, x20, #16
 	add	x19, x19, #5
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB426_11:                             // %B45
+.LBB429_11:                             // %B45
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	JS_ThrowReferenceErrorNotDefined_GC
 	b	.Lexception_asm_h
-.LBB426_12:                             // %B24
+.LBB429_12:                             // %B24
 	mov	w10, #-402653184                // =0xe8000000
 	and	w10, w11, w10
 	mov	w11, #134217728                 // =0x8000000
 	cmp	w10, w11
-	b.ne	.LBB426_17
+	b.ne	.LBB429_17
 // %bb.13:                              // %B17
 	ldr	x8, [x8, #16]
 	sub	w9, w9, #1
 	str	x21, [x8, w9, sxtw #3]
 	ldrb	w8, [x24, #376]
-	cbz	w8, .LBB426_10
-.LBB426_14:                             // %B21
+	cbz	w8, .LBB429_10
+.LBB429_14:                             // %B21
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x21, lsr #48
-	b.eq	.LBB426_10
+	b.eq	.LBB429_10
 // %bb.15:                              // %B21
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1688849860263936          // =0xfffa000000000000
 	add	x8, x21, x8
 	cmp	x8, x9
-	b.lo	.LBB426_10
+	b.lo	.LBB429_10
 // %bb.16:                              // %B6.sink.split
 	mov	x0, x21
 	mov	x1, x24
@@ -17885,17 +18165,17 @@
 	add	x19, x19, #5
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB426_17:                             // %B41
+.LBB429_17:                             // %B41
 	mov	x0, x24
 	mov	x2, x21
 	mov	w3, #2                          // =0x2
 	str	x20, [x23, #48]
 	bl	JS_SetGlobalVar_GC
-	tbz	w0, #31, .LBB426_10
+	tbz	w0, #31, .LBB429_10
 // %bb.18:                              // %B42
 	b	.Lexception_asm_h
-.Lfunc_end426:
-	.size	.Lput_var_strict_0_asm_h, .Lfunc_end426-.Lput_var_strict_0_asm_h
+.Lfunc_end429:
+	.size	.Lput_var_strict_0_asm_h, .Lfunc_end429-.Lput_var_strict_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_ref_value_0_asm_h
 	.type	.Lget_ref_value_0_asm_h,@function
@@ -17903,33 +18183,33 @@
 // %bb.0:                               // %B49
 	ldp	x22, x21, [x20, #-16]
 	cmp	x22, #18
-	b.eq	.LBB427_7
+	b.eq	.LBB430_7
 // %bb.1:                               // %B1
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x22, x8
-	b.ne	.LBB427_5
+	b.ne	.LBB430_5
 // %bb.2:                               // %B39
 	ldrh	w8, [x22, #6]
 	cmp	w8, #1
-	b.ne	.LBB427_5
+	b.ne	.LBB430_5
 // %bb.3:                               // %B3
 	ldrb	w8, [x22, #5]
-	tbnz	w8, #2, .LBB427_5
+	tbnz	w8, #2, .LBB430_5
 // %bb.4:                               // %B3
 	mov	x9, #2                          // =0x2
 	and	x8, x21, #0xffff000000000003
 	movk	x9, #1, lsl #48
 	cmp	x8, x9
-	b.eq	.LBB427_10
-.LBB427_5:                              // %B43
+	b.eq	.LBB430_10
+.LBB430_5:                              // %B43
 	mov	x0, x24
 	mov	x1, x22
 	mov	x2, x21
 	str	x20, [x23, #48]
 	bl	JS_GetPropertyValue_GC
 	cmp	x0, #130
-	b.eq	.LBB427_9
+	b.eq	.LBB430_9
 // %bb.6:                               // %B45
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
@@ -17938,39 +18218,39 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB427_7:                              // %B46
+.LBB430_7:                              // %B46
 	mov	x0, x24
 	mov	x1, x21
 	str	x20, [x23, #48]
 	bl	js_value_to_atom_gc
-	cbz	w0, .LBB427_9
+	cbz	w0, .LBB430_9
 // %bb.8:                               // %B48
 	mov	w1, w0
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	JS_ThrowReferenceErrorNotDefined_GC
-.LBB427_9:                              // %B47
+.LBB430_9:                              // %B47
 	b	.Lexception_asm_h
-.LBB427_10:                             // %B9
+.LBB430_10:                             // %B9
 	and	x1, x21, #0xfffffffffffc
 	ldrb	w9, [x1, #7]
 	add	x8, x1, #8
-	tbnz	w9, #6, .LBB427_22
+	tbnz	w9, #6, .LBB430_22
 // %bb.11:                              // %B33
 	ldr	w8, [x8]
 	lsr	w8, w8, #30
 	cmp	w8, #1
-	b.ne	.LBB427_5
-.LBB427_12:                             // %B11
+	b.ne	.LBB430_5
+.LBB430_12:                             // %B11
 	ldr	x0, [x24, #8]
 	bl	prim_get_interned_non_index_atom
-	cbz	w0, .LBB427_5
+	cbz	w0, .LBB430_5
 // %bb.13:                              // %B14.preheader
 	mov	x9, x22
 	mov	w8, #18                         // =0x12
-.LBB427_14:                             // %B14
+.LBB430_14:                             // %B14
                                         // =>This Loop Header: Depth=1
-                                        //     Child Loop BB427_15 Depth 2
+                                        //     Child Loop BB430_15 Depth 2
 	ldr	x10, [x9, #8]
 	ldr	w11, [x10, #12]
 	add	x13, x10, #64
@@ -17979,37 +18259,37 @@
 	ldr	w11, [x13, w11, sxtw #2]
 	add	w12, w12, #4
 	add	x12, x13, x12
-	cbz	w11, .LBB427_17
-.LBB427_15:                             // %B25
-                                        //   Parent Loop BB427_14 Depth=1
+	cbz	w11, .LBB430_17
+.LBB430_15:                             // %B25
+                                        //   Parent Loop BB430_14 Depth=1
                                         // =>  This Inner Loop Header: Depth=2
 	lsl	w13, w11, #3
 	sub	w13, w13, #8
 	add	x13, x12, x13
 	ldp	w13, w14, [x13]
 	cmp	w0, w14
-	b.eq	.LBB427_19
+	b.eq	.LBB430_19
 // %bb.16:                              // %B30
-                                        //   in Loop: Header=BB427_15 Depth=2
+                                        //   in Loop: Header=BB430_15 Depth=2
 	and	w11, w13, #0x3ffffff
-	cbnz	w11, .LBB427_15
-.LBB427_17:                             // %B16
-                                        //   in Loop: Header=BB427_14 Depth=1
+	cbnz	w11, .LBB430_15
+.LBB430_17:                             // %B16
+                                        //   in Loop: Header=BB430_14 Depth=1
 	ldrb	w9, [x9, #5]
-	tbnz	w9, #2, .LBB427_5
+	tbnz	w9, #2, .LBB430_5
 // %bb.18:                              // %B19
-                                        //   in Loop: Header=BB427_14 Depth=1
+                                        //   in Loop: Header=BB430_14 Depth=1
 	ldr	x9, [x10, #32]
-	cbnz	x9, .LBB427_14
-	b	.LBB427_21
-.LBB427_19:                             // %B27
+	cbnz	x9, .LBB430_14
+	b	.LBB430_21
+.LBB430_19:                             // %B27
 	lsr	w8, w13, #30
-	cbnz	w8, .LBB427_5
+	cbnz	w8, .LBB430_5
 // %bb.20:                              // %B28
 	ldr	x8, [x9, #16]
 	sub	w9, w11, #1
 	ldr	x8, [x8, w9, sxtw #3]
-.LBB427_21:                             // %B22
+.LBB430_21:                             // %B22
 	ldrb	w9, [x19], #1
 	sub	x20, x20, #8
 	mov	x22, x21
@@ -18017,15 +18297,15 @@
 	add	x9, x25, x9, lsl #3
 	ldr	x1, [x9, #3888]
 	br	x1
-.LBB427_22:                             // %B10
+.LBB430_22:                             // %B10
 	ldr	x8, [x8]
 	ldr	w8, [x8]
 	lsr	w8, w8, #30
 	cmp	w8, #1
-	b.eq	.LBB427_12
-	b	.LBB427_5
-.Lfunc_end427:
-	.size	.Lget_ref_value_0_asm_h, .Lfunc_end427-.Lget_ref_value_0_asm_h
+	b.eq	.LBB430_12
+	b	.LBB430_5
+.Lfunc_end430:
+	.size	.Lget_ref_value_0_asm_h, .Lfunc_end430-.Lget_ref_value_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_ref_value_0_asm_h
 	.type	.Lput_ref_value_0_asm_h,@function
@@ -18035,26 +18315,26 @@
 	ldp	x13, x22, [x20, #-24]
 	ldur	x21, [x20, #-8]
 	cmp	x13, #18
-	b.eq	.LBB428_7
+	b.eq	.LBB431_7
 // %bb.1:                               // %B1
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x13, x8
-	b.ne	.LBB428_5
-.LBB428_2:                              // %B65
+	b.ne	.LBB431_5
+.LBB431_2:                              // %B65
 	ldrh	w8, [x13, #6]
 	cmp	w8, #1
-	b.ne	.LBB428_5
+	b.ne	.LBB431_5
 // %bb.3:                               // %B3
 	ldrb	w8, [x13, #5]
-	tbnz	w8, #2, .LBB428_5
+	tbnz	w8, #2, .LBB431_5
 // %bb.4:                               // %B3
 	mov	x9, #2                          // =0x2
 	and	x8, x22, #0xffff000000000003
 	movk	x9, #1, lsl #48
 	cmp	x8, x9
-	b.eq	.LBB428_10
-.LBB428_5:                              // %B69
+	b.eq	.LBB431_10
+.LBB431_5:                              // %B69
 	mov	x0, x24
 	mov	x1, x13
 	mov	x2, x22
@@ -18062,42 +18342,42 @@
 	mov	w4, #32768                      // =0x8000
 	str	x20, [x23, #48]
 	bl	JS_SetPropertyValue_GC
-	tbnz	w0, #31, .LBB428_9
-.LBB428_6:                              // %B20
+	tbnz	w0, #31, .LBB431_9
+.LBB431_6:                              // %B20
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #24
 	ldr	x1, [x25, x8, lsl #3]
 	add	sp, sp, #16
 	br	x1
-.LBB428_7:                              // %B75
+.LBB431_7:                              // %B75
 	ldr	w8, [x23, #44]
-	tbnz	w8, #0, .LBB428_30
+	tbnz	w8, #0, .LBB431_30
 // %bb.8:                               // %B76
 	ldr	x13, [x24, #208]
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x13, x8
-	b.eq	.LBB428_2
-	b	.LBB428_5
-.LBB428_9:                              // %B70
+	b.eq	.LBB431_2
+	b	.LBB431_5
+.LBB431_9:                              // %B70
 	add	sp, sp, #16
 	b	.Lexception_asm_h
-.LBB428_10:                             // %B9
+.LBB431_10:                             // %B9
 	and	x1, x22, #0xfffffffffffc
 	ldrb	w9, [x1, #7]
 	add	x8, x1, #8
-	tbnz	w9, #6, .LBB428_32
+	tbnz	w9, #6, .LBB431_32
 // %bb.11:                              // %B59
 	ldr	w8, [x8]
 	lsr	w8, w8, #30
 	cmp	w8, #1
-	b.ne	.LBB428_5
-.LBB428_12:                             // %B11
+	b.ne	.LBB431_5
+.LBB431_12:                             // %B11
 	ldr	x0, [x24, #8]
 	stp	x13, x20, [sp]                  // 16-byte Folded Spill
 	bl	prim_get_interned_non_index_atom
 	ldp	x13, x20, [sp]                  // 16-byte Folded Reload
-	cbz	w0, .LBB428_5
+	cbz	w0, .LBB431_5
 // %bb.13:                              // %B13
 	ldr	x9, [x13, #8]
 	ldr	w8, [x9, #12]
@@ -18107,30 +18387,30 @@
 	ldr	w8, [x11, w8, sxtw #2]
 	add	w10, w10, #4
 	add	x10, x11, x10
-	cbz	w8, .LBB428_16
-.LBB428_14:                             // %B16
+	cbz	w8, .LBB431_16
+.LBB431_14:                             // %B16
                                         // =>This Inner Loop Header: Depth=1
 	lsl	w11, w8, #3
 	sub	w11, w11, #8
 	add	x11, x10, x11
 	ldp	w11, w12, [x11]
 	cmp	w0, w12
-	b.eq	.LBB428_25
+	b.eq	.LBB431_25
 // %bb.15:                              // %B29
-                                        //   in Loop: Header=BB428_14 Depth=1
+                                        //   in Loop: Header=BB431_14 Depth=1
 	and	w8, w11, #0x3ffffff
-	cbnz	w8, .LBB428_14
-.LBB428_16:                             // %B55
+	cbnz	w8, .LBB431_14
+.LBB431_16:                             // %B55
 	ldr	w8, [x13, #4]
-	tbnz	w8, #10, .LBB428_5
+	tbnz	w8, #10, .LBB431_5
 // %bb.17:                              // %B31
 	ldr	x9, [x9, #32]
-	cbz	x9, .LBB428_24
+	cbz	x9, .LBB431_24
 // %bb.18:                              // %B33.preheader
 	ldr	x20, [sp, #8]                   // 8-byte Folded Reload
-.LBB428_19:                             // %B33
+.LBB431_19:                             // %B33
                                         // =>This Loop Header: Depth=1
-                                        //     Child Loop BB428_20 Depth 2
+                                        //     Child Loop BB431_20 Depth 2
 	ldr	x10, [x9, #8]
 	ldr	w11, [x10, #12]
 	add	x14, x10, #64
@@ -18139,55 +18419,55 @@
 	ldr	w12, [x14, w11, sxtw #2]
 	add	w11, w13, #4
 	add	x11, x14, x11
-	cbz	w12, .LBB428_22
-.LBB428_20:                             // %B36
-                                        //   Parent Loop BB428_19 Depth=1
+	cbz	w12, .LBB431_22
+.LBB431_20:                             // %B36
+                                        //   Parent Loop BB431_19 Depth=1
                                         // =>  This Inner Loop Header: Depth=2
 	lsl	w12, w12, #3
 	sub	w12, w12, #8
 	add	x12, x11, x12
 	ldp	w12, w13, [x12]
 	cmp	w0, w13
-	b.eq	.LBB428_33
+	b.eq	.LBB431_33
 // %bb.21:                              // %B45
-                                        //   in Loop: Header=BB428_20 Depth=2
+                                        //   in Loop: Header=BB431_20 Depth=2
 	and	w12, w12, #0x3ffffff
-	cbnz	w12, .LBB428_20
-.LBB428_22:                             // %B50
-                                        //   in Loop: Header=BB428_19 Depth=1
+	cbnz	w12, .LBB431_20
+.LBB431_22:                             // %B50
+                                        //   in Loop: Header=BB431_19 Depth=1
 	ldrb	w9, [x9, #5]
 	ldr	x13, [sp]                       // 8-byte Folded Reload
-	tbnz	w9, #2, .LBB428_5
+	tbnz	w9, #2, .LBB431_5
 // %bb.23:                              // %B47
-                                        //   in Loop: Header=BB428_19 Depth=1
+                                        //   in Loop: Header=BB431_19 Depth=1
 	ldr	x9, [x10, #32]
-	cbnz	x9, .LBB428_19
-.LBB428_24:                             // %B41
+	cbnz	x9, .LBB431_19
+.LBB431_24:                             // %B41
 	ldp	x13, x20, [sp]                  // 16-byte Folded Reload
-	tbz	w8, #8, .LBB428_5
-	b	.LBB428_34
-.LBB428_25:                             // %B18
+	tbz	w8, #8, .LBB431_5
+	b	.LBB431_34
+.LBB431_25:                             // %B18
 	mov	w9, #-402653184                 // =0xe8000000
 	mov	w10, #134217728                 // =0x8000000
 	and	w9, w11, w9
 	cmp	w9, w10
-	b.ne	.LBB428_5
+	b.ne	.LBB431_5
 // %bb.26:                              // %B22
 	ldr	x9, [x13, #16]
 	sub	w8, w8, #1
 	str	x21, [x9, w8, sxtw #3]
 	ldrb	w8, [x24, #376]
-	cbz	w8, .LBB428_6
+	cbz	w8, .LBB431_6
 // %bb.27:                              // %B25
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x21, lsr #48
-	b.eq	.LBB428_6
+	b.eq	.LBB431_6
 // %bb.28:                              // %B25
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1688849860263936          // =0xfffa000000000000
 	add	x8, x21, x8
 	cmp	x8, x9
-	b.lo	.LBB428_6
+	b.lo	.LBB431_6
 // %bb.29:                              // %B27
 	mov	x0, x21
 	mov	x1, x24
@@ -18198,13 +18478,13 @@
 	ldr	x1, [x25, x8, lsl #3]
 	add	sp, sp, #16
 	br	x1
-.LBB428_30:                             // %B72
+.LBB431_30:                             // %B72
 	mov	x0, x24
 	mov	x1, x22
 	str	x20, [sp, #8]                   // 8-byte Folded Spill
 	str	x20, [x23, #48]
 	bl	js_value_to_atom_gc
-	cbz	w0, .LBB428_35
+	cbz	w0, .LBB431_35
 // %bb.31:                              // %B74
 	ldr	x20, [sp, #8]                   // 8-byte Folded Reload
 	mov	w1, w0
@@ -18213,14 +18493,14 @@
 	bl	JS_ThrowReferenceErrorNotDefined_GC
 	add	sp, sp, #16
 	b	.Lexception_asm_h
-.LBB428_32:                             // %B10
+.LBB431_32:                             // %B10
 	ldr	x8, [x8]
 	ldr	w8, [x8]
 	lsr	w8, w8, #30
 	cmp	w8, #1
-	b.eq	.LBB428_12
-	b	.LBB428_5
-.LBB428_33:                             // %B38
+	b.eq	.LBB431_12
+	b	.LBB431_5
+.LBB431_33:                             // %B38
 	mov	w9, #-402653184                 // =0xe8000000
 	mov	w10, #134217728                 // =0x8000000
 	and	w8, w8, #0x100
@@ -18228,17 +18508,17 @@
 	ldp	x13, x20, [sp]                  // 16-byte Folded Reload
 	cmp	w9, w10
 	ccmp	w8, #0, #4, eq
-	b.eq	.LBB428_5
-.LBB428_34:                             // %B42
+	b.eq	.LBB431_5
+.LBB431_34:                             // %B42
 	mov	w0, w0
 	add	sp, sp, #16
 	b	.LFastAddNamedProperty_asm_h
-.LBB428_35:                             // %B73
+.LBB431_35:                             // %B73
 	ldr	x20, [sp, #8]                   // 8-byte Folded Reload
 	add	sp, sp, #16
 	b	.Lexception_asm_h
-.Lfunc_end428:
-	.size	.Lput_ref_value_0_asm_h, .Lfunc_end428-.Lput_ref_value_0_asm_h
+.Lfunc_end431:
+	.size	.Lput_ref_value_0_asm_h, .Lfunc_end431-.Lput_ref_value_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_var_0_asm_h
 	.type	.Ldefine_var_0_asm_h,@function
@@ -18249,16 +18529,16 @@
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	JS_DefineGlobalVar_GC
-	tbnz	w0, #31, .LBB429_2
+	tbnz	w0, #31, .LBB432_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #5]
 	add	x19, x19, #6
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB429_2:                              // %B2
+.LBB432_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end429:
-	.size	.Ldefine_var_0_asm_h, .Lfunc_end429-.Ldefine_var_0_asm_h
+.Lfunc_end432:
+	.size	.Ldefine_var_0_asm_h, .Lfunc_end432-.Ldefine_var_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_define_var_0_asm_h
 	.type	.Lcheck_define_var_0_asm_h,@function
@@ -18269,16 +18549,16 @@
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	JS_CheckDefineGlobalVar_GC
-	tbnz	w0, #31, .LBB430_2
+	tbnz	w0, #31, .LBB433_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #5]
 	add	x19, x19, #6
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB430_2:                              // %B2
+.LBB433_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end430:
-	.size	.Lcheck_define_var_0_asm_h, .Lfunc_end430-.Lcheck_define_var_0_asm_h
+.Lfunc_end433:
+	.size	.Lcheck_define_var_0_asm_h, .Lfunc_end433-.Lcheck_define_var_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_func_0_asm_h
 	.type	.Ldefine_func_0_asm_h,@function
@@ -18291,17 +18571,17 @@
 	str	x20, [x23, #48]
 	mov	x2, x22
 	bl	JS_DefineGlobalFunction_GC
-	tbnz	w0, #31, .LBB431_2
+	tbnz	w0, #31, .LBB434_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #5]
 	sub	x20, x20, #8
 	add	x19, x19, #6
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB431_2:                              // %B2
+.LBB434_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end431:
-	.size	.Ldefine_func_0_asm_h, .Lfunc_end431-.Ldefine_func_0_asm_h
+.Lfunc_end434:
+	.size	.Ldefine_func_0_asm_h, .Lfunc_end434-.Ldefine_func_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_private_field_0_asm_h
 	.type	.Lget_private_field_0_asm_h,@function
@@ -18314,7 +18594,7 @@
 	mov	x2, x21
 	bl	JS_GetPrivateField_GC
 	cmp	x0, #130
-	b.eq	.LBB432_2
+	b.eq	.LBB435_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
@@ -18322,10 +18602,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB432_2:                              // %B2
+.LBB435_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end432:
-	.size	.Lget_private_field_0_asm_h, .Lfunc_end432-.Lget_private_field_0_asm_h
+.Lfunc_end435:
+	.size	.Lget_private_field_0_asm_h, .Lfunc_end435-.Lget_private_field_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_private_field_0_asm_h
 	.type	.Lput_private_field_0_asm_h,@function
@@ -18338,16 +18618,16 @@
 	mov	x2, x21
 	mov	x3, x22
 	bl	JS_SetPrivateField_GC
-	tbnz	w0, #31, .LBB433_2
+	tbnz	w0, #31, .LBB436_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #24
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB433_2:                              // %B2
+.LBB436_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end433:
-	.size	.Lput_private_field_0_asm_h, .Lfunc_end433-.Lput_private_field_0_asm_h
+.Lfunc_end436:
+	.size	.Lput_private_field_0_asm_h, .Lfunc_end436-.Lput_private_field_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_private_field_0_asm_h
 	.type	.Ldefine_private_field_0_asm_h,@function
@@ -18360,16 +18640,16 @@
 	mov	x2, x22
 	mov	x3, x21
 	bl	JS_DefinePrivateField_GC
-	tbnz	w0, #31, .LBB434_2
+	tbnz	w0, #31, .LBB437_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB434_2:                              // %B2
+.LBB437_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end434:
-	.size	.Ldefine_private_field_0_asm_h, .Lfunc_end434-.Ldefine_private_field_0_asm_h
+.Lfunc_end437:
+	.size	.Ldefine_private_field_0_asm_h, .Lfunc_end437-.Ldefine_private_field_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_super_value_0_asm_h
 	.type	.Lget_super_value_0_asm_h,@function
@@ -18380,7 +18660,7 @@
 	str	x20, [x23, #48]
 	mov	x1, x21
 	bl	js_value_to_atom_gc
-	cbz	w0, .LBB435_3
+	cbz	w0, .LBB438_3
 // %bb.1:                               // %B5
 	ldur	x3, [x20, #-24]
 	mov	w2, w0
@@ -18390,17 +18670,17 @@
 	str	x20, [x23, #48]
 	bl	JS_GetPropertyInternalImpl_GC
 	cmp	x0, #130
-	b.eq	.LBB435_3
+	b.eq	.LBB438_3
 // %bb.2:                               // %B7
 	stur	x0, [x20, #-24]
 	sub	x20, x20, #16
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB435_3:                              // %B6
+.LBB438_3:                              // %B6
 	b	.Lexception_asm_h
-.Lfunc_end435:
-	.size	.Lget_super_value_0_asm_h, .Lfunc_end435-.Lget_super_value_0_asm_h
+.Lfunc_end438:
+	.size	.Lget_super_value_0_asm_h, .Lfunc_end438-.Lget_super_value_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_super_value_0_asm_h
 	.type	.Lput_super_value_0_asm_h,@function
@@ -18411,21 +18691,21 @@
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x9, x8
-	b.eq	.LBB436_3
+	b.eq	.LBB439_3
 // %bb.1:                               // %B10
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	JS_ThrowTypeErrorNotAnObject
-.LBB436_2:                              // %B6
+.LBB439_2:                              // %B6
 	add	sp, sp, #16
 	b	.Lexception_asm_h
-.LBB436_3:                              // %B1
+.LBB439_3:                              // %B1
 	ldur	x1, [x20, #-16]
 	mov	x0, x24
 	str	x9, [sp, #8]                    // 8-byte Folded Spill
 	str	x20, [x23, #48]
 	bl	js_value_to_atom_gc
-	cbz	w0, .LBB436_2
+	cbz	w0, .LBB439_2
 // %bb.4:                               // %B5
 	ldur	x3, [x20, #-8]
 	ldur	x4, [x20, #-32]
@@ -18435,15 +18715,15 @@
 	mov	w5, #32768                      // =0x8000
 	str	x20, [x23, #48]
 	bl	JS_SetPropertyGeneric_GC
-	tbnz	w0, #31, .LBB436_2
+	tbnz	w0, #31, .LBB439_2
 // %bb.5:                               // %B7
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #32
 	ldr	x1, [x25, x8, lsl #3]
 	add	sp, sp, #16
 	br	x1
-.Lfunc_end436:
-	.size	.Lput_super_value_0_asm_h, .Lfunc_end436-.Lput_super_value_0_asm_h
+.Lfunc_end439:
+	.size	.Lput_super_value_0_asm_h, .Lfunc_end439-.Lput_super_value_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_field_0_asm_h
 	.type	.Ldefine_field_0_asm_h,@function
@@ -18454,18 +18734,18 @@
 	movk	x8, #65535, lsl #48
 	ldr	w2, [x19]
 	tst	x22, x8
-	b.ne	.LBB437_3
+	b.ne	.LBB440_3
 // %bb.1:                               // %B32
 	ldrh	w8, [x22, #6]
 	cmp	w8, #1
-	b.ne	.LBB437_3
+	b.ne	.LBB440_3
 // %bb.2:                               // %B26
 	ldr	w8, [x22, #4]
 	mov	w9, #1280                       // =0x500
 	and	w8, w8, w9
 	cmp	w8, #256
-	b.eq	.LBB437_6
-.LBB437_3:                              // %B23
+	b.eq	.LBB440_6
+.LBB440_3:                              // %B23
 	mov	x0, x24
 	mov	x1, x22
 	mov	x3, x21
@@ -18473,17 +18753,17 @@
 	str	x20, [x23, #48]
                                         // kill: def $w2 killed $w2 killed $x2
 	bl	JS_DefinePropertyValue_GC
-	tbnz	w0, #31, .LBB437_5
-.LBB437_4:                              // %B3
+	tbnz	w0, #31, .LBB440_5
+.LBB440_4:                              // %B3
 	ldrb	w8, [x19, #4]
 	sub	x20, x20, #16
 	add	x19, x19, #5
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB437_5:                              // %B24
+.LBB440_5:                              // %B24
 	b	.Lexception_asm_h
-.LBB437_6:                              // %B30
+.LBB440_6:                              // %B30
 	ldr	x8, [x22, #8]
 	ldr	w9, [x8, #12]
 	add	x11, x8, #64
@@ -18492,46 +18772,46 @@
 	ldr	w8, [x11, w8, sxtw #2]
 	add	w9, w10, #4
 	add	x9, x11, x9
-	cbz	w8, .LBB437_9
-.LBB437_7:                              // %B15
+	cbz	w8, .LBB440_9
+.LBB440_7:                              // %B15
                                         // =>This Inner Loop Header: Depth=1
 	lsl	w10, w8, #3
 	sub	w10, w10, #8
 	add	x10, x9, x10
 	ldp	w10, w11, [x10]
 	cmp	w2, w11
-	b.eq	.LBB437_11
+	b.eq	.LBB440_11
 // %bb.8:                               // %B17
-                                        //   in Loop: Header=BB437_7 Depth=1
+                                        //   in Loop: Header=BB440_7 Depth=1
 	and	w8, w10, #0x3ffffff
-	cbnz	w8, .LBB437_7
-.LBB437_9:                              // %B20
-	tbnz	w2, #31, .LBB437_3
+	cbnz	w8, .LBB440_7
+.LBB440_9:                              // %B20
+	tbnz	w2, #31, .LBB440_3
 // %bb.10:                              // %B22
 	mov	x0, x2
 	b	.LFastAddNamedProperty_asm_h
-.LBB437_11:                             // %B1
+.LBB440_11:                             // %B1
 	mov	w9, #-603979776                 // =0xdc000000
 	and	w9, w10, w9
 	mov	w10, #469762048                 // =0x1c000000
 	cmp	w9, w10
-	b.ne	.LBB437_3
+	b.ne	.LBB440_3
 // %bb.12:                              // %B5
 	ldr	x9, [x22, #16]
 	sub	w8, w8, #1
 	str	x21, [x9, w8, sxtw #3]
 	ldrb	w8, [x24, #376]
-	cbz	w8, .LBB437_4
+	cbz	w8, .LBB440_4
 // %bb.13:                              // %B8
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x21, lsr #48
-	b.eq	.LBB437_4
+	b.eq	.LBB440_4
 // %bb.14:                              // %B8
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1688849860263936          // =0xfffa000000000000
 	add	x8, x21, x8
 	cmp	x8, x9
-	b.lo	.LBB437_4
+	b.lo	.LBB440_4
 // %bb.15:                              // %B10
 	mov	x0, x21
 	mov	x1, x24
@@ -18542,8 +18822,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end437:
-	.size	.Ldefine_field_0_asm_h, .Lfunc_end437-.Ldefine_field_0_asm_h
+.Lfunc_end440:
+	.size	.Ldefine_field_0_asm_h, .Lfunc_end440-.Ldefine_field_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_name_0_asm_h
 	.type	.Lset_name_0_asm_h,@function
@@ -18556,7 +18836,7 @@
 	str	x20, [x23, #48]
 	mov	x1, x22
 	bl	JS_DefineObjectName
-	tbnz	w0, #31, .LBB438_2
+	tbnz	w0, #31, .LBB441_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #4]
 	sub	x20, x20, #8
@@ -18564,10 +18844,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB438_2:                              // %B2
+.LBB441_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end438:
-	.size	.Lset_name_0_asm_h, .Lfunc_end438-.Lset_name_0_asm_h
+.Lfunc_end441:
+	.size	.Lset_name_0_asm_h, .Lfunc_end441-.Lset_name_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_name_computed_0_asm_h
 	.type	.Lset_name_computed_0_asm_h,@function
@@ -18580,17 +18860,17 @@
 	mov	x1, x21
 	mov	x2, x22
 	bl	JS_DefineObjectNameComputed_GC
-	tbnz	w0, #31, .LBB439_2
+	tbnz	w0, #31, .LBB442_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB439_2:                              // %B2
+.LBB442_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end439:
-	.size	.Lset_name_computed_0_asm_h, .Lfunc_end439-.Lset_name_computed_0_asm_h
+.Lfunc_end442:
+	.size	.Lset_name_computed_0_asm_h, .Lfunc_end442-.Lset_name_computed_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_proto_0_asm_h
 	.type	.Lset_proto_0_asm_h,@function
@@ -18600,28 +18880,28 @@
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x21, x8
-	b.eq	.LBB440_3
+	b.eq	.LBB443_3
 // %bb.1:                               // %B6
 	cmp	x21, #2
-	b.eq	.LBB440_3
-.LBB440_2:                              // %B4
+	b.eq	.LBB443_3
+.LBB443_2:                              // %B4
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB440_3:                              // %B1
+.LBB443_3:                              // %B1
 	mov	x0, x24
 	mov	x1, x22
 	mov	x2, x21
 	mov	w3, #1                          // =0x1
 	str	x20, [x23, #48]
 	bl	JS_SetPrototypeInternal_GC
-	tbz	w0, #31, .LBB440_2
+	tbz	w0, #31, .LBB443_2
 // %bb.4:                               // %B2
 	b	.Lexception_asm_h
-.Lfunc_end440:
-	.size	.Lset_proto_0_asm_h, .Lfunc_end440-.Lset_proto_0_asm_h
+.Lfunc_end443:
+	.size	.Lset_proto_0_asm_h, .Lfunc_end443-.Lset_proto_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_home_object_0_asm_h
 	.type	.Lset_home_object_0_asm_h,@function
@@ -18643,8 +18923,8 @@
 	ldr	x1, [x8, #3888]
 	add	sp, sp, #16
 	br	x1
-.Lfunc_end441:
-	.size	.Lset_home_object_0_asm_h, .Lfunc_end441-.Lset_home_object_0_asm_h
+.Lfunc_end444:
+	.size	.Lset_home_object_0_asm_h, .Lfunc_end444-.Lset_home_object_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_array_el_0_asm_h
 	.type	.Ldefine_array_el_0_asm_h,@function
@@ -18658,17 +18938,17 @@
 	mov	x2, x22
 	mov	x3, x21
 	bl	JS_DefinePropertyValueValue_GC
-	tbnz	w0, #31, .LBB442_2
+	tbnz	w0, #31, .LBB445_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB442_2:                              // %B2
+.LBB445_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end442:
-	.size	.Ldefine_array_el_0_asm_h, .Lfunc_end442-.Ldefine_array_el_0_asm_h
+.Lfunc_end445:
+	.size	.Ldefine_array_el_0_asm_h, .Lfunc_end445-.Ldefine_array_el_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function append_0_asm_h
 	.type	.Lappend_0_asm_h,@function
@@ -18678,16 +18958,16 @@
 	mov	x1, x20
 	str	x20, [x23, #48]
 	bl	js_append_enumerate_gc
-	tbnz	w0, #31, .LBB443_2
+	tbnz	w0, #31, .LBB446_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB443_2:                              // %B2
+.LBB446_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end443:
-	.size	.Lappend_0_asm_h, .Lfunc_end443-.Lappend_0_asm_h
+.Lfunc_end446:
+	.size	.Lappend_0_asm_h, .Lfunc_end446-.Lappend_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function copy_data_properties_0_asm_h
 	.type	.Lcopy_data_properties_0_asm_h,@function
@@ -18698,16 +18978,16 @@
 	mov	x1, x20
 	str	x20, [x23, #48]
 	bl	prim_js_copy_data_properties_gc
-	tbnz	w0, #31, .LBB444_2
+	tbnz	w0, #31, .LBB447_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #1]
 	add	x19, x19, #2
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB444_2:                              // %B2
+.LBB447_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end444:
-	.size	.Lcopy_data_properties_0_asm_h, .Lfunc_end444-.Lcopy_data_properties_0_asm_h
+.Lfunc_end447:
+	.size	.Lcopy_data_properties_0_asm_h, .Lfunc_end447-.Lcopy_data_properties_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_method_0_asm_h
 	.type	.Ldefine_method_0_asm_h,@function
@@ -18720,7 +19000,7 @@
 	ldr	w19, [x19]
 	ands	w8, w9, #0x3
 	and	w13, w9, #0x4
-	b.eq	.LBB445_2
+	b.eq	.LBB448_2
 // %bb.1:                               // %B15
 	cmp	w8, #1
 	mov	w8, #21761                      // =0x5501
@@ -18734,14 +19014,14 @@
 	str	x8, [sp, #24]                   // 8-byte Folded Spill
 	csel	x8, x10, x11, ne
 	str	x8, [sp, #16]                   // 8-byte Folded Spill
-	b	.LBB445_3
-.LBB445_2:
+	b	.LBB448_3
+.LBB448_2:
 	mov	w8, #18                         // =0x12
 	mov	w9, #26371                      // =0x6703
 	str	x8, [sp, #40]                   // 8-byte Folded Spill
 	mov	w8, #18                         // =0x12
 	stp	x1, x8, [sp, #16]               // 16-byte Folded Spill
-.LBB445_3:                              // %B1
+.LBB448_3:                              // %B1
 	orr	w3, w13, w9
 	mov	x0, x24
 	mov	w2, w19
@@ -18753,7 +19033,7 @@
 	mov	x19, x12
 	str	w13, [sp, #12]                  // 4-byte Folded Spill
 	bl	js_method_set_properties_gc
-	tbnz	w0, #31, .LBB445_6
+	tbnz	w0, #31, .LBB448_6
 // %bb.4:                               // %B5
 	ldr	x8, [sp, #56]                   // 8-byte Folded Reload
 	ldr	w9, [sp, #12]                   // 4-byte Folded Reload
@@ -18766,7 +19046,7 @@
 	ldr	x5, [sp, #40]                   // 8-byte Folded Reload
 	orr	w6, w9, w8
 	bl	JS_DefineProperty_GC
-	tbnz	w0, #31, .LBB445_6
+	tbnz	w0, #31, .LBB448_6
 // %bb.5:                               // %B7
 	ldr	x9, [sp, #48]                   // 8-byte Folded Reload
 	ldrb	w8, [x9, #5]
@@ -18776,12 +19056,12 @@
 	sub	x20, x8, #8
 	add	sp, sp, #64
 	br	x1
-.LBB445_6:                              // %B2
+.LBB448_6:                              // %B2
 	ldp	x19, x20, [sp, #48]             // 16-byte Folded Reload
 	add	sp, sp, #64
 	b	.Lexception_asm_h
-.Lfunc_end445:
-	.size	.Ldefine_method_0_asm_h, .Lfunc_end445-.Ldefine_method_0_asm_h
+.Lfunc_end448:
+	.size	.Ldefine_method_0_asm_h, .Lfunc_end448-.Ldefine_method_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_method_computed_0_asm_h
 	.type	.Ldefine_method_computed_0_asm_h,@function
@@ -18793,7 +19073,7 @@
 	str	x20, [x23, #48]
 	bl	js_value_to_atom_gc
 	mov	w10, w0
-	cbz	w10, .LBB446_11
+	cbz	w10, .LBB449_11
 // %bb.1:                               // %B11
 	ldrb	w9, [x19]
 	ldur	x11, [x20, #-24]
@@ -18801,30 +19081,30 @@
 	str	x19, [sp, #48]                  // 8-byte Folded Spill
 	ands	w8, w9, #0x3
 	and	w9, w9, #0x4
-	b.eq	.LBB446_4
+	b.eq	.LBB449_4
 // %bb.2:                               // %B11
 	cmp	w8, #1
-	b.ne	.LBB446_5
+	b.ne	.LBB449_5
 // %bb.3:                               // %B19
 	mov	w12, #18                        // =0x12
 	mov	w8, #19713                      // =0x4d01
 	stp	x1, x12, [sp, #24]              // 16-byte Folded Spill
-	b	.LBB446_6
-.LBB446_4:
+	b	.LBB449_6
+.LBB449_4:
 	mov	w12, #18                        // =0x12
 	mov	w8, #26371                      // =0x6703
 	str	x12, [sp, #32]                  // 8-byte Folded Spill
 	mov	w12, #18                        // =0x12
 	stp	x1, x12, [sp, #16]              // 16-byte Folded Spill
-	b	.LBB446_7
-.LBB446_5:                              // %B20
+	b	.LBB449_7
+.LBB449_5:                              // %B20
 	mov	w8, #21761                      // =0x5501
 	mov	w12, #18                        // =0x12
 	stp	x12, x1, [sp, #24]              // 16-byte Folded Spill
-.LBB446_6:                              // %B1
+.LBB449_6:                              // %B1
 	mov	w12, #18                        // =0x12
 	str	x12, [sp, #16]                  // 8-byte Folded Spill
-.LBB446_7:                              // %B1
+.LBB449_7:                              // %B1
 	orr	w3, w9, w8
 	mov	x0, x24
 	mov	w2, w10
@@ -18836,7 +19116,7 @@
 	mov	w20, w10
 	str	w9, [sp, #12]                   // 4-byte Folded Spill
 	bl	js_method_set_properties_gc
-	tbnz	w0, #31, .LBB446_10
+	tbnz	w0, #31, .LBB449_10
 // %bb.8:                               // %B5
 	ldr	x8, [sp, #56]                   // 8-byte Folded Reload
 	ldr	w9, [sp, #12]                   // 4-byte Folded Reload
@@ -18849,7 +19129,7 @@
 	ldr	x5, [sp, #32]                   // 8-byte Folded Reload
 	orr	w6, w9, w8
 	bl	JS_DefineProperty_GC
-	tbnz	w0, #31, .LBB446_10
+	tbnz	w0, #31, .LBB449_10
 // %bb.9:                               // %B7
 	ldr	x9, [sp, #48]                   // 8-byte Folded Reload
 	ldrb	w8, [x9, #1]
@@ -18859,13 +19139,13 @@
 	sub	x20, x8, #16
 	add	sp, sp, #64
 	br	x1
-.LBB446_10:                             // %B2
+.LBB449_10:                             // %B2
 	ldp	x19, x20, [sp, #48]             // 16-byte Folded Reload
-.LBB446_11:                             // %B9
+.LBB449_11:                             // %B9
 	add	sp, sp, #64
 	b	.Lexception_asm_h
-.Lfunc_end446:
-	.size	.Ldefine_method_computed_0_asm_h, .Lfunc_end446-.Ldefine_method_computed_0_asm_h
+.Lfunc_end449:
+	.size	.Ldefine_method_computed_0_asm_h, .Lfunc_end449-.Ldefine_method_computed_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_class_0_asm_h
 	.type	.Ldefine_class_0_asm_h,@function
@@ -18879,16 +19159,16 @@
 	mov	x5, x23
 	str	x20, [x23, #48]
 	bl	js_op_define_class
-	tbnz	w0, #31, .LBB447_2
+	tbnz	w0, #31, .LBB450_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #5]
 	add	x19, x19, #6
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB447_2:                              // %B2
+.LBB450_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end447:
-	.size	.Ldefine_class_0_asm_h, .Lfunc_end447-.Ldefine_class_0_asm_h
+.Lfunc_end450:
+	.size	.Ldefine_class_0_asm_h, .Lfunc_end450-.Ldefine_class_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_loc_0_asm_h
 	.type	.Lget_loc_0_asm_h,@function
@@ -18900,8 +19180,8 @@
 	ldr	x22, [x27, x9, lsl #3]
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end448:
-	.size	.Lget_loc_0_asm_h, .Lfunc_end448-.Lget_loc_0_asm_h
+.Lfunc_end451:
+	.size	.Lget_loc_0_asm_h, .Lfunc_end451-.Lget_loc_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_loc_0_asm_h
 	.type	.Lput_loc_0_asm_h,@function
@@ -18914,8 +19194,8 @@
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end449:
-	.size	.Lput_loc_0_asm_h, .Lfunc_end449-.Lput_loc_0_asm_h
+.Lfunc_end452:
+	.size	.Lput_loc_0_asm_h, .Lfunc_end452-.Lput_loc_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_loc_0_asm_h
 	.type	.Lset_loc_0_asm_h,@function
@@ -18929,8 +19209,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end450:
-	.size	.Lset_loc_0_asm_h, .Lfunc_end450-.Lset_loc_0_asm_h
+.Lfunc_end453:
+	.size	.Lset_loc_0_asm_h, .Lfunc_end453-.Lset_loc_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_arg_0_asm_h
 	.type	.Lget_arg_0_asm_h,@function
@@ -18942,8 +19222,8 @@
 	ldr	x22, [x28, x9, lsl #3]
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end451:
-	.size	.Lget_arg_0_asm_h, .Lfunc_end451-.Lget_arg_0_asm_h
+.Lfunc_end454:
+	.size	.Lget_arg_0_asm_h, .Lfunc_end454-.Lget_arg_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_arg_0_asm_h
 	.type	.Lput_arg_0_asm_h,@function
@@ -18956,8 +19236,8 @@
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end452:
-	.size	.Lput_arg_0_asm_h, .Lfunc_end452-.Lput_arg_0_asm_h
+.Lfunc_end455:
+	.size	.Lput_arg_0_asm_h, .Lfunc_end455-.Lput_arg_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg_0_asm_h
 	.type	.Lset_arg_0_asm_h,@function
@@ -18971,8 +19251,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end453:
-	.size	.Lset_arg_0_asm_h, .Lfunc_end453-.Lset_arg_0_asm_h
+.Lfunc_end456:
+	.size	.Lset_arg_0_asm_h, .Lfunc_end456-.Lset_arg_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_var_ref_0_asm_h
 	.type	.Lget_var_ref_0_asm_h,@function
@@ -18987,8 +19267,8 @@
 	ldr	x1, [x9, #1944]
 	ldr	x22, [x8]
 	br	x1
-.Lfunc_end454:
-	.size	.Lget_var_ref_0_asm_h, .Lfunc_end454-.Lget_var_ref_0_asm_h
+.Lfunc_end457:
+	.size	.Lget_var_ref_0_asm_h, .Lfunc_end457-.Lget_var_ref_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_ref_0_asm_h
 	.type	.Lput_var_ref_0_asm_h,@function
@@ -19003,8 +19283,8 @@
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end455:
-	.size	.Lput_var_ref_0_asm_h, .Lfunc_end455-.Lput_var_ref_0_asm_h
+.Lfunc_end458:
+	.size	.Lput_var_ref_0_asm_h, .Lfunc_end458-.Lput_var_ref_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref_0_asm_h
 	.type	.Lset_var_ref_0_asm_h,@function
@@ -19020,8 +19300,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end456:
-	.size	.Lset_var_ref_0_asm_h, .Lfunc_end456-.Lset_var_ref_0_asm_h
+.Lfunc_end459:
+	.size	.Lset_var_ref_0_asm_h, .Lfunc_end459-.Lset_var_ref_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_loc_uninitialized_0_asm_h
 	.type	.Lset_loc_uninitialized_0_asm_h,@function
@@ -19034,8 +19314,8 @@
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end457:
-	.size	.Lset_loc_uninitialized_0_asm_h, .Lfunc_end457-.Lset_loc_uninitialized_0_asm_h
+.Lfunc_end460:
+	.size	.Lset_loc_uninitialized_0_asm_h, .Lfunc_end460-.Lset_loc_uninitialized_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_loc_check_0_asm_h
 	.type	.Lget_loc_check_0_asm_h,@function
@@ -19043,70 +19323,6 @@
 // %bb.0:                               // %B2
 	ldrh	w8, [x19]
 	ldr	x8, [x27, x8, lsl #3]
-	cmp	x8, #34
-	b.eq	.LBB458_2
-// %bb.1:                               // %B4
-	ldrb	w9, [x19, #2]
-	add	x19, x19, #3
-	mov	x22, x8
-	add	x9, x25, x9, lsl #3
-	ldr	x1, [x9, #1944]
-	br	x1
-.LBB458_2:                              // %B3
-	b	.LThrowReferenceErrorUninitialized_asm_h
-.Lfunc_end458:
-	.size	.Lget_loc_check_0_asm_h, .Lfunc_end458-.Lget_loc_check_0_asm_h
-                                        // -- End function
-	.p2align	2                               // -- Begin function put_loc_check_0_asm_h
-	.type	.Lput_loc_check_0_asm_h,@function
-.Lput_loc_check_0_asm_h:                // @put_loc_check_0_asm_h
-// %bb.0:                               // %B2
-	ldrh	w8, [x19]
-	ldur	x22, [x20, #-8]
-	ldr	x9, [x27, x8, lsl #3]
-	cmp	x9, #34
-	b.eq	.LBB459_2
-// %bb.1:                               // %B4
-	str	x22, [x27, x8, lsl #3]
-	sub	x20, x20, #8
-	ldrb	w8, [x19, #2]
-	add	x19, x19, #3
-	ldr	x1, [x25, x8, lsl #3]
-	br	x1
-.LBB459_2:                              // %B3
-	b	.LThrowReferenceErrorUninitialized_asm_h
-.Lfunc_end459:
-	.size	.Lput_loc_check_0_asm_h, .Lfunc_end459-.Lput_loc_check_0_asm_h
-                                        // -- End function
-	.p2align	2                               // -- Begin function put_loc_check_init_0_asm_h
-	.type	.Lput_loc_check_init_0_asm_h,@function
-.Lput_loc_check_init_0_asm_h:           // @put_loc_check_init_0_asm_h
-// %bb.0:                               // %B2
-	ldrh	w8, [x19]
-	ldur	x22, [x20, #-8]
-	ldr	x9, [x27, x8, lsl #3]
-	cmp	x9, #34
-	b.ne	.LBB460_2
-// %bb.1:                               // %B4
-	str	x22, [x27, x8, lsl #3]
-	sub	x20, x20, #8
-	ldrb	w8, [x19, #2]
-	add	x19, x19, #3
-	ldr	x1, [x25, x8, lsl #3]
-	br	x1
-.LBB460_2:                              // %B3
-	b	.LThrowThisReferenceError_asm_h
-.Lfunc_end460:
-	.size	.Lput_loc_check_init_0_asm_h, .Lfunc_end460-.Lput_loc_check_init_0_asm_h
-                                        // -- End function
-	.p2align	2                               // -- Begin function get_var_ref_check_0_asm_h
-	.type	.Lget_var_ref_check_0_asm_h,@function
-.Lget_var_ref_check_0_asm_h:            // @get_var_ref_check_0_asm_h
-// %bb.0:                               // %B2
-	ldrh	w8, [x19]
-	ldr	x8, [x26, x8, lsl #3]
-	ldr	x8, [x8]
-	ldr	x8, [x8]
 	cmp	x8, #34
 	b.eq	.LBB461_2
 // %bb.1:                               // %B4
@@ -19119,7 +19335,71 @@
 .LBB461_2:                              // %B3
 	b	.LThrowReferenceErrorUninitialized_asm_h
 .Lfunc_end461:
-	.size	.Lget_var_ref_check_0_asm_h, .Lfunc_end461-.Lget_var_ref_check_0_asm_h
+	.size	.Lget_loc_check_0_asm_h, .Lfunc_end461-.Lget_loc_check_0_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function put_loc_check_0_asm_h
+	.type	.Lput_loc_check_0_asm_h,@function
+.Lput_loc_check_0_asm_h:                // @put_loc_check_0_asm_h
+// %bb.0:                               // %B2
+	ldrh	w8, [x19]
+	ldur	x22, [x20, #-8]
+	ldr	x9, [x27, x8, lsl #3]
+	cmp	x9, #34
+	b.eq	.LBB462_2
+// %bb.1:                               // %B4
+	str	x22, [x27, x8, lsl #3]
+	sub	x20, x20, #8
+	ldrb	w8, [x19, #2]
+	add	x19, x19, #3
+	ldr	x1, [x25, x8, lsl #3]
+	br	x1
+.LBB462_2:                              // %B3
+	b	.LThrowReferenceErrorUninitialized_asm_h
+.Lfunc_end462:
+	.size	.Lput_loc_check_0_asm_h, .Lfunc_end462-.Lput_loc_check_0_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function put_loc_check_init_0_asm_h
+	.type	.Lput_loc_check_init_0_asm_h,@function
+.Lput_loc_check_init_0_asm_h:           // @put_loc_check_init_0_asm_h
+// %bb.0:                               // %B2
+	ldrh	w8, [x19]
+	ldur	x22, [x20, #-8]
+	ldr	x9, [x27, x8, lsl #3]
+	cmp	x9, #34
+	b.ne	.LBB463_2
+// %bb.1:                               // %B4
+	str	x22, [x27, x8, lsl #3]
+	sub	x20, x20, #8
+	ldrb	w8, [x19, #2]
+	add	x19, x19, #3
+	ldr	x1, [x25, x8, lsl #3]
+	br	x1
+.LBB463_2:                              // %B3
+	b	.LThrowThisReferenceError_asm_h
+.Lfunc_end463:
+	.size	.Lput_loc_check_init_0_asm_h, .Lfunc_end463-.Lput_loc_check_init_0_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function get_var_ref_check_0_asm_h
+	.type	.Lget_var_ref_check_0_asm_h,@function
+.Lget_var_ref_check_0_asm_h:            // @get_var_ref_check_0_asm_h
+// %bb.0:                               // %B2
+	ldrh	w8, [x19]
+	ldr	x8, [x26, x8, lsl #3]
+	ldr	x8, [x8]
+	ldr	x8, [x8]
+	cmp	x8, #34
+	b.eq	.LBB464_2
+// %bb.1:                               // %B4
+	ldrb	w9, [x19, #2]
+	add	x19, x19, #3
+	mov	x22, x8
+	add	x9, x25, x9, lsl #3
+	ldr	x1, [x9, #1944]
+	br	x1
+.LBB464_2:                              // %B3
+	b	.LThrowReferenceErrorUninitialized_asm_h
+.Lfunc_end464:
+	.size	.Lget_var_ref_check_0_asm_h, .Lfunc_end464-.Lget_var_ref_check_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_ref_check_0_asm_h
 	.type	.Lput_var_ref_check_0_asm_h,@function
@@ -19131,7 +19411,7 @@
 	ldr	x8, [x8]
 	ldr	x9, [x8]
 	cmp	x9, #34
-	b.eq	.LBB462_2
+	b.eq	.LBB465_2
 // %bb.1:                               // %B4
 	str	x22, [x8]
 	sub	x20, x20, #8
@@ -19139,10 +19419,10 @@
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB462_2:                              // %B3
+.LBB465_2:                              // %B3
 	b	.LThrowReferenceErrorUninitialized_asm_h
-.Lfunc_end462:
-	.size	.Lput_var_ref_check_0_asm_h, .Lfunc_end462-.Lput_var_ref_check_0_asm_h
+.Lfunc_end465:
+	.size	.Lput_var_ref_check_0_asm_h, .Lfunc_end465-.Lput_var_ref_check_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_ref_check_init_0_asm_h
 	.type	.Lput_var_ref_check_init_0_asm_h,@function
@@ -19154,7 +19434,7 @@
 	ldr	x8, [x8]
 	ldr	x9, [x8]
 	cmp	x9, #34
-	b.ne	.LBB463_2
+	b.ne	.LBB466_2
 // %bb.1:                               // %B4
 	str	x22, [x8]
 	sub	x20, x20, #8
@@ -19162,10 +19442,10 @@
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB463_2:                              // %B3
+.LBB466_2:                              // %B3
 	b	.LThrowReferenceErrorUninitialized_asm_h
-.Lfunc_end463:
-	.size	.Lput_var_ref_check_init_0_asm_h, .Lfunc_end463-.Lput_var_ref_check_init_0_asm_h
+.Lfunc_end466:
+	.size	.Lput_var_ref_check_init_0_asm_h, .Lfunc_end466-.Lput_var_ref_check_init_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function close_loc_0_asm_h
 	.type	.Lclose_loc_0_asm_h,@function
@@ -19179,8 +19459,8 @@
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end464:
-	.size	.Lclose_loc_0_asm_h, .Lfunc_end464-.Lclose_loc_0_asm_h
+.Lfunc_end467:
+	.size	.Lclose_loc_0_asm_h, .Lfunc_end467-.Lclose_loc_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function catch_0_asm_h
 	.type	.Lcatch_0_asm_h,@function
@@ -19199,8 +19479,8 @@
 	add	x8, x8, x10
 	orr	x22, x9, x8, lsl #16
 	br	x1
-.Lfunc_end465:
-	.size	.Lcatch_0_asm_h, .Lfunc_end465-.Lcatch_0_asm_h
+.Lfunc_end468:
+	.size	.Lcatch_0_asm_h, .Lfunc_end468-.Lcatch_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function gosub_0_asm_h
 	.type	.Lgosub_0_asm_h,@function
@@ -19219,8 +19499,8 @@
 	add	w9, w10, #4
 	orr	x22, x9, #0xfffe000000000000
 	br	x1
-.Lfunc_end466:
-	.size	.Lgosub_0_asm_h, .Lfunc_end466-.Lgosub_0_asm_h
+.Lfunc_end469:
+	.size	.Lgosub_0_asm_h, .Lfunc_end469-.Lgosub_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function ret_0_asm_h
 	.type	.Lret_0_asm_h,@function
@@ -19229,13 +19509,13 @@
 	ldur	x22, [x20, #-8]
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x22, lsr #48
-	b.ne	.LBB467_3
+	b.ne	.LBB470_3
 // %bb.1:                               // %B1
 	ldr	x8, [x23, #8]
 	ldr	x8, [x8, #32]
 	ldr	w9, [x8, #16]
 	cmp	w9, w22
-	b.le	.LBB467_3
+	b.le	.LBB470_3
 // %bb.2:                               // %B5
 	ldr	x8, [x8, #8]
 	sub	x20, x20, #8
@@ -19243,15 +19523,15 @@
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB467_3:                              // %B3
+.LBB470_3:                              // %B3
 	adrp	x1, .L__unnamed_9
 	add	x1, x1, :lo12:.L__unnamed_9
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	LEPUS_ThrowInternalError
 	b	.Lexception_asm_h
-.Lfunc_end467:
-	.size	.Lret_0_asm_h, .Lfunc_end467-.Lret_0_asm_h
+.Lfunc_end470:
+	.size	.Lret_0_asm_h, .Lfunc_end470-.Lret_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function to_object_0_asm_h
 	.type	.Lto_object_0_asm_h,@function
@@ -19261,20 +19541,20 @@
 	mov	x8, #2                          // =0x2
 	movk	x8, #65535, lsl #48
 	tst	x22, x8
-	b.ne	.LBB468_2
+	b.ne	.LBB471_2
 // %bb.1:                               // %B4
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB468_2:                              // %B1
+.LBB471_2:                              // %B1
 	mov	x0, x24
 	mov	x1, x22
 	str	x20, [x23, #48]
 	bl	JS_ToObject_GC
 	cmp	x0, #130
-	b.eq	.LBB468_4
+	b.eq	.LBB471_4
 // %bb.3:                               // %B3
 	mov	x22, x0
 	ldrb	w8, [x19], #1
@@ -19282,10 +19562,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB468_4:                              // %B2
+.LBB471_4:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end468:
-	.size	.Lto_object_0_asm_h, .Lfunc_end468-.Lto_object_0_asm_h
+.Lfunc_end471:
+	.size	.Lto_object_0_asm_h, .Lfunc_end471-.Lto_object_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function to_propkey_0_asm_h
 	.type	.Lto_propkey_0_asm_h,@function
@@ -19294,30 +19574,30 @@
 	ldur	x22, [x20, #-8]
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x22, lsr #48
-	b.eq	.LBB469_3
+	b.eq	.LBB472_3
 // %bb.1:                               // %B15
 	and	x8, x22, #0xffff000000000003
 	mov	x9, #-281474976710657           // =0xfffeffffffffffff
 	add	x9, x8, x9
 	cmp	x9, #2
-	b.lo	.LBB469_3
+	b.lo	.LBB472_3
 // %bb.2:                               // %B15
 	mov	x9, #-281474976710653           // =0xffff000000000003
 	cmp	x8, x9
-	b.ne	.LBB469_4
-.LBB469_3:                              // %B3
+	b.ne	.LBB472_4
+.LBB472_3:                              // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB469_4:                              // %B12
+.LBB472_4:                              // %B12
 	mov	x0, x24
 	mov	x1, x22
 	str	x20, [x23, #48]
 	bl	JS_ToPropertyKey_GC
 	cmp	x0, #130
-	b.eq	.LBB469_6
+	b.eq	.LBB472_6
 // %bb.5:                               // %B14
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
@@ -19325,10 +19605,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB469_6:                              // %B13
+.LBB472_6:                              // %B13
 	b	.Lexception_asm_h
-.Lfunc_end469:
-	.size	.Lto_propkey_0_asm_h, .Lfunc_end469-.Lto_propkey_0_asm_h
+.Lfunc_end472:
+	.size	.Lto_propkey_0_asm_h, .Lfunc_end472-.Lto_propkey_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function to_propkey2_0_asm_h
 	.type	.Lto_propkey2_0_asm_h,@function
@@ -19337,42 +19617,42 @@
 	ldp	x22, x21, [x20, #-16]
 	orr	x8, x22, #0x10
 	cmp	x8, #18
-	b.eq	.LBB470_5
+	b.eq	.LBB473_5
 // %bb.1:                               // %B2
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x21, lsr #48
-	b.eq	.LBB470_4
+	b.eq	.LBB473_4
 // %bb.2:                               // %B2
 	and	x8, x21, #0xffff000000000003
 	mov	x9, #-281474976710657           // =0xfffeffffffffffff
 	add	x9, x8, x9
 	cmp	x9, #2
-	b.lo	.LBB470_4
+	b.lo	.LBB473_4
 // %bb.3:                               // %B2
 	mov	x9, #-281474976710653           // =0xffff000000000003
 	cmp	x8, x9
-	b.ne	.LBB470_7
-.LBB470_4:                              // %B4
+	b.ne	.LBB473_7
+.LBB473_4:                              // %B4
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB470_5:                              // %B19
+.LBB473_5:                              // %B19
 	adrp	x1, .L__unnamed_10
 	add	x1, x1, :lo12:.L__unnamed_10
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	LEPUS_ThrowTypeError
-.LBB470_6:                              // %B16
+.LBB473_6:                              // %B16
 	b	.Lexception_asm_h
-.LBB470_7:                              // %B15
+.LBB473_7:                              // %B15
 	mov	x0, x24
 	mov	x1, x21
 	str	x20, [x23, #48]
 	bl	JS_ToPropertyKey_GC
 	cmp	x0, #130
-	b.eq	.LBB470_6
+	b.eq	.LBB473_6
 // %bb.8:                               // %B17
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
@@ -19380,8 +19660,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end470:
-	.size	.Lto_propkey2_0_asm_h, .Lfunc_end470-.Lto_propkey2_0_asm_h
+.Lfunc_end473:
+	.size	.Lto_propkey2_0_asm_h, .Lfunc_end473-.Lto_propkey2_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_get_var_0_asm_h
 	.type	.Lwith_get_var_0_asm_h,@function
@@ -19394,109 +19674,11 @@
 	mov	w4, #113                        // =0x71
 	str	x20, [x23, #48]
 	bl	prim_js_with_op_gc
-	tbnz	w0, #31, .LBB471_4
-// %bb.1:                               // %B4
-	cbz	w0, .LBB471_3
-// %bb.2:                               // %B7
-	ldr	w8, [x19, #4]
-	add	w8, w8, #4
-	add	x19, x19, w8, sxtw
-	ldrb	w8, [x19], #1
-	ldr	x1, [x25, x8, lsl #3]
-	br	x1
-.LBB471_3:                              // %B5
-	ldrb	w8, [x19, #9]
-	sub	x20, x20, #8
-	add	x19, x19, #10
-	ldr	x1, [x25, x8, lsl #3]
-	br	x1
-.LBB471_4:                              // %B2
-	b	.Lexception_asm_h
-.Lfunc_end471:
-	.size	.Lwith_get_var_0_asm_h, .Lfunc_end471-.Lwith_get_var_0_asm_h
-                                        // -- End function
-	.p2align	2                               // -- Begin function with_put_var_0_asm_h
-	.type	.Lwith_put_var_0_asm_h,@function
-.Lwith_put_var_0_asm_h:                 // @with_put_var_0_asm_h
-// %bb.0:                               // %B1
-	ldr	w2, [x19]
-	ldrb	w3, [x19, #8]
-	mov	x0, x24
-	mov	x1, x20
-	mov	w4, #114                        // =0x72
-	str	x20, [x23, #48]
-	bl	prim_js_with_op_gc
-	tbnz	w0, #31, .LBB472_4
-// %bb.1:                               // %B4
-	cbz	w0, .LBB472_3
-// %bb.2:                               // %B7
-	ldr	w8, [x19, #4]
-	sub	x20, x20, #16
-	add	w8, w8, #4
-	add	x19, x19, w8, sxtw
-	ldrb	w8, [x19], #1
-	ldr	x1, [x25, x8, lsl #3]
-	br	x1
-.LBB472_3:                              // %B5
-	ldrb	w8, [x19, #9]
-	sub	x20, x20, #8
-	add	x19, x19, #10
-	ldr	x1, [x25, x8, lsl #3]
-	br	x1
-.LBB472_4:                              // %B2
-	b	.Lexception_asm_h
-.Lfunc_end472:
-	.size	.Lwith_put_var_0_asm_h, .Lfunc_end472-.Lwith_put_var_0_asm_h
-                                        // -- End function
-	.p2align	2                               // -- Begin function with_delete_var_0_asm_h
-	.type	.Lwith_delete_var_0_asm_h,@function
-.Lwith_delete_var_0_asm_h:              // @with_delete_var_0_asm_h
-// %bb.0:                               // %B1
-	ldr	w2, [x19]
-	ldrb	w3, [x19, #8]
-	mov	x0, x24
-	mov	x1, x20
-	mov	w4, #115                        // =0x73
-	str	x20, [x23, #48]
-	bl	prim_js_with_op_gc
-	tbnz	w0, #31, .LBB473_4
-// %bb.1:                               // %B4
-	cbz	w0, .LBB473_3
-// %bb.2:                               // %B7
-	ldr	w8, [x19, #4]
-	add	w8, w8, #4
-	add	x19, x19, w8, sxtw
-	ldrb	w8, [x19], #1
-	ldr	x1, [x25, x8, lsl #3]
-	br	x1
-.LBB473_3:                              // %B5
-	ldrb	w8, [x19, #9]
-	sub	x20, x20, #8
-	add	x19, x19, #10
-	ldr	x1, [x25, x8, lsl #3]
-	br	x1
-.LBB473_4:                              // %B2
-	b	.Lexception_asm_h
-.Lfunc_end473:
-	.size	.Lwith_delete_var_0_asm_h, .Lfunc_end473-.Lwith_delete_var_0_asm_h
-                                        // -- End function
-	.p2align	2                               // -- Begin function with_make_ref_0_asm_h
-	.type	.Lwith_make_ref_0_asm_h,@function
-.Lwith_make_ref_0_asm_h:                // @with_make_ref_0_asm_h
-// %bb.0:                               // %B1
-	ldr	w2, [x19]
-	ldrb	w3, [x19, #8]
-	mov	x0, x24
-	mov	x1, x20
-	mov	w4, #116                        // =0x74
-	str	x20, [x23, #48]
-	bl	prim_js_with_op_gc
 	tbnz	w0, #31, .LBB474_4
 // %bb.1:                               // %B4
 	cbz	w0, .LBB474_3
 // %bb.2:                               // %B7
 	ldr	w8, [x19, #4]
-	add	x20, x20, #8
 	add	w8, w8, #4
 	add	x19, x19, w8, sxtw
 	ldrb	w8, [x19], #1
@@ -19511,17 +19693,17 @@
 .LBB474_4:                              // %B2
 	b	.Lexception_asm_h
 .Lfunc_end474:
-	.size	.Lwith_make_ref_0_asm_h, .Lfunc_end474-.Lwith_make_ref_0_asm_h
+	.size	.Lwith_get_var_0_asm_h, .Lfunc_end474-.Lwith_get_var_0_asm_h
                                         // -- End function
-	.p2align	2                               // -- Begin function with_get_ref_0_asm_h
-	.type	.Lwith_get_ref_0_asm_h,@function
-.Lwith_get_ref_0_asm_h:                 // @with_get_ref_0_asm_h
+	.p2align	2                               // -- Begin function with_put_var_0_asm_h
+	.type	.Lwith_put_var_0_asm_h,@function
+.Lwith_put_var_0_asm_h:                 // @with_put_var_0_asm_h
 // %bb.0:                               // %B1
 	ldr	w2, [x19]
 	ldrb	w3, [x19, #8]
 	mov	x0, x24
 	mov	x1, x20
-	mov	w4, #117                        // =0x75
+	mov	w4, #114                        // =0x72
 	str	x20, [x23, #48]
 	bl	prim_js_with_op_gc
 	tbnz	w0, #31, .LBB475_4
@@ -19529,7 +19711,7 @@
 	cbz	w0, .LBB475_3
 // %bb.2:                               // %B7
 	ldr	w8, [x19, #4]
-	add	x20, x20, #8
+	sub	x20, x20, #16
 	add	w8, w8, #4
 	add	x19, x19, w8, sxtw
 	ldrb	w8, [x19], #1
@@ -19544,17 +19726,17 @@
 .LBB475_4:                              // %B2
 	b	.Lexception_asm_h
 .Lfunc_end475:
-	.size	.Lwith_get_ref_0_asm_h, .Lfunc_end475-.Lwith_get_ref_0_asm_h
+	.size	.Lwith_put_var_0_asm_h, .Lfunc_end475-.Lwith_put_var_0_asm_h
                                         // -- End function
-	.p2align	2                               // -- Begin function with_get_ref_undef_0_asm_h
-	.type	.Lwith_get_ref_undef_0_asm_h,@function
-.Lwith_get_ref_undef_0_asm_h:           // @with_get_ref_undef_0_asm_h
+	.p2align	2                               // -- Begin function with_delete_var_0_asm_h
+	.type	.Lwith_delete_var_0_asm_h,@function
+.Lwith_delete_var_0_asm_h:              // @with_delete_var_0_asm_h
 // %bb.0:                               // %B1
 	ldr	w2, [x19]
 	ldrb	w3, [x19, #8]
 	mov	x0, x24
 	mov	x1, x20
-	mov	w4, #118                        // =0x76
+	mov	w4, #115                        // =0x73
 	str	x20, [x23, #48]
 	bl	prim_js_with_op_gc
 	tbnz	w0, #31, .LBB476_4
@@ -19562,7 +19744,6 @@
 	cbz	w0, .LBB476_3
 // %bb.2:                               // %B7
 	ldr	w8, [x19, #4]
-	add	x20, x20, #8
 	add	w8, w8, #4
 	add	x19, x19, w8, sxtw
 	ldrb	w8, [x19], #1
@@ -19577,7 +19758,106 @@
 .LBB476_4:                              // %B2
 	b	.Lexception_asm_h
 .Lfunc_end476:
-	.size	.Lwith_get_ref_undef_0_asm_h, .Lfunc_end476-.Lwith_get_ref_undef_0_asm_h
+	.size	.Lwith_delete_var_0_asm_h, .Lfunc_end476-.Lwith_delete_var_0_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function with_make_ref_0_asm_h
+	.type	.Lwith_make_ref_0_asm_h,@function
+.Lwith_make_ref_0_asm_h:                // @with_make_ref_0_asm_h
+// %bb.0:                               // %B1
+	ldr	w2, [x19]
+	ldrb	w3, [x19, #8]
+	mov	x0, x24
+	mov	x1, x20
+	mov	w4, #116                        // =0x74
+	str	x20, [x23, #48]
+	bl	prim_js_with_op_gc
+	tbnz	w0, #31, .LBB477_4
+// %bb.1:                               // %B4
+	cbz	w0, .LBB477_3
+// %bb.2:                               // %B7
+	ldr	w8, [x19, #4]
+	add	x20, x20, #8
+	add	w8, w8, #4
+	add	x19, x19, w8, sxtw
+	ldrb	w8, [x19], #1
+	ldr	x1, [x25, x8, lsl #3]
+	br	x1
+.LBB477_3:                              // %B5
+	ldrb	w8, [x19, #9]
+	sub	x20, x20, #8
+	add	x19, x19, #10
+	ldr	x1, [x25, x8, lsl #3]
+	br	x1
+.LBB477_4:                              // %B2
+	b	.Lexception_asm_h
+.Lfunc_end477:
+	.size	.Lwith_make_ref_0_asm_h, .Lfunc_end477-.Lwith_make_ref_0_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function with_get_ref_0_asm_h
+	.type	.Lwith_get_ref_0_asm_h,@function
+.Lwith_get_ref_0_asm_h:                 // @with_get_ref_0_asm_h
+// %bb.0:                               // %B1
+	ldr	w2, [x19]
+	ldrb	w3, [x19, #8]
+	mov	x0, x24
+	mov	x1, x20
+	mov	w4, #117                        // =0x75
+	str	x20, [x23, #48]
+	bl	prim_js_with_op_gc
+	tbnz	w0, #31, .LBB478_4
+// %bb.1:                               // %B4
+	cbz	w0, .LBB478_3
+// %bb.2:                               // %B7
+	ldr	w8, [x19, #4]
+	add	x20, x20, #8
+	add	w8, w8, #4
+	add	x19, x19, w8, sxtw
+	ldrb	w8, [x19], #1
+	ldr	x1, [x25, x8, lsl #3]
+	br	x1
+.LBB478_3:                              // %B5
+	ldrb	w8, [x19, #9]
+	sub	x20, x20, #8
+	add	x19, x19, #10
+	ldr	x1, [x25, x8, lsl #3]
+	br	x1
+.LBB478_4:                              // %B2
+	b	.Lexception_asm_h
+.Lfunc_end478:
+	.size	.Lwith_get_ref_0_asm_h, .Lfunc_end478-.Lwith_get_ref_0_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function with_get_ref_undef_0_asm_h
+	.type	.Lwith_get_ref_undef_0_asm_h,@function
+.Lwith_get_ref_undef_0_asm_h:           // @with_get_ref_undef_0_asm_h
+// %bb.0:                               // %B1
+	ldr	w2, [x19]
+	ldrb	w3, [x19, #8]
+	mov	x0, x24
+	mov	x1, x20
+	mov	w4, #118                        // =0x76
+	str	x20, [x23, #48]
+	bl	prim_js_with_op_gc
+	tbnz	w0, #31, .LBB479_4
+// %bb.1:                               // %B4
+	cbz	w0, .LBB479_3
+// %bb.2:                               // %B7
+	ldr	w8, [x19, #4]
+	add	x20, x20, #8
+	add	w8, w8, #4
+	add	x19, x19, w8, sxtw
+	ldrb	w8, [x19], #1
+	ldr	x1, [x25, x8, lsl #3]
+	br	x1
+.LBB479_3:                              // %B5
+	ldrb	w8, [x19, #9]
+	sub	x20, x20, #8
+	add	x19, x19, #10
+	ldr	x1, [x25, x8, lsl #3]
+	br	x1
+.LBB479_4:                              // %B2
+	b	.Lexception_asm_h
+.Lfunc_end479:
+	.size	.Lwith_get_ref_undef_0_asm_h, .Lfunc_end479-.Lwith_get_ref_undef_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function make_loc_ref_0_asm_h
 	.type	.Lmake_loc_ref_0_asm_h,@function
@@ -19589,7 +19869,7 @@
 	str	x20, [x23, #48]
 	bl	JS_NewObjectProto_GC
 	cmp	x0, #130
-	b.eq	.LBB477_3
+	b.eq	.LBB480_3
 // %bb.1:                               // %B1
 	mov	w8, #18                         // =0x12
 	mov	x1, x23
@@ -19600,7 +19880,7 @@
 	str	x20, [x23, #48]
 	bl	get_var_ref_gc
 	mov	x8, x0
-	cbz	x8, .LBB477_3
+	cbz	x8, .LBB480_3
 // %bb.2:                               // %B10
 	ldur	x1, [x20, #-16]
 	ldr	w2, [x19]
@@ -19610,25 +19890,25 @@
 	str	x8, [sp, #8]                    // 8-byte Folded Spill
 	bl	add_property_gc
 	ldr	x9, [sp, #8]                    // 8-byte Folded Reload
-	cbnz	x0, .LBB477_4
-.LBB477_3:                              // %B17
+	cbnz	x0, .LBB480_4
+.LBB480_3:                              // %B17
 	add	sp, sp, #16
 	b	.Lexception_asm_h
-.LBB477_4:                              // %B13
+.LBB480_4:                              // %B13
 	mov	x8, #2                          // =0x2
 	movk	x8, #65533, lsl #48
 	orr	x8, x9, x8
 	str	x8, [x0]
 	ldrb	w9, [x24, #376]
-	cbnz	w9, .LBB477_7
-.LBB477_5:                              // %B16
+	cbnz	w9, .LBB480_7
+.LBB480_5:                              // %B16
 	ldr	w1, [x19]
 	mov	x0, x24
 	mov	w2, wzr
 	str	x20, [x23, #48]
 	bl	__JS_AtomToValue_GC
 	cmp	x0, #130
-	b.eq	.LBB477_3
+	b.eq	.LBB480_3
 // %bb.6:                               // %B18
 	stur	x0, [x20, #-8]
 	ldrb	w8, [x19, #6]
@@ -19636,13 +19916,13 @@
 	ldr	x1, [x25, x8, lsl #3]
 	add	sp, sp, #16
 	br	x1
-.LBB477_7:                              // %B9
+.LBB480_7:                              // %B9
 	mov	x0, x8
 	mov	x1, x24
 	bl	prim_WriteBarrierNoStore
-	b	.LBB477_5
-.Lfunc_end477:
-	.size	.Lmake_loc_ref_0_asm_h, .Lfunc_end477-.Lmake_loc_ref_0_asm_h
+	b	.LBB480_5
+.Lfunc_end480:
+	.size	.Lmake_loc_ref_0_asm_h, .Lfunc_end480-.Lmake_loc_ref_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function make_arg_ref_0_asm_h
 	.type	.Lmake_arg_ref_0_asm_h,@function
@@ -19654,7 +19934,7 @@
 	str	x20, [x23, #48]
 	bl	JS_NewObjectProto_GC
 	cmp	x0, #130
-	b.eq	.LBB478_3
+	b.eq	.LBB481_3
 // %bb.1:                               // %B1
 	mov	w8, #18                         // =0x12
 	mov	x1, x23
@@ -19665,7 +19945,7 @@
 	str	x20, [x23, #48]
 	bl	get_var_ref_gc
 	mov	x8, x0
-	cbz	x8, .LBB478_3
+	cbz	x8, .LBB481_3
 // %bb.2:                               // %B10
 	ldur	x1, [x20, #-16]
 	ldr	w2, [x19]
@@ -19675,25 +19955,25 @@
 	str	x8, [sp, #8]                    // 8-byte Folded Spill
 	bl	add_property_gc
 	ldr	x9, [sp, #8]                    // 8-byte Folded Reload
-	cbnz	x0, .LBB478_4
-.LBB478_3:                              // %B17
+	cbnz	x0, .LBB481_4
+.LBB481_3:                              // %B17
 	add	sp, sp, #16
 	b	.Lexception_asm_h
-.LBB478_4:                              // %B13
+.LBB481_4:                              // %B13
 	mov	x8, #2                          // =0x2
 	movk	x8, #65533, lsl #48
 	orr	x8, x9, x8
 	str	x8, [x0]
 	ldrb	w9, [x24, #376]
-	cbnz	w9, .LBB478_7
-.LBB478_5:                              // %B16
+	cbnz	w9, .LBB481_7
+.LBB481_5:                              // %B16
 	ldr	w1, [x19]
 	mov	x0, x24
 	mov	w2, wzr
 	str	x20, [x23, #48]
 	bl	__JS_AtomToValue_GC
 	cmp	x0, #130
-	b.eq	.LBB478_3
+	b.eq	.LBB481_3
 // %bb.6:                               // %B18
 	stur	x0, [x20, #-8]
 	ldrb	w8, [x19, #6]
@@ -19701,13 +19981,13 @@
 	ldr	x1, [x25, x8, lsl #3]
 	add	sp, sp, #16
 	br	x1
-.LBB478_7:                              // %B9
+.LBB481_7:                              // %B9
 	mov	x0, x8
 	mov	x1, x24
 	bl	prim_WriteBarrierNoStore
-	b	.LBB478_5
-.Lfunc_end478:
-	.size	.Lmake_arg_ref_0_asm_h, .Lfunc_end478-.Lmake_arg_ref_0_asm_h
+	b	.LBB481_5
+.Lfunc_end481:
+	.size	.Lmake_arg_ref_0_asm_h, .Lfunc_end481-.Lmake_arg_ref_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function make_var_ref_ref_0_asm_h
 	.type	.Lmake_var_ref_ref_0_asm_h,@function
@@ -19718,7 +19998,7 @@
 	str	x20, [x23, #48]
 	bl	JS_NewObjectProto_GC
 	cmp	x0, #130
-	b.eq	.LBB479_2
+	b.eq	.LBB482_2
 // %bb.1:                               // %B1
 	mov	x1, x0
 	mov	w8, #18                         // =0x12
@@ -19728,10 +20008,10 @@
 	ldr	w2, [x19]
 	str	x20, [x23, #48]
 	bl	add_property_gc
-	cbnz	x0, .LBB479_3
-.LBB479_2:                              // %B13
+	cbnz	x0, .LBB482_3
+.LBB482_2:                              // %B13
 	b	.Lexception_asm_h
-.LBB479_3:                              // %B8
+.LBB482_3:                              // %B8
 	ldrh	w8, [x19, #4]
 	mov	x9, #2                          // =0x2
 	movk	x9, #65533, lsl #48
@@ -19739,28 +20019,28 @@
 	orr	x8, x8, x9
 	str	x8, [x0]
 	ldrb	w9, [x24, #376]
-	cbnz	w9, .LBB479_6
-.LBB479_4:                              // %B12
+	cbnz	w9, .LBB482_6
+.LBB482_4:                              // %B12
 	ldr	w1, [x19]
 	mov	x0, x24
 	mov	w2, wzr
 	str	x20, [x23, #48]
 	bl	__JS_AtomToValue_GC
 	cmp	x0, #130
-	b.eq	.LBB479_2
+	b.eq	.LBB482_2
 // %bb.5:                               // %B14
 	stur	x0, [x20, #-8]
 	ldrb	w8, [x19, #6]
 	add	x19, x19, #7
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB479_6:                              // %B7
+.LBB482_6:                              // %B7
 	mov	x0, x8
 	mov	x1, x24
 	bl	prim_WriteBarrierNoStore
-	b	.LBB479_4
-.Lfunc_end479:
-	.size	.Lmake_var_ref_ref_0_asm_h, .Lfunc_end479-.Lmake_var_ref_ref_0_asm_h
+	b	.LBB482_4
+.Lfunc_end482:
+	.size	.Lmake_var_ref_ref_0_asm_h, .Lfunc_end482-.Lmake_var_ref_ref_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function make_var_ref_0_asm_h
 	.type	.Lmake_var_ref_0_asm_h,@function
@@ -19771,17 +20051,17 @@
 	mov	x2, x20
 	str	x20, [x23, #48]
 	bl	JS_GetGlobalVarRef_GC
-	tbnz	w0, #31, .LBB480_2
+	tbnz	w0, #31, .LBB483_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #4]
 	add	x19, x19, #5
 	add	x20, x20, #16
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB480_2:                              // %B2
+.LBB483_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end480:
-	.size	.Lmake_var_ref_0_asm_h, .Lfunc_end480-.Lmake_var_ref_0_asm_h
+.Lfunc_end483:
+	.size	.Lmake_var_ref_0_asm_h, .Lfunc_end483-.Lmake_var_ref_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_in_start_0_asm_h
 	.type	.Lfor_in_start_0_asm_h,@function
@@ -19793,7 +20073,7 @@
 	mov	x1, x22
 	bl	prim_js_for_in_start_gc
 	cmp	x0, #130
-	b.eq	.LBB481_2
+	b.eq	.LBB484_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
@@ -19801,10 +20081,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB481_2:                              // %B2
+.LBB484_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end481:
-	.size	.Lfor_in_start_0_asm_h, .Lfunc_end481-.Lfor_in_start_0_asm_h
+.Lfunc_end484:
+	.size	.Lfor_in_start_0_asm_h, .Lfunc_end484-.Lfor_in_start_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_of_start_0_asm_h
 	.type	.Lfor_of_start_0_asm_h,@function
@@ -19815,7 +20095,7 @@
 	mov	w2, wzr
 	str	x20, [x23, #48]
 	bl	js_for_of_start_gc
-	tbnz	w0, #31, .LBB482_2
+	tbnz	w0, #31, .LBB485_2
 // %bb.1:                               // %B3
 	mov	w8, #66                         // =0x42
 	str	x8, [x20, #8]
@@ -19823,10 +20103,10 @@
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB482_2:                              // %B2
+.LBB485_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end482:
-	.size	.Lfor_of_start_0_asm_h, .Lfunc_end482-.Lfor_of_start_0_asm_h
+.Lfunc_end485:
+	.size	.Lfor_of_start_0_asm_h, .Lfunc_end485-.Lfor_of_start_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_await_of_start_0_asm_h
 	.type	.Lfor_await_of_start_0_asm_h,@function
@@ -19837,7 +20117,7 @@
 	mov	w2, #1                          // =0x1
 	str	x20, [x23, #48]
 	bl	js_for_of_start_gc
-	tbnz	w0, #31, .LBB483_2
+	tbnz	w0, #31, .LBB486_2
 // %bb.1:                               // %B3
 	mov	w8, #66                         // =0x42
 	str	x8, [x20, #8]
@@ -19845,10 +20125,10 @@
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB483_2:                              // %B2
+.LBB486_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end483:
-	.size	.Lfor_await_of_start_0_asm_h, .Lfunc_end483-.Lfor_await_of_start_0_asm_h
+.Lfunc_end486:
+	.size	.Lfor_await_of_start_0_asm_h, .Lfunc_end486-.Lfor_await_of_start_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_in_next_0_asm_h
 	.type	.Lfor_in_next_0_asm_h,@function
@@ -19858,47 +20138,47 @@
 	mov	x11, #2                         // =0x2
 	movk	x11, #65535, lsl #48
 	tst	x8, x11
-	b.ne	.LBB484_4
+	b.ne	.LBB487_4
 // %bb.1:                               // %B62
 	ldrh	w9, [x8, #6]
 	cmp	w9, #17
-	b.ne	.LBB484_4
+	b.ne	.LBB487_4
 // %bb.2:                               // %B1
 	ldr	x8, [x8, #32]
-	cbz	x8, .LBB484_4
+	cbz	x8, .LBB487_4
 // %bb.3:                               // %B9
 	ldp	w9, w10, [x8, #8]
 	cmp	w9, w10
-	b.lo	.LBB484_6
-.LBB484_4:                              // %B4
+	b.lo	.LBB487_6
+.LBB487_4:                              // %B4
 	mov	x0, x24
 	mov	x1, x20
 	str	x20, [x23, #48]
 	bl	js_for_in_next_gc
-	tbnz	w0, #31, .LBB484_27
+	tbnz	w0, #31, .LBB487_27
 // %bb.5:                               // %B6
 	ldrb	w8, [x19], #1
 	add	x20, x20, #16
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB484_6:                              // %B11
+.LBB487_6:                              // %B11
 	ldr	x10, [x8]
 	tst	x10, x11
-	b.ne	.LBB484_4
+	b.ne	.LBB487_4
 // %bb.7:                               // %B13
 	ldrb	w11, [x8, #17]
-	cbnz	w11, .LBB484_21
+	cbnz	w11, .LBB487_21
 // %bb.8:                               // %B37
 	ldrb	w11, [x8, #16]
-	cbnz	w11, .LBB484_4
+	cbnz	w11, .LBB487_4
 // %bb.9:                               // %B40
 	ldr	x11, [x8, #24]
-	cbz	x11, .LBB484_4
+	cbz	x11, .LBB487_4
 // %bb.10:                              // %B57
 	lsl	w12, w9, #3
 	add	x11, x11, x12
 	ldp	w12, w1, [x11]
-	cbz	w12, .LBB484_15
+	cbz	w12, .LBB487_15
 // %bb.11:                              // %B59
 	ldr	x11, [x10, #8]
 	ldr	w12, [x11, #12]
@@ -19908,46 +20188,46 @@
 	ldr	w12, [x11, w12, sxtw #2]
 	add	w13, w13, #4
 	add	x11, x11, x13
-	cbz	w12, .LBB484_14
-.LBB484_12:                             // %B52
+	cbz	w12, .LBB487_14
+.LBB487_12:                             // %B52
                                         // =>This Inner Loop Header: Depth=1
 	lsl	w12, w12, #3
 	sub	w12, w12, #8
 	add	x12, x11, x12
 	ldp	w12, w13, [x12]
 	cmp	w1, w13
-	b.eq	.LBB484_16
+	b.eq	.LBB487_16
 // %bb.13:                              // %B54
-                                        //   in Loop: Header=BB484_12 Depth=1
+                                        //   in Loop: Header=BB487_12 Depth=1
 	and	w12, w12, #0x3ffffff
-	cbnz	w12, .LBB484_12
-.LBB484_14:                             // %B46
+	cbnz	w12, .LBB487_12
+.LBB487_14:                             // %B46
 	ldrb	w10, [x10, #5]
-	tbnz	w10, #2, .LBB484_4
-.LBB484_15:                             // %B49
+	tbnz	w10, #2, .LBB487_4
+.LBB487_15:                             // %B49
 	add	w9, w9, #1
 	str	w9, [x8, #8]
-	b	.LBB484_4
-.LBB484_16:                             // %B43
+	b	.LBB487_4
+.LBB487_16:                             // %B43
 	lsr	w10, w12, #30
-	cbnz	w10, .LBB484_4
+	cbnz	w10, .LBB487_4
 // %bb.17:                              // %B29
 	add	w9, w9, #1
 	str	w9, [x8, #8]
-	tbnz	w1, #31, .LBB484_25
+	tbnz	w1, #31, .LBB487_25
 // %bb.18:                              // %B18
 	ldr	x8, [x24, #8]
 	ldr	x8, [x8, #64]
 	ldr	x8, [x8, w1, uxtw #3]
 	ldrb	w10, [x8, #7]
 	add	x9, x8, #8
-	tbnz	w10, #6, .LBB484_24
+	tbnz	w10, #6, .LBB487_24
 // %bb.19:                              // %B20
 	ldr	w9, [x9]
 	lsr	w9, w9, #30
 	cmp	w9, #1
-	b.ne	.LBB484_25
-.LBB484_20:                             // %B26
+	b.ne	.LBB487_25
+.LBB487_20:                             // %B26
 	mov	x9, #2                          // =0x2
 	movk	x9, #1, lsl #48
 	orr	x8, x8, x9
@@ -19956,41 +20236,41 @@
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB484_21:                             // %B33
+.LBB487_21:                             // %B33
 	ldrb	w11, [x10, #5]
-	tbz	w11, #3, .LBB484_4
+	tbz	w11, #3, .LBB487_4
 // %bb.22:                              // %B15
 	ldr	w10, [x10, #48]
 	cmp	w9, w10
-	b.hs	.LBB484_4
+	b.hs	.LBB487_4
 // %bb.23:                              // %B29.thread
 	add	w10, w9, #1
 	orr	w1, w9, #0x80000000
 	str	w10, [x8, #8]
-	b	.LBB484_25
-.LBB484_24:                             // %B19
+	b	.LBB487_25
+.LBB487_24:                             // %B19
 	ldr	x9, [x9]
 	ldr	w9, [x9]
 	lsr	w9, w9, #30
 	cmp	w9, #1
-	b.eq	.LBB484_20
-.LBB484_25:                             // %B23
+	b.eq	.LBB487_20
+.LBB487_25:                             // %B23
 	mov	x0, x24
 	mov	w2, wzr
 	str	x20, [x23, #48]
 	bl	__JS_AtomToValue_GC
 	cmp	x0, #130
-	b.eq	.LBB484_27
+	b.eq	.LBB487_27
 // %bb.26:                              // %B25
 	mov	w8, #6                          // =0x6
 	stp	x0, x8, [x20], #16
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB484_27:                             // %B24
+.LBB487_27:                             // %B24
 	b	.Lexception_asm_h
-.Lfunc_end484:
-	.size	.Lfor_in_next_0_asm_h, .Lfunc_end484-.Lfor_in_next_0_asm_h
+.Lfunc_end487:
+	.size	.Lfor_in_next_0_asm_h, .Lfunc_end487-.Lfor_in_next_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_of_next_0_asm_h
 	.type	.Lfor_of_next_0_asm_h,@function
@@ -20003,17 +20283,17 @@
 	str	x20, [x23, #48]
 	sub	w2, w8, w9
 	bl	js_for_of_next_gc
-	tbnz	w0, #31, .LBB485_2
+	tbnz	w0, #31, .LBB488_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #1]
 	add	x19, x19, #2
 	add	x20, x20, #16
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB485_2:                              // %B2
+.LBB488_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end485:
-	.size	.Lfor_of_next_0_asm_h, .Lfunc_end485-.Lfor_of_next_0_asm_h
+.Lfunc_end488:
+	.size	.Lfor_of_next_0_asm_h, .Lfunc_end488-.Lfor_of_next_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_await_of_next_0_asm_h
 	.type	.Lfor_await_of_next_0_asm_h,@function
@@ -20023,16 +20303,16 @@
 	mov	x1, x20
 	str	x20, [x23, #48]
 	bl	js_for_await_of_next_gc
-	tbnz	w0, #31, .LBB486_2
+	tbnz	w0, #31, .LBB489_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	add	x20, x20, #8
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB486_2:                              // %B2
+.LBB489_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end486:
-	.size	.Lfor_await_of_next_0_asm_h, .Lfunc_end486-.Lfor_await_of_next_0_asm_h
+.Lfunc_end489:
+	.size	.Lfor_await_of_next_0_asm_h, .Lfunc_end489-.Lfor_await_of_next_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function iterator_get_value_done_0_asm_h
 	.type	.Literator_get_value_done_0_asm_h,@function
@@ -20042,16 +20322,16 @@
 	mov	x1, x20
 	str	x20, [x23, #48]
 	bl	js_iterator_get_value_done_gc
-	tbnz	w0, #31, .LBB487_2
+	tbnz	w0, #31, .LBB490_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	add	x20, x20, #8
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB487_2:                              // %B2
+.LBB490_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end487:
-	.size	.Literator_get_value_done_0_asm_h, .Lfunc_end487-.Literator_get_value_done_0_asm_h
+.Lfunc_end490:
+	.size	.Literator_get_value_done_0_asm_h, .Lfunc_end490-.Literator_get_value_done_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function iterator_close_0_asm_h
 	.type	.Literator_close_0_asm_h,@function
@@ -20060,27 +20340,27 @@
 	sub	sp, sp, #16
 	ldur	x1, [x20, #-24]
 	cmp	x1, #18
-	b.ne	.LBB488_2
-.LBB488_1:                              // %B4
+	b.ne	.LBB491_2
+.LBB491_1:                              // %B4
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #24
 	ldr	x1, [x25, x8, lsl #3]
 	add	sp, sp, #16
 	br	x1
-.LBB488_2:                              // %B1
+.LBB491_2:                              // %B1
 	sub	x8, x20, #16
 	mov	x0, x24
 	mov	w2, wzr
 	str	x8, [sp, #8]                    // 8-byte Folded Spill
 	str	x8, [x23, #48]
 	bl	JS_IteratorClose
-	tbz	w0, #31, .LBB488_1
+	tbz	w0, #31, .LBB491_1
 // %bb.3:                               // %B2
 	ldr	x20, [sp, #8]                   // 8-byte Folded Reload
 	add	sp, sp, #16
 	b	.Lexception_asm_h
-.Lfunc_end488:
-	.size	.Literator_close_0_asm_h, .Lfunc_end488-.Literator_close_0_asm_h
+.Lfunc_end491:
+	.size	.Literator_close_0_asm_h, .Lfunc_end491-.Literator_close_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function iterator_close_return_0_asm_h
 	.type	.Literator_close_return_0_asm_h,@function
@@ -20094,22 +20374,22 @@
 	ldr	x10, [x10, #32]
 	ldrh	w10, [x10, #42]
 	add	x10, x27, x10, lsl #3
-.LBB489_1:                              // %B12
+.LBB492_1:                              // %B12
                                         // =>This Inner Loop Header: Depth=1
 	mov	x20, x8
 	sub	x8, x8, #8
 	cmp	x10, x8
-	b.ge	.LBB489_3
+	b.ge	.LBB492_3
 // %bb.2:                               // %B4
-                                        //   in Loop: Header=BB489_1 Depth=1
+                                        //   in Loop: Header=BB492_1 Depth=1
 	ldur	x12, [x8, #-8]
 	and	x12, x12, x11
 	cmp	x12, #66
-	b.ne	.LBB489_1
-.LBB489_3:                              // %B7
+	b.ne	.LBB492_1
+.LBB492_3:                              // %B7
 	add	x10, x10, #24
 	cmp	x10, x8
-	b.gt	.LBB489_5
+	b.gt	.LBB492_5
 // %bb.4:                               // %B9
 	ldur	x8, [x20, #-16]
 	ldur	q0, [x20, #-32]
@@ -20119,15 +20399,15 @@
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB489_5:                              // %B8
+.LBB492_5:                              // %B8
 	adrp	x1, .L__unnamed_11
 	add	x1, x1, :lo12:.L__unnamed_11
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	LEPUS_ThrowInternalError
 	b	.Lexception_asm_h
-.Lfunc_end489:
-	.size	.Literator_close_return_0_asm_h, .Lfunc_end489-.Literator_close_return_0_asm_h
+.Lfunc_end492:
+	.size	.Literator_close_return_0_asm_h, .Lfunc_end492-.Literator_close_return_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function async_iterator_close_0_asm_h
 	.type	.Lasync_iterator_close_0_asm_h,@function
@@ -20137,16 +20417,16 @@
 	mov	x1, x20
 	str	x20, [x23, #48]
 	bl	prim_js_async_iterator_close_gc
-	tbnz	w0, #31, .LBB490_2
+	tbnz	w0, #31, .LBB493_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB490_2:                              // %B2
+.LBB493_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end490:
-	.size	.Lasync_iterator_close_0_asm_h, .Lfunc_end490-.Lasync_iterator_close_0_asm_h
+.Lfunc_end493:
+	.size	.Lasync_iterator_close_0_asm_h, .Lfunc_end493-.Lasync_iterator_close_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function async_iterator_next_0_asm_h
 	.type	.Lasync_iterator_next_0_asm_h,@function
@@ -20159,16 +20439,16 @@
 	str	x20, [x23, #48]
 	bl	JS_Call_GC
 	cmp	x0, #130
-	b.eq	.LBB491_2
+	b.eq	.LBB494_2
 // %bb.1:                               // %B3
 	stur	x0, [x20, #-8]
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB491_2:                              // %B2
+.LBB494_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end491:
-	.size	.Lasync_iterator_next_0_asm_h, .Lfunc_end491-.Lasync_iterator_next_0_asm_h
+.Lfunc_end494:
+	.size	.Lasync_iterator_next_0_asm_h, .Lfunc_end494-.Lasync_iterator_next_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function async_iterator_get_0_asm_h
 	.type	.Lasync_iterator_get_0_asm_h,@function
@@ -20179,17 +20459,17 @@
 	mov	x1, x20
 	str	x20, [x23, #48]
 	bl	prim_js_async_iterator_get_gc
-	tbnz	w0, #31, .LBB492_2
+	tbnz	w0, #31, .LBB495_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #1]
 	add	x19, x19, #2
 	add	x20, x20, #8
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB492_2:                              // %B2
+.LBB495_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end492:
-	.size	.Lasync_iterator_get_0_asm_h, .Lfunc_end492-.Lasync_iterator_get_0_asm_h
+.Lfunc_end495:
+	.size	.Lasync_iterator_get_0_asm_h, .Lfunc_end495-.Lasync_iterator_get_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function initial_yield_0_asm_h
 	.type	.Linitial_yield_0_asm_h,@function
@@ -20199,8 +20479,8 @@
 	mov	w0, #18                         // =0x12
 	str	x20, [x23, #48]
 	b	.Lcommon_return_direct_asm_h
-.Lfunc_end493:
-	.size	.Linitial_yield_0_asm_h, .Lfunc_end493-.Linitial_yield_0_asm_h
+.Lfunc_end496:
+	.size	.Linitial_yield_0_asm_h, .Lfunc_end496-.Linitial_yield_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function yield_0_asm_h
 	.type	.Lyield_0_asm_h,@function
@@ -20210,8 +20490,8 @@
 	mov	x0, #-562949953421311           // =0xfffe000000000001
 	str	x20, [x23, #48]
 	b	.Lcommon_return_direct_asm_h
-.Lfunc_end494:
-	.size	.Lyield_0_asm_h, .Lfunc_end494-.Lyield_0_asm_h
+.Lfunc_end497:
+	.size	.Lyield_0_asm_h, .Lfunc_end497-.Lyield_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function yield_star_0_asm_h
 	.type	.Lyield_star_0_asm_h,@function
@@ -20222,8 +20502,8 @@
 	str	x20, [x23, #48]
 	movk	x0, #65534, lsl #48
 	b	.Lcommon_return_direct_asm_h
-.Lfunc_end495:
-	.size	.Lyield_star_0_asm_h, .Lfunc_end495-.Lyield_star_0_asm_h
+.Lfunc_end498:
+	.size	.Lyield_star_0_asm_h, .Lfunc_end498-.Lyield_star_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function async_yield_star_0_asm_h
 	.type	.Lasync_yield_star_0_asm_h,@function
@@ -20234,8 +20514,8 @@
 	str	x20, [x23, #48]
 	movk	x0, #65534, lsl #48
 	b	.Lcommon_return_direct_asm_h
-.Lfunc_end496:
-	.size	.Lasync_yield_star_0_asm_h, .Lfunc_end496-.Lasync_yield_star_0_asm_h
+.Lfunc_end499:
+	.size	.Lasync_yield_star_0_asm_h, .Lfunc_end499-.Lasync_yield_star_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function await_0_asm_h
 	.type	.Lawait_0_asm_h,@function
@@ -20245,8 +20525,8 @@
 	mov	x0, #-562949953421312           // =0xfffe000000000000
 	str	x20, [x23, #48]
 	b	.Lcommon_return_direct_asm_h
-.Lfunc_end497:
-	.size	.Lawait_0_asm_h, .Lfunc_end497-.Lawait_0_asm_h
+.Lfunc_end500:
+	.size	.Lawait_0_asm_h, .Lfunc_end500-.Lawait_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function plus_0_asm_h
 	.type	.Lplus_0_asm_h,@function
@@ -20255,19 +20535,19 @@
 	ldur	x22, [x20, #-8]
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x22, lsr #48
-	b.ne	.LBB498_2
-.LBB498_1:                              // %B3
+	b.ne	.LBB501_2
+.LBB501_1:                              // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB498_2:                              // %B1
+.LBB501_2:                              // %B1
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1125899906842624          // =0xfffc000000000000
 	add	x8, x22, x8
 	cmp	x8, x9
-	b.lo	.LBB498_1
+	b.lo	.LBB501_1
 // %bb.3:                               // %B6
 	mov	x0, x24
 	mov	x1, x22
@@ -20275,7 +20555,7 @@
 	str	x20, [x23, #48]
 	bl	prim_js_unary_arith_slow_gc
 	cmp	x0, #130
-	b.eq	.LBB498_5
+	b.eq	.LBB501_5
 // %bb.4:                               // %B8
 	mov	x22, x0
 	ldrb	w8, [x19], #1
@@ -20283,10 +20563,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB498_5:                              // %B7
+.LBB501_5:                              // %B7
 	b	.Lexception_asm_h
-.Lfunc_end498:
-	.size	.Lplus_0_asm_h, .Lfunc_end498-.Lplus_0_asm_h
+.Lfunc_end501:
+	.size	.Lplus_0_asm_h, .Lfunc_end501-.Lplus_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function delete_0_asm_h
 	.type	.Ldelete_0_asm_h,@function
@@ -20299,7 +20579,7 @@
 	mov	x2, x21
 	bl	prim_js_operator_delete_gc
 	cmp	x0, #130
-	b.eq	.LBB499_2
+	b.eq	.LBB502_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
@@ -20307,10 +20587,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB499_2:                              // %B2
+.LBB502_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end499:
-	.size	.Ldelete_0_asm_h, .Lfunc_end499-.Ldelete_0_asm_h
+.Lfunc_end502:
+	.size	.Ldelete_0_asm_h, .Lfunc_end502-.Ldelete_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function delete_var_0_asm_h
 	.type	.Ldelete_var_0_asm_h,@function
@@ -20322,7 +20602,7 @@
 	mov	w3, wzr
 	str	x20, [x23, #48]
 	bl	JS_DeleteProperty_GC
-	tbnz	w0, #31, .LBB500_2
+	tbnz	w0, #31, .LBB503_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19, #4]
 	cmp	w0, #0
@@ -20332,10 +20612,10 @@
 	mov	w8, #6                          // =0x6
 	cinc	x22, x8, ne
 	br	x1
-.LBB500_2:                              // %B2
+.LBB503_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end500:
-	.size	.Ldelete_var_0_asm_h, .Lfunc_end500-.Ldelete_var_0_asm_h
+.Lfunc_end503:
+	.size	.Ldelete_var_0_asm_h, .Lfunc_end503-.Ldelete_var_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function pow_0_asm_h
 	.type	.Lpow_0_asm_h,@function
@@ -20349,7 +20629,7 @@
 	mov	x2, x21
 	bl	prim_js_binary_arith_slow_gc
 	cmp	x0, #130
-	b.eq	.LBB501_2
+	b.eq	.LBB504_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
@@ -20357,10 +20637,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB501_2:                              // %B2
+.LBB504_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end501:
-	.size	.Lpow_0_asm_h, .Lfunc_end501-.Lpow_0_asm_h
+.Lfunc_end504:
+	.size	.Lpow_0_asm_h, .Lfunc_end504-.Lpow_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function instanceof_0_asm_h
 	.type	.Linstanceof_0_asm_h,@function
@@ -20373,7 +20653,7 @@
 	mov	x2, x21
 	bl	prim_js_operator_instanceof_gc
 	cmp	x0, #130
-	b.eq	.LBB502_2
+	b.eq	.LBB505_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
@@ -20381,10 +20661,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB502_2:                              // %B2
+.LBB505_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end502:
-	.size	.Linstanceof_0_asm_h, .Lfunc_end502-.Linstanceof_0_asm_h
+.Lfunc_end505:
+	.size	.Linstanceof_0_asm_h, .Lfunc_end505-.Linstanceof_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function in_0_asm_h
 	.type	.Lin_0_asm_h,@function
@@ -20397,7 +20677,7 @@
 	mov	x2, x21
 	bl	prim_js_operator_in_gc
 	cmp	x0, #130
-	b.eq	.LBB503_2
+	b.eq	.LBB506_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #16
@@ -20405,10 +20685,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB503_2:                              // %B2
+.LBB506_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end503:
-	.size	.Lin_0_asm_h, .Lfunc_end503-.Lin_0_asm_h
+.Lfunc_end506:
+	.size	.Lin_0_asm_h, .Lfunc_end506-.Lin_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function nop_0_asm_h
 	.type	.Lnop_0_asm_h,@function
@@ -20417,8 +20697,8 @@
 	ldrb	w8, [x19], #1
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end504:
-	.size	.Lnop_0_asm_h, .Lfunc_end504-.Lnop_0_asm_h
+.Lfunc_end507:
+	.size	.Lnop_0_asm_h, .Lfunc_end507-.Lnop_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function push_empty_string_0_asm_h
 	.type	.Lpush_empty_string_0_asm_h,@function
@@ -20430,17 +20710,17 @@
 	str	x20, [x23, #48]
 	bl	__JS_AtomToValue_GC
 	cmp	x0, #130
-	b.eq	.LBB505_2
+	b.eq	.LBB508_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	mov	x22, x0
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB505_2:                              // %B2
+.LBB508_2:                              // %B2
 	b	.Lexception_asm_h
-.Lfunc_end505:
-	.size	.Lpush_empty_string_0_asm_h, .Lfunc_end505-.Lpush_empty_string_0_asm_h
+.Lfunc_end508:
+	.size	.Lpush_empty_string_0_asm_h, .Lfunc_end508-.Lpush_empty_string_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg0_0_asm_h
 	.type	.Lset_arg0_0_asm_h,@function
@@ -20452,8 +20732,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end506:
-	.size	.Lset_arg0_0_asm_h, .Lfunc_end506-.Lset_arg0_0_asm_h
+.Lfunc_end509:
+	.size	.Lset_arg0_0_asm_h, .Lfunc_end509-.Lset_arg0_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg1_0_asm_h
 	.type	.Lset_arg1_0_asm_h,@function
@@ -20465,8 +20745,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end507:
-	.size	.Lset_arg1_0_asm_h, .Lfunc_end507-.Lset_arg1_0_asm_h
+.Lfunc_end510:
+	.size	.Lset_arg1_0_asm_h, .Lfunc_end510-.Lset_arg1_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg2_0_asm_h
 	.type	.Lset_arg2_0_asm_h,@function
@@ -20478,8 +20758,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end508:
-	.size	.Lset_arg2_0_asm_h, .Lfunc_end508-.Lset_arg2_0_asm_h
+.Lfunc_end511:
+	.size	.Lset_arg2_0_asm_h, .Lfunc_end511-.Lset_arg2_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg3_0_asm_h
 	.type	.Lset_arg3_0_asm_h,@function
@@ -20491,8 +20771,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end509:
-	.size	.Lset_arg3_0_asm_h, .Lfunc_end509-.Lset_arg3_0_asm_h
+.Lfunc_end512:
+	.size	.Lset_arg3_0_asm_h, .Lfunc_end512-.Lset_arg3_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref0_0_asm_h
 	.type	.Lset_var_ref0_0_asm_h,@function
@@ -20506,8 +20786,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end510:
-	.size	.Lset_var_ref0_0_asm_h, .Lfunc_end510-.Lset_var_ref0_0_asm_h
+.Lfunc_end513:
+	.size	.Lset_var_ref0_0_asm_h, .Lfunc_end513-.Lset_var_ref0_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref1_0_asm_h
 	.type	.Lset_var_ref1_0_asm_h,@function
@@ -20521,8 +20801,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end511:
-	.size	.Lset_var_ref1_0_asm_h, .Lfunc_end511-.Lset_var_ref1_0_asm_h
+.Lfunc_end514:
+	.size	.Lset_var_ref1_0_asm_h, .Lfunc_end514-.Lset_var_ref1_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref2_0_asm_h
 	.type	.Lset_var_ref2_0_asm_h,@function
@@ -20536,8 +20816,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end512:
-	.size	.Lset_var_ref2_0_asm_h, .Lfunc_end512-.Lset_var_ref2_0_asm_h
+.Lfunc_end515:
+	.size	.Lset_var_ref2_0_asm_h, .Lfunc_end515-.Lset_var_ref2_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref3_0_asm_h
 	.type	.Lset_var_ref3_0_asm_h,@function
@@ -20551,8 +20831,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end513:
-	.size	.Lset_var_ref3_0_asm_h, .Lfunc_end513-.Lset_var_ref3_0_asm_h
+.Lfunc_end516:
+	.size	.Lset_var_ref3_0_asm_h, .Lfunc_end516-.Lset_var_ref3_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function inc_coverage_0_asm_h
 	.type	.Linc_coverage_0_asm_h,@function
@@ -20561,30 +20841,30 @@
 	ldr	x8, [x23, #8]
 	ldr	x1, [x8, #32]
 	ldr	x8, [x1, #112]
-	cbz	x8, .LBB514_3
+	cbz	x8, .LBB517_3
 // %bb.1:                               // %B7
 	ldr	x8, [x23, #8]
 	ldr	x10, [x8, #32]
 	ldr	x8, [x10, #112]
-	cbnz	x8, .LBB514_4
-.LBB514_2:                              // %B4
+	cbnz	x8, .LBB517_4
+.LBB517_2:                              // %B4
 	ldrb	w8, [x19, #4]
 	add	x19, x19, #5
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB514_3:                              // %B11
+.LBB517_3:                              // %B11
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	EnsureCoverageCounters
 	ldr	x8, [x23, #8]
 	ldr	x10, [x8, #32]
 	ldr	x8, [x10, #112]
-	cbz	x8, .LBB514_2
-.LBB514_4:                              // %B2
+	cbz	x8, .LBB517_2
+.LBB517_4:                              // %B2
 	ldrsw	x9, [x19]
 	ldr	w10, [x10, #104]
 	cmp	w9, w10
-	b.hs	.LBB514_2
+	b.hs	.LBB517_2
 // %bb.5:                               // %B6
 	ldr	w10, [x8, x9, lsl #2]
 	add	w10, w10, #1
@@ -20593,8 +20873,8 @@
 	add	x19, x19, #5
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end514:
-	.size	.Linc_coverage_0_asm_h, .Lfunc_end514-.Linc_coverage_0_asm_h
+.Lfunc_end517:
+	.size	.Linc_coverage_0_asm_h, .Lfunc_end517-.Linc_coverage_0_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function invalid_1_asm_h
 	.type	.Linvalid_1_asm_h,@function
@@ -20612,28 +20892,28 @@
 	add	w2, w8, w19
 	bl	LEPUS_ThrowInternalError
 	b	.Lexception_asm_h
-.Lfunc_end515:
-	.size	.Linvalid_1_asm_h, .Lfunc_end515-.Linvalid_1_asm_h
+.Lfunc_end518:
+	.size	.Linvalid_1_asm_h, .Lfunc_end518-.Linvalid_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function push_atom_value_1_asm_h
 	.type	.Lpush_atom_value_1_asm_h,@function
 .Lpush_atom_value_1_asm_h:              // @push_atom_value_1_asm_h
 // %bb.0:                               // %B13
 	ldr	w1, [x19]
-	tbnz	w1, #31, .LBB516_5
+	tbnz	w1, #31, .LBB519_5
 // %bb.1:                               // %B1
 	ldr	x8, [x24, #8]
 	ldr	x8, [x8, #64]
 	ldr	x8, [x8, x1, lsl #3]
 	ldrb	w10, [x8, #7]
 	add	x9, x8, #8
-	tbnz	w10, #6, .LBB516_4
+	tbnz	w10, #6, .LBB519_4
 // %bb.2:                               // %B4
 	ldr	w9, [x9]
 	lsr	w9, w9, #30
 	cmp	w9, #1
-	b.ne	.LBB516_5
-.LBB516_3:                              // %B7
+	b.ne	.LBB519_5
+.LBB519_3:                              // %B7
 	ldrb	w9, [x19, #4]
 	add	x19, x19, #5
 	add	x9, x25, x9, lsl #3
@@ -20642,13 +20922,13 @@
 	movk	x9, #1, lsl #48
 	orr	x21, x8, x9
 	br	x1
-.LBB516_4:                              // %B2
+.LBB519_4:                              // %B2
 	ldr	x9, [x9]
 	ldr	w9, [x9]
 	lsr	w9, w9, #30
 	cmp	w9, #1
-	b.eq	.LBB516_3
-.LBB516_5:                              // %B10
+	b.eq	.LBB519_3
+.LBB519_5:                              // %B10
 	mov	x8, x20
 	mov	x0, x24
 	mov	w2, wzr
@@ -20657,7 +20937,7 @@
 	str	x8, [x23, #48]
 	bl	__JS_AtomToValue_GC
 	cmp	x0, #130
-	b.eq	.LBB516_7
+	b.eq	.LBB519_7
 // %bb.6:                               // %B12
 	ldrb	w8, [x19, #4]
 	add	x19, x19, #5
@@ -20665,10 +20945,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB516_7:                              // %B11
+.LBB519_7:                              // %B11
 	b	.Lexception_spill_top0_asm_h
-.Lfunc_end516:
-	.size	.Lpush_atom_value_1_asm_h, .Lfunc_end516-.Lpush_atom_value_1_asm_h
+.Lfunc_end519:
+	.size	.Lpush_atom_value_1_asm_h, .Lfunc_end519-.Lpush_atom_value_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function private_symbol_1_asm_h
 	.type	.Lprivate_symbol_1_asm_h,@function
@@ -20676,8 +20956,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lprivate_symbol_0_asm_h
-.Lfunc_end517:
-	.size	.Lprivate_symbol_1_asm_h, .Lfunc_end517-.Lprivate_symbol_1_asm_h
+.Lfunc_end520:
+	.size	.Lprivate_symbol_1_asm_h, .Lfunc_end520-.Lprivate_symbol_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function special_object_1_asm_h
 	.type	.Lspecial_object_1_asm_h,@function
@@ -20685,8 +20965,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lspecial_object_0_asm_h
-.Lfunc_end518:
-	.size	.Lspecial_object_1_asm_h, .Lfunc_end518-.Lspecial_object_1_asm_h
+.Lfunc_end521:
+	.size	.Lspecial_object_1_asm_h, .Lfunc_end521-.Lspecial_object_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rest_1_asm_h
 	.type	.Lrest_1_asm_h,@function
@@ -20694,8 +20974,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lrest_0_asm_h
-.Lfunc_end519:
-	.size	.Lrest_1_asm_h, .Lfunc_end519-.Lrest_1_asm_h
+.Lfunc_end522:
+	.size	.Lrest_1_asm_h, .Lfunc_end522-.Lrest_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function nip1_1_asm_h
 	.type	.Lnip1_1_asm_h,@function
@@ -20709,8 +20989,8 @@
 	sub	x8, x20, #16
 	mov	x20, x8
 	br	x1
-.Lfunc_end520:
-	.size	.Lnip1_1_asm_h, .Lfunc_end520-.Lnip1_1_asm_h
+.Lfunc_end523:
+	.size	.Lnip1_1_asm_h, .Lfunc_end523-.Lnip1_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function dup2_1_asm_h
 	.type	.Ldup2_1_asm_h,@function
@@ -20723,8 +21003,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end521:
-	.size	.Ldup2_1_asm_h, .Lfunc_end521-.Ldup2_1_asm_h
+.Lfunc_end524:
+	.size	.Ldup2_1_asm_h, .Lfunc_end524-.Ldup2_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function dup3_1_asm_h
 	.type	.Ldup3_1_asm_h,@function
@@ -20737,8 +21017,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end522:
-	.size	.Ldup3_1_asm_h, .Lfunc_end522-.Ldup3_1_asm_h
+.Lfunc_end525:
+	.size	.Ldup3_1_asm_h, .Lfunc_end525-.Ldup3_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function insert2_1_asm_h
 	.type	.Linsert2_1_asm_h,@function
@@ -20754,8 +21034,8 @@
 	mov	x22, x1
 	ldr	x2, [x8, #3888]
 	br	x2
-.Lfunc_end523:
-	.size	.Linsert2_1_asm_h, .Lfunc_end523-.Linsert2_1_asm_h
+.Lfunc_end526:
+	.size	.Linsert2_1_asm_h, .Lfunc_end526-.Linsert2_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function insert3_1_asm_h
 	.type	.Linsert3_1_asm_h,@function
@@ -20771,8 +21051,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end524:
-	.size	.Linsert3_1_asm_h, .Lfunc_end524-.Linsert3_1_asm_h
+.Lfunc_end527:
+	.size	.Linsert3_1_asm_h, .Lfunc_end527-.Linsert3_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function insert4_1_asm_h
 	.type	.Linsert4_1_asm_h,@function
@@ -20790,8 +21070,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x2, [x8, #3888]
 	br	x2
-.Lfunc_end525:
-	.size	.Linsert4_1_asm_h, .Lfunc_end525-.Linsert4_1_asm_h
+.Lfunc_end528:
+	.size	.Linsert4_1_asm_h, .Lfunc_end528-.Linsert4_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function perm3_1_asm_h
 	.type	.Lperm3_1_asm_h,@function
@@ -20806,8 +21086,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end526:
-	.size	.Lperm3_1_asm_h, .Lfunc_end526-.Lperm3_1_asm_h
+.Lfunc_end529:
+	.size	.Lperm3_1_asm_h, .Lfunc_end529-.Lperm3_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function perm4_1_asm_h
 	.type	.Lperm4_1_asm_h,@function
@@ -20822,8 +21102,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end527:
-	.size	.Lperm4_1_asm_h, .Lfunc_end527-.Lperm4_1_asm_h
+.Lfunc_end530:
+	.size	.Lperm4_1_asm_h, .Lfunc_end530-.Lperm4_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function perm5_1_asm_h
 	.type	.Lperm5_1_asm_h,@function
@@ -20840,8 +21120,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end528:
-	.size	.Lperm5_1_asm_h, .Lfunc_end528-.Lperm5_1_asm_h
+.Lfunc_end531:
+	.size	.Lperm5_1_asm_h, .Lfunc_end531-.Lperm5_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function swap2_1_asm_h
 	.type	.Lswap2_1_asm_h,@function
@@ -20857,8 +21137,8 @@
 	add	x10, x25, x10, lsl #3
 	ldr	x1, [x10, #3888]
 	br	x1
-.Lfunc_end529:
-	.size	.Lswap2_1_asm_h, .Lfunc_end529-.Lswap2_1_asm_h
+.Lfunc_end532:
+	.size	.Lswap2_1_asm_h, .Lfunc_end532-.Lswap2_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rot3l_1_asm_h
 	.type	.Lrot3l_1_asm_h,@function
@@ -20874,8 +21154,8 @@
 	add	x9, x25, x9, lsl #3
 	ldr	x1, [x9, #3888]
 	br	x1
-.Lfunc_end530:
-	.size	.Lrot3l_1_asm_h, .Lfunc_end530-.Lrot3l_1_asm_h
+.Lfunc_end533:
+	.size	.Lrot3l_1_asm_h, .Lfunc_end533-.Lrot3l_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rot3r_1_asm_h
 	.type	.Lrot3r_1_asm_h,@function
@@ -20891,8 +21171,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end531:
-	.size	.Lrot3r_1_asm_h, .Lfunc_end531-.Lrot3r_1_asm_h
+.Lfunc_end534:
+	.size	.Lrot3r_1_asm_h, .Lfunc_end534-.Lrot3r_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rot4l_1_asm_h
 	.type	.Lrot4l_1_asm_h,@function
@@ -20908,8 +21188,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end532:
-	.size	.Lrot4l_1_asm_h, .Lfunc_end532-.Lrot4l_1_asm_h
+.Lfunc_end535:
+	.size	.Lrot4l_1_asm_h, .Lfunc_end535-.Lrot4l_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rot5l_1_asm_h
 	.type	.Lrot5l_1_asm_h,@function
@@ -20927,8 +21207,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end533:
-	.size	.Lrot5l_1_asm_h, .Lfunc_end533-.Lrot5l_1_asm_h
+.Lfunc_end536:
+	.size	.Lrot5l_1_asm_h, .Lfunc_end536-.Lrot5l_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function tail_call_1_asm_h
 	.type	.Ltail_call_1_asm_h,@function
@@ -20936,8 +21216,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ltail_call_0_asm_h
-.Lfunc_end534:
-	.size	.Ltail_call_1_asm_h, .Lfunc_end534-.Ltail_call_1_asm_h
+.Lfunc_end537:
+	.size	.Ltail_call_1_asm_h, .Lfunc_end537-.Ltail_call_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function tail_call_method_1_asm_h
 	.type	.Ltail_call_method_1_asm_h,@function
@@ -20945,8 +21225,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ltail_call_method_0_asm_h
-.Lfunc_end535:
-	.size	.Ltail_call_method_1_asm_h, .Lfunc_end535-.Ltail_call_method_1_asm_h
+.Lfunc_end538:
+	.size	.Ltail_call_method_1_asm_h, .Lfunc_end538-.Ltail_call_method_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function apply_1_asm_h
 	.type	.Lapply_1_asm_h,@function
@@ -20954,8 +21234,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lapply_0_asm_h
-.Lfunc_end536:
-	.size	.Lapply_1_asm_h, .Lfunc_end536-.Lapply_1_asm_h
+.Lfunc_end539:
+	.size	.Lapply_1_asm_h, .Lfunc_end539-.Lapply_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_ctor_return_1_asm_h
 	.type	.Lcheck_ctor_return_1_asm_h,@function
@@ -20963,8 +21243,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lcheck_ctor_return_0_asm_h
-.Lfunc_end537:
-	.size	.Lcheck_ctor_return_1_asm_h, .Lfunc_end537-.Lcheck_ctor_return_1_asm_h
+.Lfunc_end540:
+	.size	.Lcheck_ctor_return_1_asm_h, .Lfunc_end540-.Lcheck_ctor_return_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_ctor_1_asm_h
 	.type	.Lcheck_ctor_1_asm_h,@function
@@ -20972,8 +21252,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lcheck_ctor_0_asm_h
-.Lfunc_end538:
-	.size	.Lcheck_ctor_1_asm_h, .Lfunc_end538-.Lcheck_ctor_1_asm_h
+.Lfunc_end541:
+	.size	.Lcheck_ctor_1_asm_h, .Lfunc_end541-.Lcheck_ctor_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_brand_1_asm_h
 	.type	.Lcheck_brand_1_asm_h,@function
@@ -20981,8 +21261,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lcheck_brand_0_asm_h
-.Lfunc_end539:
-	.size	.Lcheck_brand_1_asm_h, .Lfunc_end539-.Lcheck_brand_1_asm_h
+.Lfunc_end542:
+	.size	.Lcheck_brand_1_asm_h, .Lfunc_end542-.Lcheck_brand_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function add_brand_1_asm_h
 	.type	.Ladd_brand_1_asm_h,@function
@@ -20990,8 +21270,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ladd_brand_0_asm_h
-.Lfunc_end540:
-	.size	.Ladd_brand_1_asm_h, .Lfunc_end540-.Ladd_brand_1_asm_h
+.Lfunc_end543:
+	.size	.Ladd_brand_1_asm_h, .Lfunc_end543-.Ladd_brand_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function return_async_1_asm_h
 	.type	.Lreturn_async_1_asm_h,@function
@@ -20999,8 +21279,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lreturn_async_0_asm_h
-.Lfunc_end541:
-	.size	.Lreturn_async_1_asm_h, .Lfunc_end541-.Lreturn_async_1_asm_h
+.Lfunc_end544:
+	.size	.Lreturn_async_1_asm_h, .Lfunc_end544-.Lreturn_async_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function throw_1_asm_h
 	.type	.Lthrow_1_asm_h,@function
@@ -21008,8 +21288,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lthrow_0_asm_h
-.Lfunc_end542:
-	.size	.Lthrow_1_asm_h, .Lfunc_end542-.Lthrow_1_asm_h
+.Lfunc_end545:
+	.size	.Lthrow_1_asm_h, .Lfunc_end545-.Lthrow_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function throw_var_1_asm_h
 	.type	.Lthrow_var_1_asm_h,@function
@@ -21017,8 +21297,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lthrow_var_0_asm_h
-.Lfunc_end543:
-	.size	.Lthrow_var_1_asm_h, .Lfunc_end543-.Lthrow_var_1_asm_h
+.Lfunc_end546:
+	.size	.Lthrow_var_1_asm_h, .Lfunc_end546-.Lthrow_var_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function eval_1_asm_h
 	.type	.Leval_1_asm_h,@function
@@ -21026,8 +21306,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Leval_0_asm_h
-.Lfunc_end544:
-	.size	.Leval_1_asm_h, .Lfunc_end544-.Leval_1_asm_h
+.Lfunc_end547:
+	.size	.Leval_1_asm_h, .Lfunc_end547-.Leval_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function regexp_1_asm_h
 	.type	.Lregexp_1_asm_h,@function
@@ -21035,8 +21315,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lregexp_0_asm_h
-.Lfunc_end545:
-	.size	.Lregexp_1_asm_h, .Lfunc_end545-.Lregexp_1_asm_h
+.Lfunc_end548:
+	.size	.Lregexp_1_asm_h, .Lfunc_end548-.Lregexp_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_super_ctor_1_asm_h
 	.type	.Lget_super_ctor_1_asm_h,@function
@@ -21044,8 +21324,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lget_super_ctor_0_asm_h
-.Lfunc_end546:
-	.size	.Lget_super_ctor_1_asm_h, .Lfunc_end546-.Lget_super_ctor_1_asm_h
+.Lfunc_end549:
+	.size	.Lget_super_ctor_1_asm_h, .Lfunc_end549-.Lget_super_ctor_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_super_1_asm_h
 	.type	.Lget_super_1_asm_h,@function
@@ -21053,8 +21333,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lget_super_0_asm_h
-.Lfunc_end547:
-	.size	.Lget_super_1_asm_h, .Lfunc_end547-.Lget_super_1_asm_h
+.Lfunc_end550:
+	.size	.Lget_super_1_asm_h, .Lfunc_end550-.Lget_super_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function import_1_asm_h
 	.type	.Limport_1_asm_h,@function
@@ -21062,8 +21342,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Limport_0_asm_h
-.Lfunc_end548:
-	.size	.Limport_1_asm_h, .Lfunc_end548-.Limport_1_asm_h
+.Lfunc_end551:
+	.size	.Limport_1_asm_h, .Lfunc_end551-.Limport_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_var_1_asm_h
 	.type	.Lcheck_var_1_asm_h,@function
@@ -21071,8 +21351,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lcheck_var_0_asm_h
-.Lfunc_end549:
-	.size	.Lcheck_var_1_asm_h, .Lfunc_end549-.Lcheck_var_1_asm_h
+.Lfunc_end552:
+	.size	.Lcheck_var_1_asm_h, .Lfunc_end552-.Lcheck_var_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_init_1_asm_h
 	.type	.Lput_var_init_1_asm_h,@function
@@ -21080,8 +21360,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lput_var_init_0_asm_h
-.Lfunc_end550:
-	.size	.Lput_var_init_1_asm_h, .Lfunc_end550-.Lput_var_init_1_asm_h
+.Lfunc_end553:
+	.size	.Lput_var_init_1_asm_h, .Lfunc_end553-.Lput_var_init_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_strict_1_asm_h
 	.type	.Lput_var_strict_1_asm_h,@function
@@ -21089,8 +21369,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lput_var_strict_0_asm_h
-.Lfunc_end551:
-	.size	.Lput_var_strict_1_asm_h, .Lfunc_end551-.Lput_var_strict_1_asm_h
+.Lfunc_end554:
+	.size	.Lput_var_strict_1_asm_h, .Lfunc_end554-.Lput_var_strict_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_ref_value_1_asm_h
 	.type	.Lget_ref_value_1_asm_h,@function
@@ -21098,8 +21378,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lget_ref_value_0_asm_h
-.Lfunc_end552:
-	.size	.Lget_ref_value_1_asm_h, .Lfunc_end552-.Lget_ref_value_1_asm_h
+.Lfunc_end555:
+	.size	.Lget_ref_value_1_asm_h, .Lfunc_end555-.Lget_ref_value_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_ref_value_1_asm_h
 	.type	.Lput_ref_value_1_asm_h,@function
@@ -21107,8 +21387,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lput_ref_value_0_asm_h
-.Lfunc_end553:
-	.size	.Lput_ref_value_1_asm_h, .Lfunc_end553-.Lput_ref_value_1_asm_h
+.Lfunc_end556:
+	.size	.Lput_ref_value_1_asm_h, .Lfunc_end556-.Lput_ref_value_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_var_1_asm_h
 	.type	.Ldefine_var_1_asm_h,@function
@@ -21116,8 +21396,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ldefine_var_0_asm_h
-.Lfunc_end554:
-	.size	.Ldefine_var_1_asm_h, .Lfunc_end554-.Ldefine_var_1_asm_h
+.Lfunc_end557:
+	.size	.Ldefine_var_1_asm_h, .Lfunc_end557-.Ldefine_var_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_define_var_1_asm_h
 	.type	.Lcheck_define_var_1_asm_h,@function
@@ -21125,8 +21405,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lcheck_define_var_0_asm_h
-.Lfunc_end555:
-	.size	.Lcheck_define_var_1_asm_h, .Lfunc_end555-.Lcheck_define_var_1_asm_h
+.Lfunc_end558:
+	.size	.Lcheck_define_var_1_asm_h, .Lfunc_end558-.Lcheck_define_var_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_func_1_asm_h
 	.type	.Ldefine_func_1_asm_h,@function
@@ -21134,8 +21414,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ldefine_func_0_asm_h
-.Lfunc_end556:
-	.size	.Ldefine_func_1_asm_h, .Lfunc_end556-.Ldefine_func_1_asm_h
+.Lfunc_end559:
+	.size	.Ldefine_func_1_asm_h, .Lfunc_end559-.Ldefine_func_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_private_field_1_asm_h
 	.type	.Lget_private_field_1_asm_h,@function
@@ -21143,8 +21423,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lget_private_field_0_asm_h
-.Lfunc_end557:
-	.size	.Lget_private_field_1_asm_h, .Lfunc_end557-.Lget_private_field_1_asm_h
+.Lfunc_end560:
+	.size	.Lget_private_field_1_asm_h, .Lfunc_end560-.Lget_private_field_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_private_field_1_asm_h
 	.type	.Lput_private_field_1_asm_h,@function
@@ -21152,8 +21432,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lput_private_field_0_asm_h
-.Lfunc_end558:
-	.size	.Lput_private_field_1_asm_h, .Lfunc_end558-.Lput_private_field_1_asm_h
+.Lfunc_end561:
+	.size	.Lput_private_field_1_asm_h, .Lfunc_end561-.Lput_private_field_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_private_field_1_asm_h
 	.type	.Ldefine_private_field_1_asm_h,@function
@@ -21161,8 +21441,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ldefine_private_field_0_asm_h
-.Lfunc_end559:
-	.size	.Ldefine_private_field_1_asm_h, .Lfunc_end559-.Ldefine_private_field_1_asm_h
+.Lfunc_end562:
+	.size	.Ldefine_private_field_1_asm_h, .Lfunc_end562-.Ldefine_private_field_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_super_value_1_asm_h
 	.type	.Lget_super_value_1_asm_h,@function
@@ -21170,8 +21450,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lget_super_value_0_asm_h
-.Lfunc_end560:
-	.size	.Lget_super_value_1_asm_h, .Lfunc_end560-.Lget_super_value_1_asm_h
+.Lfunc_end563:
+	.size	.Lget_super_value_1_asm_h, .Lfunc_end563-.Lget_super_value_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_super_value_1_asm_h
 	.type	.Lput_super_value_1_asm_h,@function
@@ -21179,8 +21459,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lput_super_value_0_asm_h
-.Lfunc_end561:
-	.size	.Lput_super_value_1_asm_h, .Lfunc_end561-.Lput_super_value_1_asm_h
+.Lfunc_end564:
+	.size	.Lput_super_value_1_asm_h, .Lfunc_end564-.Lput_super_value_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_field_1_asm_h
 	.type	.Ldefine_field_1_asm_h,@function
@@ -21188,8 +21468,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ldefine_field_0_asm_h
-.Lfunc_end562:
-	.size	.Ldefine_field_1_asm_h, .Lfunc_end562-.Ldefine_field_1_asm_h
+.Lfunc_end565:
+	.size	.Ldefine_field_1_asm_h, .Lfunc_end565-.Ldefine_field_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_name_1_asm_h
 	.type	.Lset_name_1_asm_h,@function
@@ -21197,8 +21477,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lset_name_0_asm_h
-.Lfunc_end563:
-	.size	.Lset_name_1_asm_h, .Lfunc_end563-.Lset_name_1_asm_h
+.Lfunc_end566:
+	.size	.Lset_name_1_asm_h, .Lfunc_end566-.Lset_name_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_name_computed_1_asm_h
 	.type	.Lset_name_computed_1_asm_h,@function
@@ -21206,8 +21486,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lset_name_computed_0_asm_h
-.Lfunc_end564:
-	.size	.Lset_name_computed_1_asm_h, .Lfunc_end564-.Lset_name_computed_1_asm_h
+.Lfunc_end567:
+	.size	.Lset_name_computed_1_asm_h, .Lfunc_end567-.Lset_name_computed_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_proto_1_asm_h
 	.type	.Lset_proto_1_asm_h,@function
@@ -21215,8 +21495,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lset_proto_0_asm_h
-.Lfunc_end565:
-	.size	.Lset_proto_1_asm_h, .Lfunc_end565-.Lset_proto_1_asm_h
+.Lfunc_end568:
+	.size	.Lset_proto_1_asm_h, .Lfunc_end568-.Lset_proto_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_home_object_1_asm_h
 	.type	.Lset_home_object_1_asm_h,@function
@@ -21224,8 +21504,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lset_home_object_0_asm_h
-.Lfunc_end566:
-	.size	.Lset_home_object_1_asm_h, .Lfunc_end566-.Lset_home_object_1_asm_h
+.Lfunc_end569:
+	.size	.Lset_home_object_1_asm_h, .Lfunc_end569-.Lset_home_object_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_array_el_1_asm_h
 	.type	.Ldefine_array_el_1_asm_h,@function
@@ -21233,8 +21513,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ldefine_array_el_0_asm_h
-.Lfunc_end567:
-	.size	.Ldefine_array_el_1_asm_h, .Lfunc_end567-.Ldefine_array_el_1_asm_h
+.Lfunc_end570:
+	.size	.Ldefine_array_el_1_asm_h, .Lfunc_end570-.Ldefine_array_el_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function append_1_asm_h
 	.type	.Lappend_1_asm_h,@function
@@ -21242,8 +21522,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lappend_0_asm_h
-.Lfunc_end568:
-	.size	.Lappend_1_asm_h, .Lfunc_end568-.Lappend_1_asm_h
+.Lfunc_end571:
+	.size	.Lappend_1_asm_h, .Lfunc_end571-.Lappend_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function copy_data_properties_1_asm_h
 	.type	.Lcopy_data_properties_1_asm_h,@function
@@ -21251,8 +21531,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lcopy_data_properties_0_asm_h
-.Lfunc_end569:
-	.size	.Lcopy_data_properties_1_asm_h, .Lfunc_end569-.Lcopy_data_properties_1_asm_h
+.Lfunc_end572:
+	.size	.Lcopy_data_properties_1_asm_h, .Lfunc_end572-.Lcopy_data_properties_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_method_1_asm_h
 	.type	.Ldefine_method_1_asm_h,@function
@@ -21260,8 +21540,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ldefine_method_0_asm_h
-.Lfunc_end570:
-	.size	.Ldefine_method_1_asm_h, .Lfunc_end570-.Ldefine_method_1_asm_h
+.Lfunc_end573:
+	.size	.Ldefine_method_1_asm_h, .Lfunc_end573-.Ldefine_method_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_method_computed_1_asm_h
 	.type	.Ldefine_method_computed_1_asm_h,@function
@@ -21269,8 +21549,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ldefine_method_computed_0_asm_h
-.Lfunc_end571:
-	.size	.Ldefine_method_computed_1_asm_h, .Lfunc_end571-.Ldefine_method_computed_1_asm_h
+.Lfunc_end574:
+	.size	.Ldefine_method_computed_1_asm_h, .Lfunc_end574-.Ldefine_method_computed_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_class_1_asm_h
 	.type	.Ldefine_class_1_asm_h,@function
@@ -21278,8 +21558,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ldefine_class_0_asm_h
-.Lfunc_end572:
-	.size	.Ldefine_class_1_asm_h, .Lfunc_end572-.Ldefine_class_1_asm_h
+.Lfunc_end575:
+	.size	.Ldefine_class_1_asm_h, .Lfunc_end575-.Ldefine_class_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_loc_1_asm_h
 	.type	.Lget_loc_1_asm_h,@function
@@ -21291,8 +21571,8 @@
 	ldr	x21, [x27, x9, lsl #3]
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end573:
-	.size	.Lget_loc_1_asm_h, .Lfunc_end573-.Lget_loc_1_asm_h
+.Lfunc_end576:
+	.size	.Lget_loc_1_asm_h, .Lfunc_end576-.Lget_loc_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_loc_1_asm_h
 	.type	.Lput_loc_1_asm_h,@function
@@ -21304,8 +21584,8 @@
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end574:
-	.size	.Lput_loc_1_asm_h, .Lfunc_end574-.Lput_loc_1_asm_h
+.Lfunc_end577:
+	.size	.Lput_loc_1_asm_h, .Lfunc_end577-.Lput_loc_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_loc_1_asm_h
 	.type	.Lset_loc_1_asm_h,@function
@@ -21318,8 +21598,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end575:
-	.size	.Lset_loc_1_asm_h, .Lfunc_end575-.Lset_loc_1_asm_h
+.Lfunc_end578:
+	.size	.Lset_loc_1_asm_h, .Lfunc_end578-.Lset_loc_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_arg_1_asm_h
 	.type	.Lget_arg_1_asm_h,@function
@@ -21331,8 +21611,8 @@
 	ldr	x21, [x28, x9, lsl #3]
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end576:
-	.size	.Lget_arg_1_asm_h, .Lfunc_end576-.Lget_arg_1_asm_h
+.Lfunc_end579:
+	.size	.Lget_arg_1_asm_h, .Lfunc_end579-.Lget_arg_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_arg_1_asm_h
 	.type	.Lput_arg_1_asm_h,@function
@@ -21344,8 +21624,8 @@
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end577:
-	.size	.Lput_arg_1_asm_h, .Lfunc_end577-.Lput_arg_1_asm_h
+.Lfunc_end580:
+	.size	.Lput_arg_1_asm_h, .Lfunc_end580-.Lput_arg_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg_1_asm_h
 	.type	.Lset_arg_1_asm_h,@function
@@ -21358,8 +21638,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end578:
-	.size	.Lset_arg_1_asm_h, .Lfunc_end578-.Lset_arg_1_asm_h
+.Lfunc_end581:
+	.size	.Lset_arg_1_asm_h, .Lfunc_end581-.Lset_arg_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_var_ref_1_asm_h
 	.type	.Lget_var_ref_1_asm_h,@function
@@ -21374,8 +21654,8 @@
 	ldr	x1, [x9, #3888]
 	ldr	x21, [x8]
 	br	x1
-.Lfunc_end579:
-	.size	.Lget_var_ref_1_asm_h, .Lfunc_end579-.Lget_var_ref_1_asm_h
+.Lfunc_end582:
+	.size	.Lget_var_ref_1_asm_h, .Lfunc_end582-.Lget_var_ref_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_ref_1_asm_h
 	.type	.Lput_var_ref_1_asm_h,@function
@@ -21389,8 +21669,8 @@
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.Lfunc_end580:
-	.size	.Lput_var_ref_1_asm_h, .Lfunc_end580-.Lput_var_ref_1_asm_h
+.Lfunc_end583:
+	.size	.Lput_var_ref_1_asm_h, .Lfunc_end583-.Lput_var_ref_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref_1_asm_h
 	.type	.Lset_var_ref_1_asm_h,@function
@@ -21405,8 +21685,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end581:
-	.size	.Lset_var_ref_1_asm_h, .Lfunc_end581-.Lset_var_ref_1_asm_h
+.Lfunc_end584:
+	.size	.Lset_var_ref_1_asm_h, .Lfunc_end584-.Lset_var_ref_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_loc_uninitialized_1_asm_h
 	.type	.Lset_loc_uninitialized_1_asm_h,@function
@@ -21420,8 +21700,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end582:
-	.size	.Lset_loc_uninitialized_1_asm_h, .Lfunc_end582-.Lset_loc_uninitialized_1_asm_h
+.Lfunc_end585:
+	.size	.Lset_loc_uninitialized_1_asm_h, .Lfunc_end585-.Lset_loc_uninitialized_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_loc_check_1_asm_h
 	.type	.Lget_loc_check_1_asm_h,@function
@@ -21429,69 +21709,6 @@
 // %bb.0:                               // %B2
 	ldrh	w8, [x19]
 	ldr	x8, [x27, x8, lsl #3]
-	cmp	x8, #34
-	b.eq	.LBB583_2
-// %bb.1:                               // %B4
-	ldrb	w9, [x19, #2]
-	add	x19, x19, #3
-	mov	x21, x8
-	add	x9, x25, x9, lsl #3
-	ldr	x1, [x9, #3888]
-	br	x1
-.LBB583_2:                              // %B3
-	str	x22, [x20], #8
-	b	.LThrowReferenceErrorUninitialized_asm_h
-.Lfunc_end583:
-	.size	.Lget_loc_check_1_asm_h, .Lfunc_end583-.Lget_loc_check_1_asm_h
-                                        // -- End function
-	.p2align	2                               // -- Begin function put_loc_check_1_asm_h
-	.type	.Lput_loc_check_1_asm_h,@function
-.Lput_loc_check_1_asm_h:                // @put_loc_check_1_asm_h
-// %bb.0:                               // %B2
-	ldrh	w8, [x19]
-	ldr	x9, [x27, x8, lsl #3]
-	cmp	x9, #34
-	b.eq	.LBB584_2
-// %bb.1:                               // %B4
-	str	x22, [x27, x8, lsl #3]
-	ldrb	w8, [x19, #2]
-	add	x19, x19, #3
-	ldr	x1, [x25, x8, lsl #3]
-	br	x1
-.LBB584_2:                              // %B3
-	str	x22, [x20], #8
-	b	.LThrowReferenceErrorUninitialized_asm_h
-.Lfunc_end584:
-	.size	.Lput_loc_check_1_asm_h, .Lfunc_end584-.Lput_loc_check_1_asm_h
-                                        // -- End function
-	.p2align	2                               // -- Begin function put_loc_check_init_1_asm_h
-	.type	.Lput_loc_check_init_1_asm_h,@function
-.Lput_loc_check_init_1_asm_h:           // @put_loc_check_init_1_asm_h
-// %bb.0:                               // %B2
-	ldrh	w8, [x19]
-	ldr	x9, [x27, x8, lsl #3]
-	cmp	x9, #34
-	b.ne	.LBB585_2
-// %bb.1:                               // %B4
-	str	x22, [x27, x8, lsl #3]
-	ldrb	w8, [x19, #2]
-	add	x19, x19, #3
-	ldr	x1, [x25, x8, lsl #3]
-	br	x1
-.LBB585_2:                              // %B3
-	str	x22, [x20], #8
-	b	.LThrowThisReferenceError_asm_h
-.Lfunc_end585:
-	.size	.Lput_loc_check_init_1_asm_h, .Lfunc_end585-.Lput_loc_check_init_1_asm_h
-                                        // -- End function
-	.p2align	2                               // -- Begin function get_var_ref_check_1_asm_h
-	.type	.Lget_var_ref_check_1_asm_h,@function
-.Lget_var_ref_check_1_asm_h:            // @get_var_ref_check_1_asm_h
-// %bb.0:                               // %B2
-	ldrh	w8, [x19]
-	ldr	x8, [x26, x8, lsl #3]
-	ldr	x8, [x8]
-	ldr	x8, [x8]
 	cmp	x8, #34
 	b.eq	.LBB586_2
 // %bb.1:                               // %B4
@@ -21505,7 +21722,70 @@
 	str	x22, [x20], #8
 	b	.LThrowReferenceErrorUninitialized_asm_h
 .Lfunc_end586:
-	.size	.Lget_var_ref_check_1_asm_h, .Lfunc_end586-.Lget_var_ref_check_1_asm_h
+	.size	.Lget_loc_check_1_asm_h, .Lfunc_end586-.Lget_loc_check_1_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function put_loc_check_1_asm_h
+	.type	.Lput_loc_check_1_asm_h,@function
+.Lput_loc_check_1_asm_h:                // @put_loc_check_1_asm_h
+// %bb.0:                               // %B2
+	ldrh	w8, [x19]
+	ldr	x9, [x27, x8, lsl #3]
+	cmp	x9, #34
+	b.eq	.LBB587_2
+// %bb.1:                               // %B4
+	str	x22, [x27, x8, lsl #3]
+	ldrb	w8, [x19, #2]
+	add	x19, x19, #3
+	ldr	x1, [x25, x8, lsl #3]
+	br	x1
+.LBB587_2:                              // %B3
+	str	x22, [x20], #8
+	b	.LThrowReferenceErrorUninitialized_asm_h
+.Lfunc_end587:
+	.size	.Lput_loc_check_1_asm_h, .Lfunc_end587-.Lput_loc_check_1_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function put_loc_check_init_1_asm_h
+	.type	.Lput_loc_check_init_1_asm_h,@function
+.Lput_loc_check_init_1_asm_h:           // @put_loc_check_init_1_asm_h
+// %bb.0:                               // %B2
+	ldrh	w8, [x19]
+	ldr	x9, [x27, x8, lsl #3]
+	cmp	x9, #34
+	b.ne	.LBB588_2
+// %bb.1:                               // %B4
+	str	x22, [x27, x8, lsl #3]
+	ldrb	w8, [x19, #2]
+	add	x19, x19, #3
+	ldr	x1, [x25, x8, lsl #3]
+	br	x1
+.LBB588_2:                              // %B3
+	str	x22, [x20], #8
+	b	.LThrowThisReferenceError_asm_h
+.Lfunc_end588:
+	.size	.Lput_loc_check_init_1_asm_h, .Lfunc_end588-.Lput_loc_check_init_1_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function get_var_ref_check_1_asm_h
+	.type	.Lget_var_ref_check_1_asm_h,@function
+.Lget_var_ref_check_1_asm_h:            // @get_var_ref_check_1_asm_h
+// %bb.0:                               // %B2
+	ldrh	w8, [x19]
+	ldr	x8, [x26, x8, lsl #3]
+	ldr	x8, [x8]
+	ldr	x8, [x8]
+	cmp	x8, #34
+	b.eq	.LBB589_2
+// %bb.1:                               // %B4
+	ldrb	w9, [x19, #2]
+	add	x19, x19, #3
+	mov	x21, x8
+	add	x9, x25, x9, lsl #3
+	ldr	x1, [x9, #3888]
+	br	x1
+.LBB589_2:                              // %B3
+	str	x22, [x20], #8
+	b	.LThrowReferenceErrorUninitialized_asm_h
+.Lfunc_end589:
+	.size	.Lget_var_ref_check_1_asm_h, .Lfunc_end589-.Lget_var_ref_check_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_ref_check_1_asm_h
 	.type	.Lput_var_ref_check_1_asm_h,@function
@@ -21516,18 +21796,18 @@
 	ldr	x8, [x8]
 	ldr	x9, [x8]
 	cmp	x9, #34
-	b.eq	.LBB587_2
+	b.eq	.LBB590_2
 // %bb.1:                               // %B4
 	str	x22, [x8]
 	ldrb	w8, [x19, #2]
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB587_2:                              // %B3
+.LBB590_2:                              // %B3
 	str	x22, [x20], #8
 	b	.LThrowReferenceErrorUninitialized_asm_h
-.Lfunc_end587:
-	.size	.Lput_var_ref_check_1_asm_h, .Lfunc_end587-.Lput_var_ref_check_1_asm_h
+.Lfunc_end590:
+	.size	.Lput_var_ref_check_1_asm_h, .Lfunc_end590-.Lput_var_ref_check_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_ref_check_init_1_asm_h
 	.type	.Lput_var_ref_check_init_1_asm_h,@function
@@ -21538,18 +21818,18 @@
 	ldr	x8, [x8]
 	ldr	x9, [x8]
 	cmp	x9, #34
-	b.ne	.LBB588_2
+	b.ne	.LBB591_2
 // %bb.1:                               // %B4
 	str	x22, [x8]
 	ldrb	w8, [x19, #2]
 	add	x19, x19, #3
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
-.LBB588_2:                              // %B3
+.LBB591_2:                              // %B3
 	str	x22, [x20], #8
 	b	.LThrowReferenceErrorUninitialized_asm_h
-.Lfunc_end588:
-	.size	.Lput_var_ref_check_init_1_asm_h, .Lfunc_end588-.Lput_var_ref_check_init_1_asm_h
+.Lfunc_end591:
+	.size	.Lput_var_ref_check_init_1_asm_h, .Lfunc_end591-.Lput_var_ref_check_init_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function close_loc_1_asm_h
 	.type	.Lclose_loc_1_asm_h,@function
@@ -21564,8 +21844,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end589:
-	.size	.Lclose_loc_1_asm_h, .Lfunc_end589-.Lclose_loc_1_asm_h
+.Lfunc_end592:
+	.size	.Lclose_loc_1_asm_h, .Lfunc_end592-.Lclose_loc_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function catch_1_asm_h
 	.type	.Lcatch_1_asm_h,@function
@@ -21573,8 +21853,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lcatch_0_asm_h
-.Lfunc_end590:
-	.size	.Lcatch_1_asm_h, .Lfunc_end590-.Lcatch_1_asm_h
+.Lfunc_end593:
+	.size	.Lcatch_1_asm_h, .Lfunc_end593-.Lcatch_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function gosub_1_asm_h
 	.type	.Lgosub_1_asm_h,@function
@@ -21582,8 +21862,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lgosub_0_asm_h
-.Lfunc_end591:
-	.size	.Lgosub_1_asm_h, .Lfunc_end591-.Lgosub_1_asm_h
+.Lfunc_end594:
+	.size	.Lgosub_1_asm_h, .Lfunc_end594-.Lgosub_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function ret_1_asm_h
 	.type	.Lret_1_asm_h,@function
@@ -21591,8 +21871,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lret_0_asm_h
-.Lfunc_end592:
-	.size	.Lret_1_asm_h, .Lfunc_end592-.Lret_1_asm_h
+.Lfunc_end595:
+	.size	.Lret_1_asm_h, .Lfunc_end595-.Lret_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function to_object_1_asm_h
 	.type	.Lto_object_1_asm_h,@function
@@ -21600,8 +21880,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lto_object_0_asm_h
-.Lfunc_end593:
-	.size	.Lto_object_1_asm_h, .Lfunc_end593-.Lto_object_1_asm_h
+.Lfunc_end596:
+	.size	.Lto_object_1_asm_h, .Lfunc_end596-.Lto_object_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function to_propkey_1_asm_h
 	.type	.Lto_propkey_1_asm_h,@function
@@ -21609,23 +21889,23 @@
 // %bb.0:                               // %B15
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x22, lsr #48
-	b.eq	.LBB594_3
+	b.eq	.LBB597_3
 // %bb.1:                               // %B15
 	and	x8, x22, #0xffff000000000003
 	mov	x9, #-281474976710657           // =0xfffeffffffffffff
 	add	x9, x8, x9
 	cmp	x9, #2
-	b.lo	.LBB594_3
+	b.lo	.LBB597_3
 // %bb.2:                               // %B15
 	mov	x9, #-281474976710653           // =0xffff000000000003
 	cmp	x8, x9
-	b.ne	.LBB594_4
-.LBB594_3:                              // %B3
+	b.ne	.LBB597_4
+.LBB597_3:                              // %B3
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB594_4:                              // %B12
+.LBB597_4:                              // %B12
 	mov	x8, x20
 	mov	x0, x24
 	mov	x1, x22
@@ -21633,17 +21913,17 @@
 	str	x8, [x23, #48]
 	bl	JS_ToPropertyKey_GC
 	cmp	x0, #130
-	b.eq	.LBB594_6
+	b.eq	.LBB597_6
 // %bb.5:                               // %B14
 	ldrb	w8, [x19], #1
 	mov	x22, x0
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB594_6:                              // %B13
+.LBB597_6:                              // %B13
 	b	.Lexception_spill_top0_asm_h
-.Lfunc_end594:
-	.size	.Lto_propkey_1_asm_h, .Lfunc_end594-.Lto_propkey_1_asm_h
+.Lfunc_end597:
+	.size	.Lto_propkey_1_asm_h, .Lfunc_end597-.Lto_propkey_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function to_propkey2_1_asm_h
 	.type	.Lto_propkey2_1_asm_h,@function
@@ -21653,28 +21933,28 @@
 	ldur	x22, [x20, #-8]
 	orr	x8, x22, #0x10
 	cmp	x8, #18
-	b.eq	.LBB595_5
+	b.eq	.LBB598_5
 // %bb.1:                               // %B2
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x21, lsr #48
-	b.eq	.LBB595_4
+	b.eq	.LBB598_4
 // %bb.2:                               // %B2
 	and	x8, x21, #0xffff000000000003
 	mov	x9, #-281474976710657           // =0xfffeffffffffffff
 	add	x9, x8, x9
 	cmp	x9, #2
-	b.lo	.LBB595_4
+	b.lo	.LBB598_4
 // %bb.3:                               // %B2
 	mov	x9, #-281474976710653           // =0xffff000000000003
 	cmp	x8, x9
-	b.ne	.LBB595_7
-.LBB595_4:                              // %B4
+	b.ne	.LBB598_7
+.LBB598_4:                              // %B4
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB595_5:                              // %B19
+.LBB598_5:                              // %B19
 	mov	x8, x20
 	adrp	x1, .L__unnamed_13
 	add	x1, x1, :lo12:.L__unnamed_13
@@ -21682,9 +21962,9 @@
 	str	x21, [x8], #8
 	str	x8, [x23, #48]
 	bl	LEPUS_ThrowTypeError
-.LBB595_6:                              // %B16
+.LBB598_6:                              // %B16
 	b	.Lexception_spill_top1_asm_h
-.LBB595_7:                              // %B15
+.LBB598_7:                              // %B15
 	mov	x8, x20
 	mov	x0, x24
 	mov	x1, x21
@@ -21692,7 +21972,7 @@
 	str	x8, [x23, #48]
 	bl	JS_ToPropertyKey_GC
 	cmp	x0, #130
-	b.eq	.LBB595_6
+	b.eq	.LBB598_6
 // %bb.8:                               // %B17
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
@@ -21700,8 +21980,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end595:
-	.size	.Lto_propkey2_1_asm_h, .Lfunc_end595-.Lto_propkey2_1_asm_h
+.Lfunc_end598:
+	.size	.Lto_propkey2_1_asm_h, .Lfunc_end598-.Lto_propkey2_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_get_var_1_asm_h
 	.type	.Lwith_get_var_1_asm_h,@function
@@ -21709,8 +21989,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lwith_get_var_0_asm_h
-.Lfunc_end596:
-	.size	.Lwith_get_var_1_asm_h, .Lfunc_end596-.Lwith_get_var_1_asm_h
+.Lfunc_end599:
+	.size	.Lwith_get_var_1_asm_h, .Lfunc_end599-.Lwith_get_var_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_put_var_1_asm_h
 	.type	.Lwith_put_var_1_asm_h,@function
@@ -21718,8 +21998,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lwith_put_var_0_asm_h
-.Lfunc_end597:
-	.size	.Lwith_put_var_1_asm_h, .Lfunc_end597-.Lwith_put_var_1_asm_h
+.Lfunc_end600:
+	.size	.Lwith_put_var_1_asm_h, .Lfunc_end600-.Lwith_put_var_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_delete_var_1_asm_h
 	.type	.Lwith_delete_var_1_asm_h,@function
@@ -21727,8 +22007,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lwith_delete_var_0_asm_h
-.Lfunc_end598:
-	.size	.Lwith_delete_var_1_asm_h, .Lfunc_end598-.Lwith_delete_var_1_asm_h
+.Lfunc_end601:
+	.size	.Lwith_delete_var_1_asm_h, .Lfunc_end601-.Lwith_delete_var_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_make_ref_1_asm_h
 	.type	.Lwith_make_ref_1_asm_h,@function
@@ -21736,8 +22016,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lwith_make_ref_0_asm_h
-.Lfunc_end599:
-	.size	.Lwith_make_ref_1_asm_h, .Lfunc_end599-.Lwith_make_ref_1_asm_h
+.Lfunc_end602:
+	.size	.Lwith_make_ref_1_asm_h, .Lfunc_end602-.Lwith_make_ref_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_get_ref_1_asm_h
 	.type	.Lwith_get_ref_1_asm_h,@function
@@ -21745,8 +22025,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lwith_get_ref_0_asm_h
-.Lfunc_end600:
-	.size	.Lwith_get_ref_1_asm_h, .Lfunc_end600-.Lwith_get_ref_1_asm_h
+.Lfunc_end603:
+	.size	.Lwith_get_ref_1_asm_h, .Lfunc_end603-.Lwith_get_ref_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_get_ref_undef_1_asm_h
 	.type	.Lwith_get_ref_undef_1_asm_h,@function
@@ -21754,8 +22034,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lwith_get_ref_undef_0_asm_h
-.Lfunc_end601:
-	.size	.Lwith_get_ref_undef_1_asm_h, .Lfunc_end601-.Lwith_get_ref_undef_1_asm_h
+.Lfunc_end604:
+	.size	.Lwith_get_ref_undef_1_asm_h, .Lfunc_end604-.Lwith_get_ref_undef_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function make_loc_ref_1_asm_h
 	.type	.Lmake_loc_ref_1_asm_h,@function
@@ -21763,8 +22043,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lmake_loc_ref_0_asm_h
-.Lfunc_end602:
-	.size	.Lmake_loc_ref_1_asm_h, .Lfunc_end602-.Lmake_loc_ref_1_asm_h
+.Lfunc_end605:
+	.size	.Lmake_loc_ref_1_asm_h, .Lfunc_end605-.Lmake_loc_ref_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function make_arg_ref_1_asm_h
 	.type	.Lmake_arg_ref_1_asm_h,@function
@@ -21772,8 +22052,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lmake_arg_ref_0_asm_h
-.Lfunc_end603:
-	.size	.Lmake_arg_ref_1_asm_h, .Lfunc_end603-.Lmake_arg_ref_1_asm_h
+.Lfunc_end606:
+	.size	.Lmake_arg_ref_1_asm_h, .Lfunc_end606-.Lmake_arg_ref_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function make_var_ref_ref_1_asm_h
 	.type	.Lmake_var_ref_ref_1_asm_h,@function
@@ -21781,8 +22061,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lmake_var_ref_ref_0_asm_h
-.Lfunc_end604:
-	.size	.Lmake_var_ref_ref_1_asm_h, .Lfunc_end604-.Lmake_var_ref_ref_1_asm_h
+.Lfunc_end607:
+	.size	.Lmake_var_ref_ref_1_asm_h, .Lfunc_end607-.Lmake_var_ref_ref_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function make_var_ref_1_asm_h
 	.type	.Lmake_var_ref_1_asm_h,@function
@@ -21790,8 +22070,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lmake_var_ref_0_asm_h
-.Lfunc_end605:
-	.size	.Lmake_var_ref_1_asm_h, .Lfunc_end605-.Lmake_var_ref_1_asm_h
+.Lfunc_end608:
+	.size	.Lmake_var_ref_1_asm_h, .Lfunc_end608-.Lmake_var_ref_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_in_start_1_asm_h
 	.type	.Lfor_in_start_1_asm_h,@function
@@ -21799,8 +22079,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lfor_in_start_0_asm_h
-.Lfunc_end606:
-	.size	.Lfor_in_start_1_asm_h, .Lfunc_end606-.Lfor_in_start_1_asm_h
+.Lfunc_end609:
+	.size	.Lfor_in_start_1_asm_h, .Lfunc_end609-.Lfor_in_start_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_of_start_1_asm_h
 	.type	.Lfor_of_start_1_asm_h,@function
@@ -21808,8 +22088,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lfor_of_start_0_asm_h
-.Lfunc_end607:
-	.size	.Lfor_of_start_1_asm_h, .Lfunc_end607-.Lfor_of_start_1_asm_h
+.Lfunc_end610:
+	.size	.Lfor_of_start_1_asm_h, .Lfunc_end610-.Lfor_of_start_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_await_of_start_1_asm_h
 	.type	.Lfor_await_of_start_1_asm_h,@function
@@ -21817,8 +22097,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lfor_await_of_start_0_asm_h
-.Lfunc_end608:
-	.size	.Lfor_await_of_start_1_asm_h, .Lfunc_end608-.Lfor_await_of_start_1_asm_h
+.Lfunc_end611:
+	.size	.Lfor_await_of_start_1_asm_h, .Lfunc_end611-.Lfor_await_of_start_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_in_next_1_asm_h
 	.type	.Lfor_in_next_1_asm_h,@function
@@ -21826,8 +22106,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lfor_in_next_0_asm_h
-.Lfunc_end609:
-	.size	.Lfor_in_next_1_asm_h, .Lfunc_end609-.Lfor_in_next_1_asm_h
+.Lfunc_end612:
+	.size	.Lfor_in_next_1_asm_h, .Lfunc_end612-.Lfor_in_next_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_of_next_1_asm_h
 	.type	.Lfor_of_next_1_asm_h,@function
@@ -21835,8 +22115,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lfor_of_next_0_asm_h
-.Lfunc_end610:
-	.size	.Lfor_of_next_1_asm_h, .Lfunc_end610-.Lfor_of_next_1_asm_h
+.Lfunc_end613:
+	.size	.Lfor_of_next_1_asm_h, .Lfunc_end613-.Lfor_of_next_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_await_of_next_1_asm_h
 	.type	.Lfor_await_of_next_1_asm_h,@function
@@ -21844,8 +22124,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lfor_await_of_next_0_asm_h
-.Lfunc_end611:
-	.size	.Lfor_await_of_next_1_asm_h, .Lfunc_end611-.Lfor_await_of_next_1_asm_h
+.Lfunc_end614:
+	.size	.Lfor_await_of_next_1_asm_h, .Lfunc_end614-.Lfor_await_of_next_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function iterator_get_value_done_1_asm_h
 	.type	.Literator_get_value_done_1_asm_h,@function
@@ -21853,8 +22133,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Literator_get_value_done_0_asm_h
-.Lfunc_end612:
-	.size	.Literator_get_value_done_1_asm_h, .Lfunc_end612-.Literator_get_value_done_1_asm_h
+.Lfunc_end615:
+	.size	.Literator_get_value_done_1_asm_h, .Lfunc_end615-.Literator_get_value_done_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function iterator_close_1_asm_h
 	.type	.Literator_close_1_asm_h,@function
@@ -21862,8 +22142,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Literator_close_0_asm_h
-.Lfunc_end613:
-	.size	.Literator_close_1_asm_h, .Lfunc_end613-.Literator_close_1_asm_h
+.Lfunc_end616:
+	.size	.Literator_close_1_asm_h, .Lfunc_end616-.Literator_close_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function iterator_close_return_1_asm_h
 	.type	.Literator_close_return_1_asm_h,@function
@@ -21871,8 +22151,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Literator_close_return_0_asm_h
-.Lfunc_end614:
-	.size	.Literator_close_return_1_asm_h, .Lfunc_end614-.Literator_close_return_1_asm_h
+.Lfunc_end617:
+	.size	.Literator_close_return_1_asm_h, .Lfunc_end617-.Literator_close_return_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function async_iterator_close_1_asm_h
 	.type	.Lasync_iterator_close_1_asm_h,@function
@@ -21880,8 +22160,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lasync_iterator_close_0_asm_h
-.Lfunc_end615:
-	.size	.Lasync_iterator_close_1_asm_h, .Lfunc_end615-.Lasync_iterator_close_1_asm_h
+.Lfunc_end618:
+	.size	.Lasync_iterator_close_1_asm_h, .Lfunc_end618-.Lasync_iterator_close_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function async_iterator_next_1_asm_h
 	.type	.Lasync_iterator_next_1_asm_h,@function
@@ -21889,8 +22169,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lasync_iterator_next_0_asm_h
-.Lfunc_end616:
-	.size	.Lasync_iterator_next_1_asm_h, .Lfunc_end616-.Lasync_iterator_next_1_asm_h
+.Lfunc_end619:
+	.size	.Lasync_iterator_next_1_asm_h, .Lfunc_end619-.Lasync_iterator_next_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function async_iterator_get_1_asm_h
 	.type	.Lasync_iterator_get_1_asm_h,@function
@@ -21898,8 +22178,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lasync_iterator_get_0_asm_h
-.Lfunc_end617:
-	.size	.Lasync_iterator_get_1_asm_h, .Lfunc_end617-.Lasync_iterator_get_1_asm_h
+.Lfunc_end620:
+	.size	.Lasync_iterator_get_1_asm_h, .Lfunc_end620-.Lasync_iterator_get_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function initial_yield_1_asm_h
 	.type	.Linitial_yield_1_asm_h,@function
@@ -21907,8 +22187,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Linitial_yield_0_asm_h
-.Lfunc_end618:
-	.size	.Linitial_yield_1_asm_h, .Lfunc_end618-.Linitial_yield_1_asm_h
+.Lfunc_end621:
+	.size	.Linitial_yield_1_asm_h, .Lfunc_end621-.Linitial_yield_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function yield_1_asm_h
 	.type	.Lyield_1_asm_h,@function
@@ -21916,8 +22196,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lyield_0_asm_h
-.Lfunc_end619:
-	.size	.Lyield_1_asm_h, .Lfunc_end619-.Lyield_1_asm_h
+.Lfunc_end622:
+	.size	.Lyield_1_asm_h, .Lfunc_end622-.Lyield_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function yield_star_1_asm_h
 	.type	.Lyield_star_1_asm_h,@function
@@ -21925,8 +22205,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lyield_star_0_asm_h
-.Lfunc_end620:
-	.size	.Lyield_star_1_asm_h, .Lfunc_end620-.Lyield_star_1_asm_h
+.Lfunc_end623:
+	.size	.Lyield_star_1_asm_h, .Lfunc_end623-.Lyield_star_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function async_yield_star_1_asm_h
 	.type	.Lasync_yield_star_1_asm_h,@function
@@ -21934,8 +22214,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lasync_yield_star_0_asm_h
-.Lfunc_end621:
-	.size	.Lasync_yield_star_1_asm_h, .Lfunc_end621-.Lasync_yield_star_1_asm_h
+.Lfunc_end624:
+	.size	.Lasync_yield_star_1_asm_h, .Lfunc_end624-.Lasync_yield_star_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function await_1_asm_h
 	.type	.Lawait_1_asm_h,@function
@@ -21943,8 +22223,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Lawait_0_asm_h
-.Lfunc_end622:
-	.size	.Lawait_1_asm_h, .Lfunc_end622-.Lawait_1_asm_h
+.Lfunc_end625:
+	.size	.Lawait_1_asm_h, .Lfunc_end625-.Lawait_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function plus_1_asm_h
 	.type	.Lplus_1_asm_h,@function
@@ -21952,18 +22232,18 @@
 // %bb.0:                               // %B9
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x22, lsr #48
-	b.ne	.LBB623_2
-.LBB623_1:                              // %B3
+	b.ne	.LBB626_2
+.LBB626_1:                              // %B3
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB623_2:                              // %B1
+.LBB626_2:                              // %B1
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1125899906842624          // =0xfffc000000000000
 	add	x8, x22, x8
 	cmp	x8, x9
-	b.lo	.LBB623_1
+	b.lo	.LBB626_1
 // %bb.3:                               // %B6
 	mov	x8, x20
 	mov	x0, x24
@@ -21973,17 +22253,17 @@
 	str	x8, [x23, #48]
 	bl	prim_js_unary_arith_slow_gc
 	cmp	x0, #130
-	b.eq	.LBB623_5
+	b.eq	.LBB626_5
 // %bb.4:                               // %B8
 	mov	x22, x0
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB623_5:                              // %B7
+.LBB626_5:                              // %B7
 	b	.Lexception_spill_top0_asm_h
-.Lfunc_end623:
-	.size	.Lplus_1_asm_h, .Lfunc_end623-.Lplus_1_asm_h
+.Lfunc_end626:
+	.size	.Lplus_1_asm_h, .Lfunc_end626-.Lplus_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function delete_1_asm_h
 	.type	.Ldelete_1_asm_h,@function
@@ -21991,8 +22271,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ldelete_0_asm_h
-.Lfunc_end624:
-	.size	.Ldelete_1_asm_h, .Lfunc_end624-.Ldelete_1_asm_h
+.Lfunc_end627:
+	.size	.Ldelete_1_asm_h, .Lfunc_end627-.Ldelete_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function delete_var_1_asm_h
 	.type	.Ldelete_var_1_asm_h,@function
@@ -22000,8 +22280,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Ldelete_var_0_asm_h
-.Lfunc_end625:
-	.size	.Ldelete_var_1_asm_h, .Lfunc_end625-.Ldelete_var_1_asm_h
+.Lfunc_end628:
+	.size	.Ldelete_var_1_asm_h, .Lfunc_end628-.Ldelete_var_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function pow_1_asm_h
 	.type	.Lpow_1_asm_h,@function
@@ -22018,7 +22298,7 @@
 	str	x8, [x23, #48]
 	bl	prim_js_binary_arith_slow_gc
 	cmp	x0, #130
-	b.eq	.LBB626_2
+	b.eq	.LBB629_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
@@ -22026,10 +22306,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB626_2:                              // %B2
+.LBB629_2:                              // %B2
 	b	.Lexception_spill_top1_asm_h
-.Lfunc_end626:
-	.size	.Lpow_1_asm_h, .Lfunc_end626-.Lpow_1_asm_h
+.Lfunc_end629:
+	.size	.Lpow_1_asm_h, .Lfunc_end629-.Lpow_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function instanceof_1_asm_h
 	.type	.Linstanceof_1_asm_h,@function
@@ -22045,7 +22325,7 @@
 	str	x8, [x23, #48]
 	bl	prim_js_operator_instanceof_gc
 	cmp	x0, #130
-	b.eq	.LBB627_2
+	b.eq	.LBB630_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
@@ -22053,10 +22333,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB627_2:                              // %B2
+.LBB630_2:                              // %B2
 	b	.Lexception_spill_top1_asm_h
-.Lfunc_end627:
-	.size	.Linstanceof_1_asm_h, .Lfunc_end627-.Linstanceof_1_asm_h
+.Lfunc_end630:
+	.size	.Linstanceof_1_asm_h, .Lfunc_end630-.Linstanceof_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function in_1_asm_h
 	.type	.Lin_1_asm_h,@function
@@ -22072,7 +22352,7 @@
 	str	x8, [x23, #48]
 	bl	prim_js_operator_in_gc
 	cmp	x0, #130
-	b.eq	.LBB628_2
+	b.eq	.LBB631_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	sub	x20, x20, #8
@@ -22080,10 +22360,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB628_2:                              // %B2
+.LBB631_2:                              // %B2
 	b	.Lexception_spill_top1_asm_h
-.Lfunc_end628:
-	.size	.Lin_1_asm_h, .Lfunc_end628-.Lin_1_asm_h
+.Lfunc_end631:
+	.size	.Lin_1_asm_h, .Lfunc_end631-.Lin_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function nop_1_asm_h
 	.type	.Lnop_1_asm_h,@function
@@ -22093,8 +22373,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end629:
-	.size	.Lnop_1_asm_h, .Lfunc_end629-.Lnop_1_asm_h
+.Lfunc_end632:
+	.size	.Lnop_1_asm_h, .Lfunc_end632-.Lnop_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function push_empty_string_1_asm_h
 	.type	.Lpush_empty_string_1_asm_h,@function
@@ -22108,17 +22388,17 @@
 	str	x8, [x23, #48]
 	bl	__JS_AtomToValue_GC
 	cmp	x0, #130
-	b.eq	.LBB630_2
+	b.eq	.LBB633_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	mov	x21, x0
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB630_2:                              // %B2
+.LBB633_2:                              // %B2
 	b	.Lexception_spill_top0_asm_h
-.Lfunc_end630:
-	.size	.Lpush_empty_string_1_asm_h, .Lfunc_end630-.Lpush_empty_string_1_asm_h
+.Lfunc_end633:
+	.size	.Lpush_empty_string_1_asm_h, .Lfunc_end633-.Lpush_empty_string_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg0_1_asm_h
 	.type	.Lset_arg0_1_asm_h,@function
@@ -22129,8 +22409,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end631:
-	.size	.Lset_arg0_1_asm_h, .Lfunc_end631-.Lset_arg0_1_asm_h
+.Lfunc_end634:
+	.size	.Lset_arg0_1_asm_h, .Lfunc_end634-.Lset_arg0_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg1_1_asm_h
 	.type	.Lset_arg1_1_asm_h,@function
@@ -22141,8 +22421,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end632:
-	.size	.Lset_arg1_1_asm_h, .Lfunc_end632-.Lset_arg1_1_asm_h
+.Lfunc_end635:
+	.size	.Lset_arg1_1_asm_h, .Lfunc_end635-.Lset_arg1_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg2_1_asm_h
 	.type	.Lset_arg2_1_asm_h,@function
@@ -22153,8 +22433,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end633:
-	.size	.Lset_arg2_1_asm_h, .Lfunc_end633-.Lset_arg2_1_asm_h
+.Lfunc_end636:
+	.size	.Lset_arg2_1_asm_h, .Lfunc_end636-.Lset_arg2_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg3_1_asm_h
 	.type	.Lset_arg3_1_asm_h,@function
@@ -22165,8 +22445,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end634:
-	.size	.Lset_arg3_1_asm_h, .Lfunc_end634-.Lset_arg3_1_asm_h
+.Lfunc_end637:
+	.size	.Lset_arg3_1_asm_h, .Lfunc_end637-.Lset_arg3_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref0_1_asm_h
 	.type	.Lset_var_ref0_1_asm_h,@function
@@ -22179,8 +22459,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end635:
-	.size	.Lset_var_ref0_1_asm_h, .Lfunc_end635-.Lset_var_ref0_1_asm_h
+.Lfunc_end638:
+	.size	.Lset_var_ref0_1_asm_h, .Lfunc_end638-.Lset_var_ref0_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref1_1_asm_h
 	.type	.Lset_var_ref1_1_asm_h,@function
@@ -22193,8 +22473,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end636:
-	.size	.Lset_var_ref1_1_asm_h, .Lfunc_end636-.Lset_var_ref1_1_asm_h
+.Lfunc_end639:
+	.size	.Lset_var_ref1_1_asm_h, .Lfunc_end639-.Lset_var_ref1_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref2_1_asm_h
 	.type	.Lset_var_ref2_1_asm_h,@function
@@ -22207,8 +22487,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end637:
-	.size	.Lset_var_ref2_1_asm_h, .Lfunc_end637-.Lset_var_ref2_1_asm_h
+.Lfunc_end640:
+	.size	.Lset_var_ref2_1_asm_h, .Lfunc_end640-.Lset_var_ref2_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref3_1_asm_h
 	.type	.Lset_var_ref3_1_asm_h,@function
@@ -22221,8 +22501,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end638:
-	.size	.Lset_var_ref3_1_asm_h, .Lfunc_end638-.Lset_var_ref3_1_asm_h
+.Lfunc_end641:
+	.size	.Lset_var_ref3_1_asm_h, .Lfunc_end641-.Lset_var_ref3_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function inc_coverage_1_asm_h
 	.type	.Linc_coverage_1_asm_h,@function
@@ -22230,8 +22510,8 @@
 // %bb.0:                               // %B0
 	str	x22, [x20], #8
 	b	.Linc_coverage_0_asm_h
-.Lfunc_end639:
-	.size	.Linc_coverage_1_asm_h, .Lfunc_end639-.Linc_coverage_1_asm_h
+.Lfunc_end642:
+	.size	.Linc_coverage_1_asm_h, .Lfunc_end642-.Linc_coverage_1_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function invalid_2_asm_h
 	.type	.Linvalid_2_asm_h,@function
@@ -22249,8 +22529,8 @@
 	add	w2, w8, w19
 	bl	LEPUS_ThrowInternalError
 	b	.Lexception_asm_h
-.Lfunc_end640:
-	.size	.Linvalid_2_asm_h, .Lfunc_end640-.Linvalid_2_asm_h
+.Lfunc_end643:
+	.size	.Linvalid_2_asm_h, .Lfunc_end643-.Linvalid_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function push_atom_value_2_asm_h
 	.type	.Lpush_atom_value_2_asm_h,@function
@@ -22259,20 +22539,20 @@
 	mov	x8, x20
 	str	x22, [x20], #8
 	ldr	w1, [x19]
-	tbnz	w1, #31, .LBB641_5
+	tbnz	w1, #31, .LBB644_5
 // %bb.1:                               // %B1
 	ldr	x9, [x24, #8]
 	ldr	x9, [x9, #64]
 	ldr	x9, [x9, x1, lsl #3]
 	ldrb	w11, [x9, #7]
 	add	x10, x9, #8
-	tbnz	w11, #6, .LBB641_4
+	tbnz	w11, #6, .LBB644_4
 // %bb.2:                               // %B4
 	ldr	w10, [x10]
 	lsr	w10, w10, #30
 	cmp	w10, #1
-	b.ne	.LBB641_5
-.LBB641_3:                              // %B7
+	b.ne	.LBB644_5
+.LBB644_3:                              // %B7
 	ldrb	w8, [x19, #4]
 	add	x19, x19, #5
 	mov	x22, x21
@@ -22282,13 +22562,13 @@
 	movk	x8, #1, lsl #48
 	orr	x21, x9, x8
 	br	x1
-.LBB641_4:                              // %B2
+.LBB644_4:                              // %B2
 	ldr	x10, [x10]
 	ldr	w10, [x10]
 	lsr	w10, w10, #30
 	cmp	w10, #1
-	b.eq	.LBB641_3
-.LBB641_5:                              // %B10
+	b.eq	.LBB644_3
+.LBB644_5:                              // %B10
 	add	x9, x8, #16
 	mov	x0, x24
 	mov	w2, wzr
@@ -22297,7 +22577,7 @@
 	str	x9, [x23, #48]
 	bl	__JS_AtomToValue_GC
 	cmp	x0, #130
-	b.eq	.LBB641_7
+	b.eq	.LBB644_7
 // %bb.6:                               // %B12
 	ldrb	w8, [x19, #4]
 	add	x19, x19, #5
@@ -22306,10 +22586,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB641_7:                              // %B11
+.LBB644_7:                              // %B11
 	b	.Lexception_spill_top1_asm_h
-.Lfunc_end641:
-	.size	.Lpush_atom_value_2_asm_h, .Lfunc_end641-.Lpush_atom_value_2_asm_h
+.Lfunc_end644:
+	.size	.Lpush_atom_value_2_asm_h, .Lfunc_end644-.Lpush_atom_value_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function private_symbol_2_asm_h
 	.type	.Lprivate_symbol_2_asm_h,@function
@@ -22319,8 +22599,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lprivate_symbol_0_asm_h
-.Lfunc_end642:
-	.size	.Lprivate_symbol_2_asm_h, .Lfunc_end642-.Lprivate_symbol_2_asm_h
+.Lfunc_end645:
+	.size	.Lprivate_symbol_2_asm_h, .Lfunc_end645-.Lprivate_symbol_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function special_object_2_asm_h
 	.type	.Lspecial_object_2_asm_h,@function
@@ -22330,8 +22610,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lspecial_object_0_asm_h
-.Lfunc_end643:
-	.size	.Lspecial_object_2_asm_h, .Lfunc_end643-.Lspecial_object_2_asm_h
+.Lfunc_end646:
+	.size	.Lspecial_object_2_asm_h, .Lfunc_end646-.Lspecial_object_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rest_2_asm_h
 	.type	.Lrest_2_asm_h,@function
@@ -22341,8 +22621,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lrest_0_asm_h
-.Lfunc_end644:
-	.size	.Lrest_2_asm_h, .Lfunc_end644-.Lrest_2_asm_h
+.Lfunc_end647:
+	.size	.Lrest_2_asm_h, .Lfunc_end647-.Lrest_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function nip1_2_asm_h
 	.type	.Lnip1_2_asm_h,@function
@@ -22353,8 +22633,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end645:
-	.size	.Lnip1_2_asm_h, .Lfunc_end645-.Lnip1_2_asm_h
+.Lfunc_end648:
+	.size	.Lnip1_2_asm_h, .Lfunc_end648-.Lnip1_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function dup2_2_asm_h
 	.type	.Ldup2_2_asm_h,@function
@@ -22365,8 +22645,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end646:
-	.size	.Ldup2_2_asm_h, .Lfunc_end646-.Ldup2_2_asm_h
+.Lfunc_end649:
+	.size	.Ldup2_2_asm_h, .Lfunc_end649-.Ldup2_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function dup3_2_asm_h
 	.type	.Ldup3_2_asm_h,@function
@@ -22380,8 +22660,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end647:
-	.size	.Ldup3_2_asm_h, .Lfunc_end647-.Ldup3_2_asm_h
+.Lfunc_end650:
+	.size	.Ldup3_2_asm_h, .Lfunc_end650-.Ldup3_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function insert2_2_asm_h
 	.type	.Linsert2_2_asm_h,@function
@@ -22396,8 +22676,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x2, [x8, #3888]
 	br	x2
-.Lfunc_end648:
-	.size	.Linsert2_2_asm_h, .Lfunc_end648-.Linsert2_2_asm_h
+.Lfunc_end651:
+	.size	.Linsert2_2_asm_h, .Lfunc_end651-.Linsert2_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function insert3_2_asm_h
 	.type	.Linsert3_2_asm_h,@function
@@ -22413,8 +22693,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x2, [x8, #3888]
 	br	x2
-.Lfunc_end649:
-	.size	.Linsert3_2_asm_h, .Lfunc_end649-.Linsert3_2_asm_h
+.Lfunc_end652:
+	.size	.Linsert3_2_asm_h, .Lfunc_end652-.Linsert3_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function insert4_2_asm_h
 	.type	.Linsert4_2_asm_h,@function
@@ -22431,8 +22711,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x2, [x8, #3888]
 	br	x2
-.Lfunc_end650:
-	.size	.Linsert4_2_asm_h, .Lfunc_end650-.Linsert4_2_asm_h
+.Lfunc_end653:
+	.size	.Linsert4_2_asm_h, .Lfunc_end653-.Linsert4_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function perm3_2_asm_h
 	.type	.Lperm3_2_asm_h,@function
@@ -22445,8 +22725,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end651:
-	.size	.Lperm3_2_asm_h, .Lfunc_end651-.Lperm3_2_asm_h
+.Lfunc_end654:
+	.size	.Lperm3_2_asm_h, .Lfunc_end654-.Lperm3_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function perm4_2_asm_h
 	.type	.Lperm4_2_asm_h,@function
@@ -22459,8 +22739,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end652:
-	.size	.Lperm4_2_asm_h, .Lfunc_end652-.Lperm4_2_asm_h
+.Lfunc_end655:
+	.size	.Lperm4_2_asm_h, .Lfunc_end655-.Lperm4_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function perm5_2_asm_h
 	.type	.Lperm5_2_asm_h,@function
@@ -22475,8 +22755,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end653:
-	.size	.Lperm5_2_asm_h, .Lfunc_end653-.Lperm5_2_asm_h
+.Lfunc_end656:
+	.size	.Lperm5_2_asm_h, .Lfunc_end656-.Lperm5_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function swap2_2_asm_h
 	.type	.Lswap2_2_asm_h,@function
@@ -22490,8 +22770,8 @@
 	mov	x21, x9
 	ldr	x1, [x10, #3888]
 	br	x1
-.Lfunc_end654:
-	.size	.Lswap2_2_asm_h, .Lfunc_end654-.Lswap2_2_asm_h
+.Lfunc_end657:
+	.size	.Lswap2_2_asm_h, .Lfunc_end657-.Lswap2_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rot3l_2_asm_h
 	.type	.Lrot3l_2_asm_h,@function
@@ -22505,8 +22785,8 @@
 	add	x9, x25, x9, lsl #3
 	ldr	x1, [x9, #3888]
 	br	x1
-.Lfunc_end655:
-	.size	.Lrot3l_2_asm_h, .Lfunc_end655-.Lrot3l_2_asm_h
+.Lfunc_end658:
+	.size	.Lrot3l_2_asm_h, .Lfunc_end658-.Lrot3l_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rot3r_2_asm_h
 	.type	.Lrot3r_2_asm_h,@function
@@ -22520,8 +22800,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end656:
-	.size	.Lrot3r_2_asm_h, .Lfunc_end656-.Lrot3r_2_asm_h
+.Lfunc_end659:
+	.size	.Lrot3r_2_asm_h, .Lfunc_end659-.Lrot3r_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rot4l_2_asm_h
 	.type	.Lrot4l_2_asm_h,@function
@@ -22535,8 +22815,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end657:
-	.size	.Lrot4l_2_asm_h, .Lfunc_end657-.Lrot4l_2_asm_h
+.Lfunc_end660:
+	.size	.Lrot4l_2_asm_h, .Lfunc_end660-.Lrot4l_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function rot5l_2_asm_h
 	.type	.Lrot5l_2_asm_h,@function
@@ -22552,8 +22832,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end658:
-	.size	.Lrot5l_2_asm_h, .Lfunc_end658-.Lrot5l_2_asm_h
+.Lfunc_end661:
+	.size	.Lrot5l_2_asm_h, .Lfunc_end661-.Lrot5l_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function tail_call_2_asm_h
 	.type	.Ltail_call_2_asm_h,@function
@@ -22563,8 +22843,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ltail_call_0_asm_h
-.Lfunc_end659:
-	.size	.Ltail_call_2_asm_h, .Lfunc_end659-.Ltail_call_2_asm_h
+.Lfunc_end662:
+	.size	.Ltail_call_2_asm_h, .Lfunc_end662-.Ltail_call_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function tail_call_method_2_asm_h
 	.type	.Ltail_call_method_2_asm_h,@function
@@ -22574,8 +22854,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ltail_call_method_0_asm_h
-.Lfunc_end660:
-	.size	.Ltail_call_method_2_asm_h, .Lfunc_end660-.Ltail_call_method_2_asm_h
+.Lfunc_end663:
+	.size	.Ltail_call_method_2_asm_h, .Lfunc_end663-.Ltail_call_method_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function apply_2_asm_h
 	.type	.Lapply_2_asm_h,@function
@@ -22585,8 +22865,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lapply_0_asm_h
-.Lfunc_end661:
-	.size	.Lapply_2_asm_h, .Lfunc_end661-.Lapply_2_asm_h
+.Lfunc_end664:
+	.size	.Lapply_2_asm_h, .Lfunc_end664-.Lapply_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_ctor_return_2_asm_h
 	.type	.Lcheck_ctor_return_2_asm_h,@function
@@ -22596,8 +22876,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lcheck_ctor_return_0_asm_h
-.Lfunc_end662:
-	.size	.Lcheck_ctor_return_2_asm_h, .Lfunc_end662-.Lcheck_ctor_return_2_asm_h
+.Lfunc_end665:
+	.size	.Lcheck_ctor_return_2_asm_h, .Lfunc_end665-.Lcheck_ctor_return_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_ctor_2_asm_h
 	.type	.Lcheck_ctor_2_asm_h,@function
@@ -22607,8 +22887,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lcheck_ctor_0_asm_h
-.Lfunc_end663:
-	.size	.Lcheck_ctor_2_asm_h, .Lfunc_end663-.Lcheck_ctor_2_asm_h
+.Lfunc_end666:
+	.size	.Lcheck_ctor_2_asm_h, .Lfunc_end666-.Lcheck_ctor_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_brand_2_asm_h
 	.type	.Lcheck_brand_2_asm_h,@function
@@ -22618,8 +22898,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lcheck_brand_0_asm_h
-.Lfunc_end664:
-	.size	.Lcheck_brand_2_asm_h, .Lfunc_end664-.Lcheck_brand_2_asm_h
+.Lfunc_end667:
+	.size	.Lcheck_brand_2_asm_h, .Lfunc_end667-.Lcheck_brand_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function add_brand_2_asm_h
 	.type	.Ladd_brand_2_asm_h,@function
@@ -22629,8 +22909,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ladd_brand_0_asm_h
-.Lfunc_end665:
-	.size	.Ladd_brand_2_asm_h, .Lfunc_end665-.Ladd_brand_2_asm_h
+.Lfunc_end668:
+	.size	.Ladd_brand_2_asm_h, .Lfunc_end668-.Ladd_brand_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function return_async_2_asm_h
 	.type	.Lreturn_async_2_asm_h,@function
@@ -22640,8 +22920,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lreturn_async_0_asm_h
-.Lfunc_end666:
-	.size	.Lreturn_async_2_asm_h, .Lfunc_end666-.Lreturn_async_2_asm_h
+.Lfunc_end669:
+	.size	.Lreturn_async_2_asm_h, .Lfunc_end669-.Lreturn_async_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function throw_2_asm_h
 	.type	.Lthrow_2_asm_h,@function
@@ -22651,8 +22931,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lthrow_0_asm_h
-.Lfunc_end667:
-	.size	.Lthrow_2_asm_h, .Lfunc_end667-.Lthrow_2_asm_h
+.Lfunc_end670:
+	.size	.Lthrow_2_asm_h, .Lfunc_end670-.Lthrow_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function throw_var_2_asm_h
 	.type	.Lthrow_var_2_asm_h,@function
@@ -22662,8 +22942,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lthrow_var_0_asm_h
-.Lfunc_end668:
-	.size	.Lthrow_var_2_asm_h, .Lfunc_end668-.Lthrow_var_2_asm_h
+.Lfunc_end671:
+	.size	.Lthrow_var_2_asm_h, .Lfunc_end671-.Lthrow_var_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function eval_2_asm_h
 	.type	.Leval_2_asm_h,@function
@@ -22673,8 +22953,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Leval_0_asm_h
-.Lfunc_end669:
-	.size	.Leval_2_asm_h, .Lfunc_end669-.Leval_2_asm_h
+.Lfunc_end672:
+	.size	.Leval_2_asm_h, .Lfunc_end672-.Leval_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function regexp_2_asm_h
 	.type	.Lregexp_2_asm_h,@function
@@ -22684,8 +22964,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lregexp_0_asm_h
-.Lfunc_end670:
-	.size	.Lregexp_2_asm_h, .Lfunc_end670-.Lregexp_2_asm_h
+.Lfunc_end673:
+	.size	.Lregexp_2_asm_h, .Lfunc_end673-.Lregexp_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_super_ctor_2_asm_h
 	.type	.Lget_super_ctor_2_asm_h,@function
@@ -22695,8 +22975,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lget_super_ctor_0_asm_h
-.Lfunc_end671:
-	.size	.Lget_super_ctor_2_asm_h, .Lfunc_end671-.Lget_super_ctor_2_asm_h
+.Lfunc_end674:
+	.size	.Lget_super_ctor_2_asm_h, .Lfunc_end674-.Lget_super_ctor_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_super_2_asm_h
 	.type	.Lget_super_2_asm_h,@function
@@ -22706,8 +22986,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lget_super_0_asm_h
-.Lfunc_end672:
-	.size	.Lget_super_2_asm_h, .Lfunc_end672-.Lget_super_2_asm_h
+.Lfunc_end675:
+	.size	.Lget_super_2_asm_h, .Lfunc_end675-.Lget_super_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function import_2_asm_h
 	.type	.Limport_2_asm_h,@function
@@ -22717,8 +22997,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Limport_0_asm_h
-.Lfunc_end673:
-	.size	.Limport_2_asm_h, .Lfunc_end673-.Limport_2_asm_h
+.Lfunc_end676:
+	.size	.Limport_2_asm_h, .Lfunc_end676-.Limport_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_var_2_asm_h
 	.type	.Lcheck_var_2_asm_h,@function
@@ -22728,8 +23008,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lcheck_var_0_asm_h
-.Lfunc_end674:
-	.size	.Lcheck_var_2_asm_h, .Lfunc_end674-.Lcheck_var_2_asm_h
+.Lfunc_end677:
+	.size	.Lcheck_var_2_asm_h, .Lfunc_end677-.Lcheck_var_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_init_2_asm_h
 	.type	.Lput_var_init_2_asm_h,@function
@@ -22739,8 +23019,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lput_var_init_0_asm_h
-.Lfunc_end675:
-	.size	.Lput_var_init_2_asm_h, .Lfunc_end675-.Lput_var_init_2_asm_h
+.Lfunc_end678:
+	.size	.Lput_var_init_2_asm_h, .Lfunc_end678-.Lput_var_init_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_strict_2_asm_h
 	.type	.Lput_var_strict_2_asm_h,@function
@@ -22750,8 +23030,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lput_var_strict_0_asm_h
-.Lfunc_end676:
-	.size	.Lput_var_strict_2_asm_h, .Lfunc_end676-.Lput_var_strict_2_asm_h
+.Lfunc_end679:
+	.size	.Lput_var_strict_2_asm_h, .Lfunc_end679-.Lput_var_strict_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_ref_value_2_asm_h
 	.type	.Lget_ref_value_2_asm_h,@function
@@ -22761,8 +23041,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lget_ref_value_0_asm_h
-.Lfunc_end677:
-	.size	.Lget_ref_value_2_asm_h, .Lfunc_end677-.Lget_ref_value_2_asm_h
+.Lfunc_end680:
+	.size	.Lget_ref_value_2_asm_h, .Lfunc_end680-.Lget_ref_value_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_ref_value_2_asm_h
 	.type	.Lput_ref_value_2_asm_h,@function
@@ -22772,8 +23052,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lput_ref_value_0_asm_h
-.Lfunc_end678:
-	.size	.Lput_ref_value_2_asm_h, .Lfunc_end678-.Lput_ref_value_2_asm_h
+.Lfunc_end681:
+	.size	.Lput_ref_value_2_asm_h, .Lfunc_end681-.Lput_ref_value_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_var_2_asm_h
 	.type	.Ldefine_var_2_asm_h,@function
@@ -22783,8 +23063,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ldefine_var_0_asm_h
-.Lfunc_end679:
-	.size	.Ldefine_var_2_asm_h, .Lfunc_end679-.Ldefine_var_2_asm_h
+.Lfunc_end682:
+	.size	.Ldefine_var_2_asm_h, .Lfunc_end682-.Ldefine_var_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function check_define_var_2_asm_h
 	.type	.Lcheck_define_var_2_asm_h,@function
@@ -22794,8 +23074,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lcheck_define_var_0_asm_h
-.Lfunc_end680:
-	.size	.Lcheck_define_var_2_asm_h, .Lfunc_end680-.Lcheck_define_var_2_asm_h
+.Lfunc_end683:
+	.size	.Lcheck_define_var_2_asm_h, .Lfunc_end683-.Lcheck_define_var_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_func_2_asm_h
 	.type	.Ldefine_func_2_asm_h,@function
@@ -22805,8 +23085,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ldefine_func_0_asm_h
-.Lfunc_end681:
-	.size	.Ldefine_func_2_asm_h, .Lfunc_end681-.Ldefine_func_2_asm_h
+.Lfunc_end684:
+	.size	.Ldefine_func_2_asm_h, .Lfunc_end684-.Ldefine_func_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_private_field_2_asm_h
 	.type	.Lget_private_field_2_asm_h,@function
@@ -22816,8 +23096,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lget_private_field_0_asm_h
-.Lfunc_end682:
-	.size	.Lget_private_field_2_asm_h, .Lfunc_end682-.Lget_private_field_2_asm_h
+.Lfunc_end685:
+	.size	.Lget_private_field_2_asm_h, .Lfunc_end685-.Lget_private_field_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_private_field_2_asm_h
 	.type	.Lput_private_field_2_asm_h,@function
@@ -22827,8 +23107,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lput_private_field_0_asm_h
-.Lfunc_end683:
-	.size	.Lput_private_field_2_asm_h, .Lfunc_end683-.Lput_private_field_2_asm_h
+.Lfunc_end686:
+	.size	.Lput_private_field_2_asm_h, .Lfunc_end686-.Lput_private_field_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_private_field_2_asm_h
 	.type	.Ldefine_private_field_2_asm_h,@function
@@ -22838,8 +23118,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ldefine_private_field_0_asm_h
-.Lfunc_end684:
-	.size	.Ldefine_private_field_2_asm_h, .Lfunc_end684-.Ldefine_private_field_2_asm_h
+.Lfunc_end687:
+	.size	.Ldefine_private_field_2_asm_h, .Lfunc_end687-.Ldefine_private_field_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_super_value_2_asm_h
 	.type	.Lget_super_value_2_asm_h,@function
@@ -22849,8 +23129,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lget_super_value_0_asm_h
-.Lfunc_end685:
-	.size	.Lget_super_value_2_asm_h, .Lfunc_end685-.Lget_super_value_2_asm_h
+.Lfunc_end688:
+	.size	.Lget_super_value_2_asm_h, .Lfunc_end688-.Lget_super_value_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_super_value_2_asm_h
 	.type	.Lput_super_value_2_asm_h,@function
@@ -22860,8 +23140,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lput_super_value_0_asm_h
-.Lfunc_end686:
-	.size	.Lput_super_value_2_asm_h, .Lfunc_end686-.Lput_super_value_2_asm_h
+.Lfunc_end689:
+	.size	.Lput_super_value_2_asm_h, .Lfunc_end689-.Lput_super_value_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_field_2_asm_h
 	.type	.Ldefine_field_2_asm_h,@function
@@ -22871,8 +23151,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ldefine_field_0_asm_h
-.Lfunc_end687:
-	.size	.Ldefine_field_2_asm_h, .Lfunc_end687-.Ldefine_field_2_asm_h
+.Lfunc_end690:
+	.size	.Ldefine_field_2_asm_h, .Lfunc_end690-.Ldefine_field_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_name_2_asm_h
 	.type	.Lset_name_2_asm_h,@function
@@ -22882,8 +23162,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lset_name_0_asm_h
-.Lfunc_end688:
-	.size	.Lset_name_2_asm_h, .Lfunc_end688-.Lset_name_2_asm_h
+.Lfunc_end691:
+	.size	.Lset_name_2_asm_h, .Lfunc_end691-.Lset_name_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_name_computed_2_asm_h
 	.type	.Lset_name_computed_2_asm_h,@function
@@ -22893,8 +23173,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lset_name_computed_0_asm_h
-.Lfunc_end689:
-	.size	.Lset_name_computed_2_asm_h, .Lfunc_end689-.Lset_name_computed_2_asm_h
+.Lfunc_end692:
+	.size	.Lset_name_computed_2_asm_h, .Lfunc_end692-.Lset_name_computed_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_proto_2_asm_h
 	.type	.Lset_proto_2_asm_h,@function
@@ -22904,8 +23184,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lset_proto_0_asm_h
-.Lfunc_end690:
-	.size	.Lset_proto_2_asm_h, .Lfunc_end690-.Lset_proto_2_asm_h
+.Lfunc_end693:
+	.size	.Lset_proto_2_asm_h, .Lfunc_end693-.Lset_proto_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_home_object_2_asm_h
 	.type	.Lset_home_object_2_asm_h,@function
@@ -22915,8 +23195,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lset_home_object_0_asm_h
-.Lfunc_end691:
-	.size	.Lset_home_object_2_asm_h, .Lfunc_end691-.Lset_home_object_2_asm_h
+.Lfunc_end694:
+	.size	.Lset_home_object_2_asm_h, .Lfunc_end694-.Lset_home_object_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_array_el_2_asm_h
 	.type	.Ldefine_array_el_2_asm_h,@function
@@ -22926,8 +23206,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ldefine_array_el_0_asm_h
-.Lfunc_end692:
-	.size	.Ldefine_array_el_2_asm_h, .Lfunc_end692-.Ldefine_array_el_2_asm_h
+.Lfunc_end695:
+	.size	.Ldefine_array_el_2_asm_h, .Lfunc_end695-.Ldefine_array_el_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function append_2_asm_h
 	.type	.Lappend_2_asm_h,@function
@@ -22937,8 +23217,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lappend_0_asm_h
-.Lfunc_end693:
-	.size	.Lappend_2_asm_h, .Lfunc_end693-.Lappend_2_asm_h
+.Lfunc_end696:
+	.size	.Lappend_2_asm_h, .Lfunc_end696-.Lappend_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function copy_data_properties_2_asm_h
 	.type	.Lcopy_data_properties_2_asm_h,@function
@@ -22948,8 +23228,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lcopy_data_properties_0_asm_h
-.Lfunc_end694:
-	.size	.Lcopy_data_properties_2_asm_h, .Lfunc_end694-.Lcopy_data_properties_2_asm_h
+.Lfunc_end697:
+	.size	.Lcopy_data_properties_2_asm_h, .Lfunc_end697-.Lcopy_data_properties_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_method_2_asm_h
 	.type	.Ldefine_method_2_asm_h,@function
@@ -22959,8 +23239,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ldefine_method_0_asm_h
-.Lfunc_end695:
-	.size	.Ldefine_method_2_asm_h, .Lfunc_end695-.Ldefine_method_2_asm_h
+.Lfunc_end698:
+	.size	.Ldefine_method_2_asm_h, .Lfunc_end698-.Ldefine_method_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_method_computed_2_asm_h
 	.type	.Ldefine_method_computed_2_asm_h,@function
@@ -22970,8 +23250,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ldefine_method_computed_0_asm_h
-.Lfunc_end696:
-	.size	.Ldefine_method_computed_2_asm_h, .Lfunc_end696-.Ldefine_method_computed_2_asm_h
+.Lfunc_end699:
+	.size	.Ldefine_method_computed_2_asm_h, .Lfunc_end699-.Ldefine_method_computed_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function define_class_2_asm_h
 	.type	.Ldefine_class_2_asm_h,@function
@@ -22981,8 +23261,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ldefine_class_0_asm_h
-.Lfunc_end697:
-	.size	.Ldefine_class_2_asm_h, .Lfunc_end697-.Ldefine_class_2_asm_h
+.Lfunc_end700:
+	.size	.Ldefine_class_2_asm_h, .Lfunc_end700-.Ldefine_class_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_loc_2_asm_h
 	.type	.Lget_loc_2_asm_h,@function
@@ -22997,8 +23277,8 @@
 	ldr	x1, [x8, #3888]
 	mov	x21, x9
 	br	x1
-.Lfunc_end698:
-	.size	.Lget_loc_2_asm_h, .Lfunc_end698-.Lget_loc_2_asm_h
+.Lfunc_end701:
+	.size	.Lget_loc_2_asm_h, .Lfunc_end701-.Lget_loc_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_loc_2_asm_h
 	.type	.Lput_loc_2_asm_h,@function
@@ -23011,8 +23291,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end699:
-	.size	.Lput_loc_2_asm_h, .Lfunc_end699-.Lput_loc_2_asm_h
+.Lfunc_end702:
+	.size	.Lput_loc_2_asm_h, .Lfunc_end702-.Lput_loc_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_loc_2_asm_h
 	.type	.Lset_loc_2_asm_h,@function
@@ -23025,8 +23305,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end700:
-	.size	.Lset_loc_2_asm_h, .Lfunc_end700-.Lset_loc_2_asm_h
+.Lfunc_end703:
+	.size	.Lset_loc_2_asm_h, .Lfunc_end703-.Lset_loc_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_arg_2_asm_h
 	.type	.Lget_arg_2_asm_h,@function
@@ -23041,8 +23321,8 @@
 	ldr	x1, [x8, #3888]
 	mov	x21, x9
 	br	x1
-.Lfunc_end701:
-	.size	.Lget_arg_2_asm_h, .Lfunc_end701-.Lget_arg_2_asm_h
+.Lfunc_end704:
+	.size	.Lget_arg_2_asm_h, .Lfunc_end704-.Lget_arg_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_arg_2_asm_h
 	.type	.Lput_arg_2_asm_h,@function
@@ -23055,8 +23335,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end702:
-	.size	.Lput_arg_2_asm_h, .Lfunc_end702-.Lput_arg_2_asm_h
+.Lfunc_end705:
+	.size	.Lput_arg_2_asm_h, .Lfunc_end705-.Lput_arg_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg_2_asm_h
 	.type	.Lset_arg_2_asm_h,@function
@@ -23069,8 +23349,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end703:
-	.size	.Lset_arg_2_asm_h, .Lfunc_end703-.Lset_arg_2_asm_h
+.Lfunc_end706:
+	.size	.Lset_arg_2_asm_h, .Lfunc_end706-.Lset_arg_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_var_ref_2_asm_h
 	.type	.Lget_var_ref_2_asm_h,@function
@@ -23088,8 +23368,8 @@
 	ldr	x8, [x8]
 	mov	x21, x8
 	br	x1
-.Lfunc_end704:
-	.size	.Lget_var_ref_2_asm_h, .Lfunc_end704-.Lget_var_ref_2_asm_h
+.Lfunc_end707:
+	.size	.Lget_var_ref_2_asm_h, .Lfunc_end707-.Lget_var_ref_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_ref_2_asm_h
 	.type	.Lput_var_ref_2_asm_h,@function
@@ -23104,8 +23384,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.Lfunc_end705:
-	.size	.Lput_var_ref_2_asm_h, .Lfunc_end705-.Lput_var_ref_2_asm_h
+.Lfunc_end708:
+	.size	.Lput_var_ref_2_asm_h, .Lfunc_end708-.Lput_var_ref_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref_2_asm_h
 	.type	.Lset_var_ref_2_asm_h,@function
@@ -23120,8 +23400,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end706:
-	.size	.Lset_var_ref_2_asm_h, .Lfunc_end706-.Lset_var_ref_2_asm_h
+.Lfunc_end709:
+	.size	.Lset_var_ref_2_asm_h, .Lfunc_end709-.Lset_var_ref_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_loc_uninitialized_2_asm_h
 	.type	.Lset_loc_uninitialized_2_asm_h,@function
@@ -23135,8 +23415,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end707:
-	.size	.Lset_loc_uninitialized_2_asm_h, .Lfunc_end707-.Lset_loc_uninitialized_2_asm_h
+.Lfunc_end710:
+	.size	.Lset_loc_uninitialized_2_asm_h, .Lfunc_end710-.Lset_loc_uninitialized_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function get_loc_check_2_asm_h
 	.type	.Lget_loc_check_2_asm_h,@function
@@ -23146,79 +23426,6 @@
 	str	x22, [x20], #8
 	ldrh	w9, [x19]
 	ldr	x9, [x27, x9, lsl #3]
-	cmp	x9, #34
-	b.eq	.LBB708_2
-// %bb.1:                               // %B4
-	ldrb	w8, [x19, #2]
-	add	x19, x19, #3
-	mov	x22, x21
-	mov	x21, x9
-	add	x8, x25, x8, lsl #3
-	ldr	x1, [x8, #3888]
-	br	x1
-.LBB708_2:                              // %B3
-	add	x20, x8, #16
-	str	x21, [x8, #8]
-	b	.LThrowReferenceErrorUninitialized_asm_h
-.Lfunc_end708:
-	.size	.Lget_loc_check_2_asm_h, .Lfunc_end708-.Lget_loc_check_2_asm_h
-                                        // -- End function
-	.p2align	2                               // -- Begin function put_loc_check_2_asm_h
-	.type	.Lput_loc_check_2_asm_h,@function
-.Lput_loc_check_2_asm_h:                // @put_loc_check_2_asm_h
-// %bb.0:                               // %B2
-	ldrh	w8, [x19]
-	ldr	x9, [x27, x8, lsl #3]
-	cmp	x9, #34
-	b.eq	.LBB709_2
-// %bb.1:                               // %B4
-	str	x21, [x27, x8, lsl #3]
-	ldrb	w8, [x19, #2]
-	add	x19, x19, #3
-	add	x8, x25, x8, lsl #3
-	ldr	x1, [x8, #1944]
-	br	x1
-.LBB709_2:                              // %B3
-	mov	x8, x20
-	add	x20, x20, #16
-	stp	x22, x21, [x8]
-	b	.LThrowReferenceErrorUninitialized_asm_h
-.Lfunc_end709:
-	.size	.Lput_loc_check_2_asm_h, .Lfunc_end709-.Lput_loc_check_2_asm_h
-                                        // -- End function
-	.p2align	2                               // -- Begin function put_loc_check_init_2_asm_h
-	.type	.Lput_loc_check_init_2_asm_h,@function
-.Lput_loc_check_init_2_asm_h:           // @put_loc_check_init_2_asm_h
-// %bb.0:                               // %B2
-	ldrh	w8, [x19]
-	ldr	x9, [x27, x8, lsl #3]
-	cmp	x9, #34
-	b.ne	.LBB710_2
-// %bb.1:                               // %B4
-	str	x21, [x27, x8, lsl #3]
-	ldrb	w8, [x19, #2]
-	add	x19, x19, #3
-	add	x8, x25, x8, lsl #3
-	ldr	x1, [x8, #1944]
-	br	x1
-.LBB710_2:                              // %B3
-	mov	x8, x20
-	add	x20, x20, #16
-	stp	x22, x21, [x8]
-	b	.LThrowThisReferenceError_asm_h
-.Lfunc_end710:
-	.size	.Lput_loc_check_init_2_asm_h, .Lfunc_end710-.Lput_loc_check_init_2_asm_h
-                                        // -- End function
-	.p2align	2                               // -- Begin function get_var_ref_check_2_asm_h
-	.type	.Lget_var_ref_check_2_asm_h,@function
-.Lget_var_ref_check_2_asm_h:            // @get_var_ref_check_2_asm_h
-// %bb.0:                               // %B2
-	mov	x8, x20
-	str	x22, [x20], #8
-	ldrh	w9, [x19]
-	ldr	x9, [x26, x9, lsl #3]
-	ldr	x9, [x9]
-	ldr	x9, [x9]
 	cmp	x9, #34
 	b.eq	.LBB711_2
 // %bb.1:                               // %B4
@@ -23234,20 +23441,18 @@
 	str	x21, [x8, #8]
 	b	.LThrowReferenceErrorUninitialized_asm_h
 .Lfunc_end711:
-	.size	.Lget_var_ref_check_2_asm_h, .Lfunc_end711-.Lget_var_ref_check_2_asm_h
+	.size	.Lget_loc_check_2_asm_h, .Lfunc_end711-.Lget_loc_check_2_asm_h
                                         // -- End function
-	.p2align	2                               // -- Begin function put_var_ref_check_2_asm_h
-	.type	.Lput_var_ref_check_2_asm_h,@function
-.Lput_var_ref_check_2_asm_h:            // @put_var_ref_check_2_asm_h
+	.p2align	2                               // -- Begin function put_loc_check_2_asm_h
+	.type	.Lput_loc_check_2_asm_h,@function
+.Lput_loc_check_2_asm_h:                // @put_loc_check_2_asm_h
 // %bb.0:                               // %B2
 	ldrh	w8, [x19]
-	ldr	x8, [x26, x8, lsl #3]
-	ldr	x8, [x8]
-	ldr	x9, [x8]
+	ldr	x9, [x27, x8, lsl #3]
 	cmp	x9, #34
 	b.eq	.LBB712_2
 // %bb.1:                               // %B4
-	str	x21, [x8]
+	str	x21, [x27, x8, lsl #3]
 	ldrb	w8, [x19, #2]
 	add	x19, x19, #3
 	add	x8, x25, x8, lsl #3
@@ -23259,7 +23464,82 @@
 	stp	x22, x21, [x8]
 	b	.LThrowReferenceErrorUninitialized_asm_h
 .Lfunc_end712:
-	.size	.Lput_var_ref_check_2_asm_h, .Lfunc_end712-.Lput_var_ref_check_2_asm_h
+	.size	.Lput_loc_check_2_asm_h, .Lfunc_end712-.Lput_loc_check_2_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function put_loc_check_init_2_asm_h
+	.type	.Lput_loc_check_init_2_asm_h,@function
+.Lput_loc_check_init_2_asm_h:           // @put_loc_check_init_2_asm_h
+// %bb.0:                               // %B2
+	ldrh	w8, [x19]
+	ldr	x9, [x27, x8, lsl #3]
+	cmp	x9, #34
+	b.ne	.LBB713_2
+// %bb.1:                               // %B4
+	str	x21, [x27, x8, lsl #3]
+	ldrb	w8, [x19, #2]
+	add	x19, x19, #3
+	add	x8, x25, x8, lsl #3
+	ldr	x1, [x8, #1944]
+	br	x1
+.LBB713_2:                              // %B3
+	mov	x8, x20
+	add	x20, x20, #16
+	stp	x22, x21, [x8]
+	b	.LThrowThisReferenceError_asm_h
+.Lfunc_end713:
+	.size	.Lput_loc_check_init_2_asm_h, .Lfunc_end713-.Lput_loc_check_init_2_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function get_var_ref_check_2_asm_h
+	.type	.Lget_var_ref_check_2_asm_h,@function
+.Lget_var_ref_check_2_asm_h:            // @get_var_ref_check_2_asm_h
+// %bb.0:                               // %B2
+	mov	x8, x20
+	str	x22, [x20], #8
+	ldrh	w9, [x19]
+	ldr	x9, [x26, x9, lsl #3]
+	ldr	x9, [x9]
+	ldr	x9, [x9]
+	cmp	x9, #34
+	b.eq	.LBB714_2
+// %bb.1:                               // %B4
+	ldrb	w8, [x19, #2]
+	add	x19, x19, #3
+	mov	x22, x21
+	mov	x21, x9
+	add	x8, x25, x8, lsl #3
+	ldr	x1, [x8, #3888]
+	br	x1
+.LBB714_2:                              // %B3
+	add	x20, x8, #16
+	str	x21, [x8, #8]
+	b	.LThrowReferenceErrorUninitialized_asm_h
+.Lfunc_end714:
+	.size	.Lget_var_ref_check_2_asm_h, .Lfunc_end714-.Lget_var_ref_check_2_asm_h
+                                        // -- End function
+	.p2align	2                               // -- Begin function put_var_ref_check_2_asm_h
+	.type	.Lput_var_ref_check_2_asm_h,@function
+.Lput_var_ref_check_2_asm_h:            // @put_var_ref_check_2_asm_h
+// %bb.0:                               // %B2
+	ldrh	w8, [x19]
+	ldr	x8, [x26, x8, lsl #3]
+	ldr	x8, [x8]
+	ldr	x9, [x8]
+	cmp	x9, #34
+	b.eq	.LBB715_2
+// %bb.1:                               // %B4
+	str	x21, [x8]
+	ldrb	w8, [x19, #2]
+	add	x19, x19, #3
+	add	x8, x25, x8, lsl #3
+	ldr	x1, [x8, #1944]
+	br	x1
+.LBB715_2:                              // %B3
+	mov	x8, x20
+	add	x20, x20, #16
+	stp	x22, x21, [x8]
+	b	.LThrowReferenceErrorUninitialized_asm_h
+.Lfunc_end715:
+	.size	.Lput_var_ref_check_2_asm_h, .Lfunc_end715-.Lput_var_ref_check_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function put_var_ref_check_init_2_asm_h
 	.type	.Lput_var_ref_check_init_2_asm_h,@function
@@ -23270,7 +23550,7 @@
 	ldr	x8, [x8]
 	ldr	x9, [x8]
 	cmp	x9, #34
-	b.ne	.LBB713_2
+	b.ne	.LBB716_2
 // %bb.1:                               // %B4
 	str	x21, [x8]
 	ldrb	w8, [x19, #2]
@@ -23278,13 +23558,13 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB713_2:                              // %B3
+.LBB716_2:                              // %B3
 	mov	x8, x20
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.LThrowReferenceErrorUninitialized_asm_h
-.Lfunc_end713:
-	.size	.Lput_var_ref_check_init_2_asm_h, .Lfunc_end713-.Lput_var_ref_check_init_2_asm_h
+.Lfunc_end716:
+	.size	.Lput_var_ref_check_init_2_asm_h, .Lfunc_end716-.Lput_var_ref_check_init_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function close_loc_2_asm_h
 	.type	.Lclose_loc_2_asm_h,@function
@@ -23299,8 +23579,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end714:
-	.size	.Lclose_loc_2_asm_h, .Lfunc_end714-.Lclose_loc_2_asm_h
+.Lfunc_end717:
+	.size	.Lclose_loc_2_asm_h, .Lfunc_end717-.Lclose_loc_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function catch_2_asm_h
 	.type	.Lcatch_2_asm_h,@function
@@ -23310,8 +23590,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lcatch_0_asm_h
-.Lfunc_end715:
-	.size	.Lcatch_2_asm_h, .Lfunc_end715-.Lcatch_2_asm_h
+.Lfunc_end718:
+	.size	.Lcatch_2_asm_h, .Lfunc_end718-.Lcatch_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function gosub_2_asm_h
 	.type	.Lgosub_2_asm_h,@function
@@ -23321,8 +23601,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lgosub_0_asm_h
-.Lfunc_end716:
-	.size	.Lgosub_2_asm_h, .Lfunc_end716-.Lgosub_2_asm_h
+.Lfunc_end719:
+	.size	.Lgosub_2_asm_h, .Lfunc_end719-.Lgosub_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function ret_2_asm_h
 	.type	.Lret_2_asm_h,@function
@@ -23332,8 +23612,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lret_0_asm_h
-.Lfunc_end717:
-	.size	.Lret_2_asm_h, .Lfunc_end717-.Lret_2_asm_h
+.Lfunc_end720:
+	.size	.Lret_2_asm_h, .Lfunc_end720-.Lret_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function to_object_2_asm_h
 	.type	.Lto_object_2_asm_h,@function
@@ -23343,8 +23623,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lto_object_0_asm_h
-.Lfunc_end718:
-	.size	.Lto_object_2_asm_h, .Lfunc_end718-.Lto_object_2_asm_h
+.Lfunc_end721:
+	.size	.Lto_object_2_asm_h, .Lfunc_end721-.Lto_object_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function to_propkey_2_asm_h
 	.type	.Lto_propkey_2_asm_h,@function
@@ -23352,23 +23632,23 @@
 // %bb.0:                               // %B15
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x21, lsr #48
-	b.eq	.LBB719_3
+	b.eq	.LBB722_3
 // %bb.1:                               // %B15
 	and	x8, x21, #0xffff000000000003
 	mov	x9, #-281474976710657           // =0xfffeffffffffffff
 	add	x9, x8, x9
 	cmp	x9, #2
-	b.lo	.LBB719_3
+	b.lo	.LBB722_3
 // %bb.2:                               // %B15
 	mov	x9, #-281474976710653           // =0xffff000000000003
 	cmp	x8, x9
-	b.ne	.LBB719_4
-.LBB719_3:                              // %B3
+	b.ne	.LBB722_4
+.LBB722_3:                              // %B3
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB719_4:                              // %B12
+.LBB722_4:                              // %B12
 	add	x8, x20, #16
 	mov	x0, x24
 	mov	x1, x21
@@ -23376,17 +23656,17 @@
 	str	x8, [x23, #48]
 	bl	JS_ToPropertyKey_GC
 	cmp	x0, #130
-	b.eq	.LBB719_6
+	b.eq	.LBB722_6
 // %bb.5:                               // %B14
 	ldrb	w8, [x19], #1
 	mov	x21, x0
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB719_6:                              // %B13
+.LBB722_6:                              // %B13
 	b	.Lexception_spill_top0_top1_asm_h
-.Lfunc_end719:
-	.size	.Lto_propkey_2_asm_h, .Lfunc_end719-.Lto_propkey_2_asm_h
+.Lfunc_end722:
+	.size	.Lto_propkey_2_asm_h, .Lfunc_end722-.Lto_propkey_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function to_propkey2_2_asm_h
 	.type	.Lto_propkey2_2_asm_h,@function
@@ -23394,27 +23674,27 @@
 // %bb.0:                               // %B18
 	orr	x8, x22, #0x10
 	cmp	x8, #18
-	b.eq	.LBB720_5
+	b.eq	.LBB723_5
 // %bb.1:                               // %B2
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x21, lsr #48
-	b.eq	.LBB720_4
+	b.eq	.LBB723_4
 // %bb.2:                               // %B2
 	and	x8, x21, #0xffff000000000003
 	mov	x9, #-281474976710657           // =0xfffeffffffffffff
 	add	x9, x8, x9
 	cmp	x9, #2
-	b.lo	.LBB720_4
+	b.lo	.LBB723_4
 // %bb.3:                               // %B2
 	mov	x9, #-281474976710653           // =0xffff000000000003
 	cmp	x8, x9
-	b.ne	.LBB720_7
-.LBB720_4:                              // %B4
+	b.ne	.LBB723_7
+.LBB723_4:                              // %B4
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB720_5:                              // %B19
+.LBB723_5:                              // %B19
 	add	x8, x20, #16
 	adrp	x1, .L__unnamed_15
 	add	x1, x1, :lo12:.L__unnamed_15
@@ -23422,9 +23702,9 @@
 	stp	x22, x21, [x20]
 	str	x8, [x23, #48]
 	bl	LEPUS_ThrowTypeError
-.LBB720_6:                              // %B16
+.LBB723_6:                              // %B16
 	b	.Lexception_spill_top0_top1_asm_h
-.LBB720_7:                              // %B15
+.LBB723_7:                              // %B15
 	add	x8, x20, #16
 	mov	x0, x24
 	mov	x1, x21
@@ -23432,15 +23712,15 @@
 	str	x8, [x23, #48]
 	bl	JS_ToPropertyKey_GC
 	cmp	x0, #130
-	b.eq	.LBB720_6
+	b.eq	.LBB723_6
 // %bb.8:                               // %B17
 	ldrb	w8, [x19], #1
 	mov	x21, x0
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end720:
-	.size	.Lto_propkey2_2_asm_h, .Lfunc_end720-.Lto_propkey2_2_asm_h
+.Lfunc_end723:
+	.size	.Lto_propkey2_2_asm_h, .Lfunc_end723-.Lto_propkey2_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_get_var_2_asm_h
 	.type	.Lwith_get_var_2_asm_h,@function
@@ -23450,8 +23730,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lwith_get_var_0_asm_h
-.Lfunc_end721:
-	.size	.Lwith_get_var_2_asm_h, .Lfunc_end721-.Lwith_get_var_2_asm_h
+.Lfunc_end724:
+	.size	.Lwith_get_var_2_asm_h, .Lfunc_end724-.Lwith_get_var_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_put_var_2_asm_h
 	.type	.Lwith_put_var_2_asm_h,@function
@@ -23461,8 +23741,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lwith_put_var_0_asm_h
-.Lfunc_end722:
-	.size	.Lwith_put_var_2_asm_h, .Lfunc_end722-.Lwith_put_var_2_asm_h
+.Lfunc_end725:
+	.size	.Lwith_put_var_2_asm_h, .Lfunc_end725-.Lwith_put_var_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_delete_var_2_asm_h
 	.type	.Lwith_delete_var_2_asm_h,@function
@@ -23472,8 +23752,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lwith_delete_var_0_asm_h
-.Lfunc_end723:
-	.size	.Lwith_delete_var_2_asm_h, .Lfunc_end723-.Lwith_delete_var_2_asm_h
+.Lfunc_end726:
+	.size	.Lwith_delete_var_2_asm_h, .Lfunc_end726-.Lwith_delete_var_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_make_ref_2_asm_h
 	.type	.Lwith_make_ref_2_asm_h,@function
@@ -23483,8 +23763,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lwith_make_ref_0_asm_h
-.Lfunc_end724:
-	.size	.Lwith_make_ref_2_asm_h, .Lfunc_end724-.Lwith_make_ref_2_asm_h
+.Lfunc_end727:
+	.size	.Lwith_make_ref_2_asm_h, .Lfunc_end727-.Lwith_make_ref_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_get_ref_2_asm_h
 	.type	.Lwith_get_ref_2_asm_h,@function
@@ -23494,8 +23774,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lwith_get_ref_0_asm_h
-.Lfunc_end725:
-	.size	.Lwith_get_ref_2_asm_h, .Lfunc_end725-.Lwith_get_ref_2_asm_h
+.Lfunc_end728:
+	.size	.Lwith_get_ref_2_asm_h, .Lfunc_end728-.Lwith_get_ref_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function with_get_ref_undef_2_asm_h
 	.type	.Lwith_get_ref_undef_2_asm_h,@function
@@ -23505,8 +23785,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lwith_get_ref_undef_0_asm_h
-.Lfunc_end726:
-	.size	.Lwith_get_ref_undef_2_asm_h, .Lfunc_end726-.Lwith_get_ref_undef_2_asm_h
+.Lfunc_end729:
+	.size	.Lwith_get_ref_undef_2_asm_h, .Lfunc_end729-.Lwith_get_ref_undef_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function make_loc_ref_2_asm_h
 	.type	.Lmake_loc_ref_2_asm_h,@function
@@ -23516,8 +23796,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lmake_loc_ref_0_asm_h
-.Lfunc_end727:
-	.size	.Lmake_loc_ref_2_asm_h, .Lfunc_end727-.Lmake_loc_ref_2_asm_h
+.Lfunc_end730:
+	.size	.Lmake_loc_ref_2_asm_h, .Lfunc_end730-.Lmake_loc_ref_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function make_arg_ref_2_asm_h
 	.type	.Lmake_arg_ref_2_asm_h,@function
@@ -23527,8 +23807,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lmake_arg_ref_0_asm_h
-.Lfunc_end728:
-	.size	.Lmake_arg_ref_2_asm_h, .Lfunc_end728-.Lmake_arg_ref_2_asm_h
+.Lfunc_end731:
+	.size	.Lmake_arg_ref_2_asm_h, .Lfunc_end731-.Lmake_arg_ref_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function make_var_ref_ref_2_asm_h
 	.type	.Lmake_var_ref_ref_2_asm_h,@function
@@ -23538,8 +23818,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lmake_var_ref_ref_0_asm_h
-.Lfunc_end729:
-	.size	.Lmake_var_ref_ref_2_asm_h, .Lfunc_end729-.Lmake_var_ref_ref_2_asm_h
+.Lfunc_end732:
+	.size	.Lmake_var_ref_ref_2_asm_h, .Lfunc_end732-.Lmake_var_ref_ref_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function make_var_ref_2_asm_h
 	.type	.Lmake_var_ref_2_asm_h,@function
@@ -23549,8 +23829,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lmake_var_ref_0_asm_h
-.Lfunc_end730:
-	.size	.Lmake_var_ref_2_asm_h, .Lfunc_end730-.Lmake_var_ref_2_asm_h
+.Lfunc_end733:
+	.size	.Lmake_var_ref_2_asm_h, .Lfunc_end733-.Lmake_var_ref_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_in_start_2_asm_h
 	.type	.Lfor_in_start_2_asm_h,@function
@@ -23560,8 +23840,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lfor_in_start_0_asm_h
-.Lfunc_end731:
-	.size	.Lfor_in_start_2_asm_h, .Lfunc_end731-.Lfor_in_start_2_asm_h
+.Lfunc_end734:
+	.size	.Lfor_in_start_2_asm_h, .Lfunc_end734-.Lfor_in_start_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_of_start_2_asm_h
 	.type	.Lfor_of_start_2_asm_h,@function
@@ -23571,8 +23851,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lfor_of_start_0_asm_h
-.Lfunc_end732:
-	.size	.Lfor_of_start_2_asm_h, .Lfunc_end732-.Lfor_of_start_2_asm_h
+.Lfunc_end735:
+	.size	.Lfor_of_start_2_asm_h, .Lfunc_end735-.Lfor_of_start_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_await_of_start_2_asm_h
 	.type	.Lfor_await_of_start_2_asm_h,@function
@@ -23582,8 +23862,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lfor_await_of_start_0_asm_h
-.Lfunc_end733:
-	.size	.Lfor_await_of_start_2_asm_h, .Lfunc_end733-.Lfor_await_of_start_2_asm_h
+.Lfunc_end736:
+	.size	.Lfor_await_of_start_2_asm_h, .Lfunc_end736-.Lfor_await_of_start_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_in_next_2_asm_h
 	.type	.Lfor_in_next_2_asm_h,@function
@@ -23593,8 +23873,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lfor_in_next_0_asm_h
-.Lfunc_end734:
-	.size	.Lfor_in_next_2_asm_h, .Lfunc_end734-.Lfor_in_next_2_asm_h
+.Lfunc_end737:
+	.size	.Lfor_in_next_2_asm_h, .Lfunc_end737-.Lfor_in_next_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_of_next_2_asm_h
 	.type	.Lfor_of_next_2_asm_h,@function
@@ -23604,8 +23884,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lfor_of_next_0_asm_h
-.Lfunc_end735:
-	.size	.Lfor_of_next_2_asm_h, .Lfunc_end735-.Lfor_of_next_2_asm_h
+.Lfunc_end738:
+	.size	.Lfor_of_next_2_asm_h, .Lfunc_end738-.Lfor_of_next_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function for_await_of_next_2_asm_h
 	.type	.Lfor_await_of_next_2_asm_h,@function
@@ -23615,8 +23895,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lfor_await_of_next_0_asm_h
-.Lfunc_end736:
-	.size	.Lfor_await_of_next_2_asm_h, .Lfunc_end736-.Lfor_await_of_next_2_asm_h
+.Lfunc_end739:
+	.size	.Lfor_await_of_next_2_asm_h, .Lfunc_end739-.Lfor_await_of_next_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function iterator_get_value_done_2_asm_h
 	.type	.Literator_get_value_done_2_asm_h,@function
@@ -23626,8 +23906,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Literator_get_value_done_0_asm_h
-.Lfunc_end737:
-	.size	.Literator_get_value_done_2_asm_h, .Lfunc_end737-.Literator_get_value_done_2_asm_h
+.Lfunc_end740:
+	.size	.Literator_get_value_done_2_asm_h, .Lfunc_end740-.Literator_get_value_done_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function iterator_close_2_asm_h
 	.type	.Literator_close_2_asm_h,@function
@@ -23637,8 +23917,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Literator_close_0_asm_h
-.Lfunc_end738:
-	.size	.Literator_close_2_asm_h, .Lfunc_end738-.Literator_close_2_asm_h
+.Lfunc_end741:
+	.size	.Literator_close_2_asm_h, .Lfunc_end741-.Literator_close_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function iterator_close_return_2_asm_h
 	.type	.Literator_close_return_2_asm_h,@function
@@ -23648,8 +23928,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Literator_close_return_0_asm_h
-.Lfunc_end739:
-	.size	.Literator_close_return_2_asm_h, .Lfunc_end739-.Literator_close_return_2_asm_h
+.Lfunc_end742:
+	.size	.Literator_close_return_2_asm_h, .Lfunc_end742-.Literator_close_return_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function async_iterator_close_2_asm_h
 	.type	.Lasync_iterator_close_2_asm_h,@function
@@ -23659,8 +23939,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lasync_iterator_close_0_asm_h
-.Lfunc_end740:
-	.size	.Lasync_iterator_close_2_asm_h, .Lfunc_end740-.Lasync_iterator_close_2_asm_h
+.Lfunc_end743:
+	.size	.Lasync_iterator_close_2_asm_h, .Lfunc_end743-.Lasync_iterator_close_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function async_iterator_next_2_asm_h
 	.type	.Lasync_iterator_next_2_asm_h,@function
@@ -23670,8 +23950,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lasync_iterator_next_0_asm_h
-.Lfunc_end741:
-	.size	.Lasync_iterator_next_2_asm_h, .Lfunc_end741-.Lasync_iterator_next_2_asm_h
+.Lfunc_end744:
+	.size	.Lasync_iterator_next_2_asm_h, .Lfunc_end744-.Lasync_iterator_next_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function async_iterator_get_2_asm_h
 	.type	.Lasync_iterator_get_2_asm_h,@function
@@ -23681,8 +23961,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lasync_iterator_get_0_asm_h
-.Lfunc_end742:
-	.size	.Lasync_iterator_get_2_asm_h, .Lfunc_end742-.Lasync_iterator_get_2_asm_h
+.Lfunc_end745:
+	.size	.Lasync_iterator_get_2_asm_h, .Lfunc_end745-.Lasync_iterator_get_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function initial_yield_2_asm_h
 	.type	.Linitial_yield_2_asm_h,@function
@@ -23692,8 +23972,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Linitial_yield_0_asm_h
-.Lfunc_end743:
-	.size	.Linitial_yield_2_asm_h, .Lfunc_end743-.Linitial_yield_2_asm_h
+.Lfunc_end746:
+	.size	.Linitial_yield_2_asm_h, .Lfunc_end746-.Linitial_yield_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function yield_2_asm_h
 	.type	.Lyield_2_asm_h,@function
@@ -23703,8 +23983,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lyield_0_asm_h
-.Lfunc_end744:
-	.size	.Lyield_2_asm_h, .Lfunc_end744-.Lyield_2_asm_h
+.Lfunc_end747:
+	.size	.Lyield_2_asm_h, .Lfunc_end747-.Lyield_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function yield_star_2_asm_h
 	.type	.Lyield_star_2_asm_h,@function
@@ -23714,8 +23994,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lyield_star_0_asm_h
-.Lfunc_end745:
-	.size	.Lyield_star_2_asm_h, .Lfunc_end745-.Lyield_star_2_asm_h
+.Lfunc_end748:
+	.size	.Lyield_star_2_asm_h, .Lfunc_end748-.Lyield_star_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function async_yield_star_2_asm_h
 	.type	.Lasync_yield_star_2_asm_h,@function
@@ -23725,8 +24005,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lasync_yield_star_0_asm_h
-.Lfunc_end746:
-	.size	.Lasync_yield_star_2_asm_h, .Lfunc_end746-.Lasync_yield_star_2_asm_h
+.Lfunc_end749:
+	.size	.Lasync_yield_star_2_asm_h, .Lfunc_end749-.Lasync_yield_star_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function await_2_asm_h
 	.type	.Lawait_2_asm_h,@function
@@ -23736,8 +24016,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Lawait_0_asm_h
-.Lfunc_end747:
-	.size	.Lawait_2_asm_h, .Lfunc_end747-.Lawait_2_asm_h
+.Lfunc_end750:
+	.size	.Lawait_2_asm_h, .Lfunc_end750-.Lawait_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function plus_2_asm_h
 	.type	.Lplus_2_asm_h,@function
@@ -23745,18 +24025,18 @@
 // %bb.0:                               // %B9
 	mov	w8, #65534                      // =0xfffe
 	cmp	x8, x21, lsr #48
-	b.ne	.LBB748_2
-.LBB748_1:                              // %B3
+	b.ne	.LBB751_2
+.LBB751_1:                              // %B3
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB748_2:                              // %B1
+.LBB751_2:                              // %B1
 	mov	x8, #-562949953421312           // =0xfffe000000000000
 	mov	x9, #-1125899906842624          // =0xfffc000000000000
 	add	x8, x21, x8
 	cmp	x8, x9
-	b.lo	.LBB748_1
+	b.lo	.LBB751_1
 // %bb.3:                               // %B6
 	add	x8, x20, #16
 	mov	x0, x24
@@ -23766,17 +24046,17 @@
 	str	x8, [x23, #48]
 	bl	prim_js_unary_arith_slow_gc
 	cmp	x0, #130
-	b.eq	.LBB748_5
+	b.eq	.LBB751_5
 // %bb.4:                               // %B8
 	mov	x21, x0
 	ldrb	w8, [x19], #1
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB748_5:                              // %B7
+.LBB751_5:                              // %B7
 	b	.Lexception_spill_top0_top1_asm_h
-.Lfunc_end748:
-	.size	.Lplus_2_asm_h, .Lfunc_end748-.Lplus_2_asm_h
+.Lfunc_end751:
+	.size	.Lplus_2_asm_h, .Lfunc_end751-.Lplus_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function delete_2_asm_h
 	.type	.Ldelete_2_asm_h,@function
@@ -23786,8 +24066,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ldelete_0_asm_h
-.Lfunc_end749:
-	.size	.Ldelete_2_asm_h, .Lfunc_end749-.Ldelete_2_asm_h
+.Lfunc_end752:
+	.size	.Ldelete_2_asm_h, .Lfunc_end752-.Ldelete_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function delete_var_2_asm_h
 	.type	.Ldelete_var_2_asm_h,@function
@@ -23797,8 +24077,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Ldelete_var_0_asm_h
-.Lfunc_end750:
-	.size	.Ldelete_var_2_asm_h, .Lfunc_end750-.Ldelete_var_2_asm_h
+.Lfunc_end753:
+	.size	.Ldelete_var_2_asm_h, .Lfunc_end753-.Ldelete_var_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function pow_2_asm_h
 	.type	.Lpow_2_asm_h,@function
@@ -23813,17 +24093,17 @@
 	str	x8, [x23, #48]
 	bl	prim_js_binary_arith_slow_gc
 	cmp	x0, #130
-	b.eq	.LBB751_2
+	b.eq	.LBB754_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	mov	x22, x0
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB751_2:                              // %B2
+.LBB754_2:                              // %B2
 	b	.Lexception_spill_top0_top1_asm_h
-.Lfunc_end751:
-	.size	.Lpow_2_asm_h, .Lfunc_end751-.Lpow_2_asm_h
+.Lfunc_end754:
+	.size	.Lpow_2_asm_h, .Lfunc_end754-.Lpow_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function instanceof_2_asm_h
 	.type	.Linstanceof_2_asm_h,@function
@@ -23837,17 +24117,17 @@
 	str	x8, [x23, #48]
 	bl	prim_js_operator_instanceof_gc
 	cmp	x0, #130
-	b.eq	.LBB752_2
+	b.eq	.LBB755_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	mov	x22, x0
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB752_2:                              // %B2
+.LBB755_2:                              // %B2
 	b	.Lexception_spill_top0_top1_asm_h
-.Lfunc_end752:
-	.size	.Linstanceof_2_asm_h, .Lfunc_end752-.Linstanceof_2_asm_h
+.Lfunc_end755:
+	.size	.Linstanceof_2_asm_h, .Lfunc_end755-.Linstanceof_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function in_2_asm_h
 	.type	.Lin_2_asm_h,@function
@@ -23861,17 +24141,17 @@
 	str	x8, [x23, #48]
 	bl	prim_js_operator_in_gc
 	cmp	x0, #130
-	b.eq	.LBB753_2
+	b.eq	.LBB756_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	mov	x22, x0
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #1944]
 	br	x1
-.LBB753_2:                              // %B2
+.LBB756_2:                              // %B2
 	b	.Lexception_spill_top0_top1_asm_h
-.Lfunc_end753:
-	.size	.Lin_2_asm_h, .Lfunc_end753-.Lin_2_asm_h
+.Lfunc_end756:
+	.size	.Lin_2_asm_h, .Lfunc_end756-.Lin_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function nop_2_asm_h
 	.type	.Lnop_2_asm_h,@function
@@ -23881,8 +24161,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end754:
-	.size	.Lnop_2_asm_h, .Lfunc_end754-.Lnop_2_asm_h
+.Lfunc_end757:
+	.size	.Lnop_2_asm_h, .Lfunc_end757-.Lnop_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function push_empty_string_2_asm_h
 	.type	.Lpush_empty_string_2_asm_h,@function
@@ -23897,7 +24177,7 @@
 	str	x8, [x23, #48]
 	bl	__JS_AtomToValue_GC
 	cmp	x0, #130
-	b.eq	.LBB755_2
+	b.eq	.LBB758_2
 // %bb.1:                               // %B3
 	ldrb	w8, [x19], #1
 	mov	x22, x21
@@ -23905,10 +24185,10 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.LBB755_2:                              // %B2
+.LBB758_2:                              // %B2
 	b	.Lexception_spill_top1_asm_h
-.Lfunc_end755:
-	.size	.Lpush_empty_string_2_asm_h, .Lfunc_end755-.Lpush_empty_string_2_asm_h
+.Lfunc_end758:
+	.size	.Lpush_empty_string_2_asm_h, .Lfunc_end758-.Lpush_empty_string_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg0_2_asm_h
 	.type	.Lset_arg0_2_asm_h,@function
@@ -23919,8 +24199,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end756:
-	.size	.Lset_arg0_2_asm_h, .Lfunc_end756-.Lset_arg0_2_asm_h
+.Lfunc_end759:
+	.size	.Lset_arg0_2_asm_h, .Lfunc_end759-.Lset_arg0_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg1_2_asm_h
 	.type	.Lset_arg1_2_asm_h,@function
@@ -23931,8 +24211,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end757:
-	.size	.Lset_arg1_2_asm_h, .Lfunc_end757-.Lset_arg1_2_asm_h
+.Lfunc_end760:
+	.size	.Lset_arg1_2_asm_h, .Lfunc_end760-.Lset_arg1_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg2_2_asm_h
 	.type	.Lset_arg2_2_asm_h,@function
@@ -23943,8 +24223,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end758:
-	.size	.Lset_arg2_2_asm_h, .Lfunc_end758-.Lset_arg2_2_asm_h
+.Lfunc_end761:
+	.size	.Lset_arg2_2_asm_h, .Lfunc_end761-.Lset_arg2_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_arg3_2_asm_h
 	.type	.Lset_arg3_2_asm_h,@function
@@ -23955,8 +24235,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end759:
-	.size	.Lset_arg3_2_asm_h, .Lfunc_end759-.Lset_arg3_2_asm_h
+.Lfunc_end762:
+	.size	.Lset_arg3_2_asm_h, .Lfunc_end762-.Lset_arg3_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref0_2_asm_h
 	.type	.Lset_var_ref0_2_asm_h,@function
@@ -23969,8 +24249,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end760:
-	.size	.Lset_var_ref0_2_asm_h, .Lfunc_end760-.Lset_var_ref0_2_asm_h
+.Lfunc_end763:
+	.size	.Lset_var_ref0_2_asm_h, .Lfunc_end763-.Lset_var_ref0_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref1_2_asm_h
 	.type	.Lset_var_ref1_2_asm_h,@function
@@ -23983,8 +24263,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end761:
-	.size	.Lset_var_ref1_2_asm_h, .Lfunc_end761-.Lset_var_ref1_2_asm_h
+.Lfunc_end764:
+	.size	.Lset_var_ref1_2_asm_h, .Lfunc_end764-.Lset_var_ref1_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref2_2_asm_h
 	.type	.Lset_var_ref2_2_asm_h,@function
@@ -23997,8 +24277,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end762:
-	.size	.Lset_var_ref2_2_asm_h, .Lfunc_end762-.Lset_var_ref2_2_asm_h
+.Lfunc_end765:
+	.size	.Lset_var_ref2_2_asm_h, .Lfunc_end765-.Lset_var_ref2_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function set_var_ref3_2_asm_h
 	.type	.Lset_var_ref3_2_asm_h,@function
@@ -24011,8 +24291,8 @@
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-.Lfunc_end763:
-	.size	.Lset_var_ref3_2_asm_h, .Lfunc_end763-.Lset_var_ref3_2_asm_h
+.Lfunc_end766:
+	.size	.Lset_var_ref3_2_asm_h, .Lfunc_end766-.Lset_var_ref3_2_asm_h
                                         // -- End function
 	.p2align	2                               // -- Begin function inc_coverage_2_asm_h
 	.type	.Linc_coverage_2_asm_h,@function
@@ -24022,8 +24302,8 @@
 	add	x20, x20, #16
 	stp	x22, x21, [x8]
 	b	.Linc_coverage_0_asm_h
-.Lfunc_end764:
-	.size	.Linc_coverage_2_asm_h, .Lfunc_end764-.Linc_coverage_2_asm_h
+.Lfunc_end767:
+	.size	.Linc_coverage_2_asm_h, .Lfunc_end767-.Linc_coverage_2_asm_h
                                         // -- End function
 	.hidden	_call_stub_entry                // -- Begin function _call_stub_entry
 	.globl	_call_stub_entry
@@ -24069,8 +24349,8 @@ _call_stub_entry:                       // @_call_stub_entry
 	ldp	x26, x25, [sp, #16]             // 16-byte Folded Reload
 	ldp	x28, x27, [sp], #96             // 16-byte Folded Reload
 	ret
-.Lfunc_end765:
-	.size	_call_stub_entry, .Lfunc_end765-_call_stub_entry
+.Lfunc_end768:
+	.size	_call_stub_entry, .Lfunc_end768-_call_stub_entry
 	.cfi_endproc
                                         // -- End function
 	.type	.L__unnamed_1,@object           // @0

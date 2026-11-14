@@ -47,6 +47,7 @@ unittest_set("quickjs_testset") {
     "test_coverage_perf.cc",
     "test_cpool_dedup.cc",
     "test_finalization_registry.cc",
+    "test_interrupt.cc",
     "test_lepus_ref.cc",
     "test_logical_assignment.cc",
     "test_object_has_own.cc",
