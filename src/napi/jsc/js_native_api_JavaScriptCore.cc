@@ -1456,16 +1456,21 @@ napi_status napi_define_properties_internal(
   for (size_t i = 0; i < property_count; i++) {
     const napi_property_descriptor* p{properties + i};
     char* prop_name = const_cast<char*>(p->utf8name);
-    if (!prop_name) {
-      JSValueRef prop_value = napi_js_value_to_jsc_value(env, p->name);
-      JSContextRef ctx = env->ctx->context;
-      JSValueRef exception = nullptr;
-
-      JSStringRef prop_string =
-          JSValueToStringCopy(ctx, prop_value, &exception);
-      if (exception) {
+    RETURN_STATUS_IF_FALSE(env, prop_name || p->name, napi_invalid_arg);
+    // Only a native method needs a C-string key, to name its function; other
+    // properties are defined below with the original JS key.
+    if (!prop_name && p->method && !p->getter && !p->setter) {
+      napi_valuetype name_type{};
+      CHECK_NAPI(napi_typeof(env, p->name, &name_type));
+      // ToString throws on a symbol, and creating that error is costly.
+      JSStringRef prop_string = nullptr;
+      if (name_type != napi_symbol) {
+        prop_string = JSValueToStringCopy(
+            env->ctx->context, napi_js_value_to_jsc_value(env, p->name),
+            nullptr);
+      }
+      if (prop_string == nullptr) {
         prop_string = JSStringCreateWithUTF8CString("Symbol()");
-        exception = nullptr;
       }
 
       size_t max_size = JSStringGetMaximumUTF8CStringSize(prop_string);
