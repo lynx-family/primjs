@@ -46858,13 +46858,22 @@ QJS_STATIC void js_map_finalizer(LEPUSRuntime *rt, LEPUSValue val) {
   if (s) {
     /* if the object is deleted we are sure that no iterator is
        using it */
+    /* First pass: drop the weak reference of every live record before
+       releasing anything. Releasing a value can free the key of another
+       record of this same WeakMap, and reset_weak_ref() would then unlink and
+       free that record behind this traversal. Once no key can reach a record,
+       the releases below cannot touch the list. */
+    if (s->is_weak) {
+      list_for_each(el, &s->records) {
+        mr = list_entry(el, JSMapRecord, link);
+        if (!mr->empty) delete_weak_ref(rt, LEPUS_VALUE_GET_OBJ(mr->key), mr);
+      }
+    }
+    /* Second pass: release the records now that they are unreachable. */
     list_for_each_safe(el, el1, &s->records) {
       mr = list_entry(el, JSMapRecord, link);
       if (!mr->empty) {
-        if (s->is_weak)
-          delete_weak_ref(rt, LEPUS_VALUE_GET_OBJ(mr->key), mr);
-        else
-          LEPUS_FreeValueRT(rt, mr->key);
+        if (!s->is_weak) LEPUS_FreeValueRT(rt, mr->key);
         LEPUS_FreeValueRT(rt, mr->value);
       }
       lepus_free_rt(rt, mr);

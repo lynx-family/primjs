@@ -316,6 +316,101 @@ TEST_F(CollectionCleanupTest, WeakMapDeleteHidesRetiringValueFromCycleGC) {
   )");
 }
 
+TEST_F(CollectionCleanupTest, WeakMapFinalizerSurvivesValueReleasingNextKey) {
+  if (LEPUS_IsGCMode(ctx_)) GTEST_SKIP();
+  // The first record's value holds the only strong reference to the second
+  // record's key. Releasing that value while the WeakMap is finalized frees
+  // the key, which unlinks and frees the second record.
+  Check(R"(
+    (function() {
+      var calls = 0;
+      var registry = new FinalizationRegistry(function() { calls++; });
+      var first = {};
+      var weakMap = new WeakMap();
+      (function() {
+        var second = {};
+        registry.register(second, 0);
+        weakMap.set(first, second);
+        weakMap.set(second, 1);
+      })();
+      weakMap = null;
+      drainJobs();
+      return calls === 1;
+    })()
+  )");
+}
+
+TEST_F(CollectionCleanupTest, WeakMapFinalizerSurvivesValueChainAcrossRecords) {
+  if (LEPUS_IsGCMode(ctx_)) GTEST_SKIP();
+  // Every value keeps the next key alive, so finalizing the WeakMap frees all
+  // the later keys from inside the release of the first value. The record
+  // count is large enough to share hash buckets and to resize the table.
+  Check(R"(
+    (function() {
+      var count = 200;
+      var calls = 0;
+      var registry = new FinalizationRegistry(function() { calls++; });
+      var first = {};
+      var weakMap = new WeakMap();
+      (function() {
+        var key = first;
+        for (var i = 1; i < count; i++) {
+          var next = {};
+          registry.register(next, i);
+          weakMap.set(key, next);
+          key = next;
+        }
+        weakMap.set(key, 1);
+        key = null;
+        next = null;
+      })();
+      weakMap = null;
+      drainJobs();
+      return calls === count - 1;
+    })()
+  )");
+}
+
+TEST_F(CollectionCleanupTest, WeakMapFinalizerSurvivesValueReleasingLaterKeys) {
+  if (LEPUS_IsGCMode(ctx_)) GTEST_SKIP();
+  // One value keeps many later keys alive, none of them in the record right
+  // after it. The records released before that value share hash buckets with
+  // the records of those keys, so unlinking the latter must not write to the
+  // former.
+  Check(R"(
+    (function() {
+      var count = 64;
+      var calls = 0;
+      var registry = new FinalizationRegistry(function() { calls++; });
+      var holder = {};
+      var survivors = [];
+      var weakMap = new WeakMap();
+      (function() {
+        var held = [];
+        for (var i = 0; i < count; i++) {
+          held.push({});
+          registry.register(held[i], i);
+        }
+        for (var i = 0; i < count; i++) {
+          var early = {};
+          survivors.push(early);
+          weakMap.set(early, i);
+        }
+        weakMap.set(holder, held);
+        for (var i = 0; i < count; i++) {
+          var late = {};
+          survivors.push(late);
+          weakMap.set(late, i);
+          weakMap.set(held[i], i);
+        }
+      })();
+      weakMap = null;
+      drainJobs();
+      return calls === count && survivors.length === 2 * count;
+    })()
+  )");
+}
+
 TEST_F(CollectionCleanupTest, MapClearKeepsIteratorRecordsAliveDuringCleanup) {
   if (LEPUS_IsGCMode(ctx_)) GTEST_SKIP();
   Check(R"(
