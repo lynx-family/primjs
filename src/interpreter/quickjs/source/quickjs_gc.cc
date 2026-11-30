@@ -8967,6 +8967,7 @@ static void add_var_ref_pvalue(LEPUSRuntime *rt, LEPUSStackFrame *sf) {
   if (var_refs != nullptr) {
     int array_size = get_obj_size(var_refs) / sizeof(JSVarRef *);
     for (int i = 0; i < array_size; i++) {
+      if (!var_refs[i]) continue;
       auto *var_ref = js_var_ref_gc(var_refs[i]);
       auto *pvalue = Acquire_LoadJSVarRefGCPValue(var_ref);
       if (pvalue == &var_ref->value) {
@@ -31067,7 +31068,11 @@ void Visitor::PushObjLEPUSStackFrame(LEPUSStackFrame *sf,
           LEPUSValue *pvalue = Acquire_LoadJSVarRefGCPValue(var_ref);
           if (pvalue == &var_ref->value) {
             PushObjLEPUSValue(var_ref->value, workStack);
-          } else {
+          } else if (get_alloc_tag(var_ref) == ALLOC_TAG_JSAsyncVarRef) {
+            // An attached sync JSVarRef points into the mutator C stack, which
+            // may unwind and be overwritten during concurrent marking. Its
+            // value is kept alive either by STW ScanStack (if still live) or by
+            // the write barrier in prim_close_var_refs_gc / close_lexical_var.
             PushObjLEPUSValue(*pvalue, workStack);
           }
         }
@@ -31086,7 +31091,7 @@ void Visitor::PushObjLEPUSStackFrame(LEPUSStackFrame *sf,
         LEPUSValue *pvalue = Acquire_LoadJSVarRefGCPValue(var_ref);
         if (pvalue == &var_ref->value) {
           PushObjLEPUSValue(var_ref->value, workStack);
-        } else {
+        } else if (get_alloc_tag(var_ref) == ALLOC_TAG_JSAsyncVarRef) {
           PushObjLEPUSValue(*pvalue, workStack);
         }
       }

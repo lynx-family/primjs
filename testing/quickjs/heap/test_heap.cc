@@ -2456,4 +2456,201 @@ TEST_F(HeapTest, ShrinkingFastArrayReleasesRemovedValues) {
   EXPECT_TRUE(
       LEPUS_ToBool(ctx, LEPUS_GetPropertyStr(ctx, global, "movesKeepOrder")));
 }
+
+#ifdef ENABLE_COMPATIBLE_MM
+TEST_F(HeapTest, PushObjLEPUSStackFrameSkipsAttachedSyncVarRef) {
+  if (!ctx->gc_enable) {
+    GTEST_SKIP() << "concurrent marking visitor is specific to tracing GC";
+  }
+
+  constexpr char source[] = R"(
+    var syncGen = (function() {
+      var captured = { value: 42 };
+      function* gen() { yield captured; }
+      return gen();
+    })();
+
+    var asyncOuter = (function*() {
+      var asyncCaptured = { value: 99 };
+      function* inner() { yield asyncCaptured; }
+      yield inner();
+      return asyncCaptured;
+    })();
+    var asyncInner = asyncOuter.next().value;
+  )";
+  LEPUSValue eval_res = LEPUS_Eval(ctx, source, sizeof(source) - 1,
+                                   "var_ref_visit.js", LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(eval_res));
+
+  LEPUSRuntime *rt = ctx->rt;
+  LEPUSValue global = LEPUS_GetGlobalObject(ctx);
+  LEPUSValue sync_gen_val = LEPUS_GetPropertyStr(ctx, global, "syncGen");
+  LEPUSValue async_inner_val = LEPUS_GetPropertyStr(ctx, global, "asyncInner");
+  ASSERT_TRUE(LEPUS_IsObject(sync_gen_val));
+  ASSERT_TRUE(LEPUS_IsObject(async_inner_val));
+  HandleScope scope(ctx, &sync_gen_val, HANDLE_TYPE_LEPUS_VALUE);
+  scope.PushHandle(&async_inner_val, HANDLE_TYPE_LEPUS_VALUE);
+
+  auto *sync_gen = static_cast<JSGeneratorData *>(
+      LEPUS_GetOpaque(sync_gen_val, JS_CLASS_GENERATOR));
+  ASSERT_NE(sync_gen, nullptr);
+  LEPUSObject *sync_func =
+      LEPUS_VALUE_GET_OBJ(sync_gen->func_state.frame.cur_func);
+  ASSERT_NE(sync_func, nullptr);
+  ASSERT_NE(sync_func->u.func.var_refs, nullptr);
+  JSVarRefGC *sync_var_ref = js_var_ref_gc(sync_func->u.func.var_refs[0]);
+  ASSERT_NE(sync_var_ref, nullptr);
+  ASSERT_EQ(get_alloc_tag(sync_var_ref), ALLOC_TAG_JSVarRef);
+
+  auto *async_inner = static_cast<JSGeneratorData *>(
+      LEPUS_GetOpaque(async_inner_val, JS_CLASS_GENERATOR));
+  ASSERT_NE(async_inner, nullptr);
+  LEPUSObject *async_func =
+      LEPUS_VALUE_GET_OBJ(async_inner->func_state.frame.cur_func);
+  ASSERT_NE(async_func, nullptr);
+  ASSERT_NE(async_func->u.func.var_refs, nullptr);
+  JSVarRefGC *async_var_ref = js_var_ref_gc(async_func->u.func.var_refs[0]);
+  ASSERT_NE(async_var_ref, nullptr);
+  ASSERT_EQ(get_alloc_tag(async_var_ref), ALLOC_TAG_JSAsyncVarRef);
+  ASSERT_NE(Acquire_LoadJSVarRefGCPValue(async_var_ref), &async_var_ref->value);
+  LEPUSValue async_captured = *Acquire_LoadJSVarRefGCPValue(async_var_ref);
+  ASSERT_TRUE(LEPUS_IsObject(async_captured));
+  address_t async_captured_hdr =
+      reinterpret_cast<address_t>(LEPUS_VALUE_GET_OBJ(async_captured)) -
+      ROS_GC::kHeaderSize;
+
+  rt->collector_->EnureConcurrentIsCompleted();
+  LEPUS_RunGC(rt);
+  rt->collector_->SetForbidGC();
+  rt->collector_->ResetBitmap();
+
+  GCWorkStack work_stack(rt->ros_->GetPageGroups().GetPageList(), 0);
+  work_stack.SetRuntime(rt);
+  work_stack.InitNode();
+
+  // Simulate the concurrent-marking race where an attached sync JSVarRefGC
+  // still points at a mutator C stack slot now holding a non-GC pointer.
+  uintptr_t reused_stack_slot = reinterpret_cast<uintptr_t>(rt->ptr_handles);
+  LEPUSValue *orig_pvalue = Acquire_LoadJSVarRefGCPValue(sync_var_ref);
+  Release_StoreJSVarRefGCPValue(
+      sync_var_ref, reinterpret_cast<LEPUSValue *>(&reused_stack_slot));
+
+  Visitor::VisitJSGeneratorData(sync_gen, work_stack);
+  Release_StoreJSVarRefGCPValue(sync_var_ref, orig_pvalue);
+
+  // Attached async var_refs live on the GC heap and must still be traced.
+  EXPECT_FALSE(rt->ros_->IsObjectMarked(async_captured_hdr));
+  Visitor::VisitJSGeneratorData(async_inner, work_stack);
+  EXPECT_TRUE(rt->ros_->IsObjectMarked(async_captured_hdr));
+
+  work_stack.DeinitNode();
+  rt->collector_->ResetBitmap();
+  rt->ros_->GetPageGroups().ResetPageListIfNeeded();
+  rt->collector_->ResetForbidGC();
+
+  constexpr char verify[] =
+      "syncGen.next().value.value === 42 && "
+      "asyncInner.next().value.value === 99";
+  LEPUSValue ok = LEPUS_Eval(ctx, verify, sizeof(verify) - 1,
+                             "var_ref_verify.js", LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(ok));
+  EXPECT_TRUE(LEPUS_ToBool(ctx, ok));
+}
+
+TEST_F(HeapTest, ConcurrentMarkGeneratorSyncAndAsyncVarRefs) {
+  if (!ctx->gc_enable) {
+    GTEST_SKIP() << "concurrent marking is specific to tracing GC";
+  }
+
+  constexpr char setup[] = R"(
+    var savedSyncGens = [];
+    var savedAsyncPairs = [];
+    function makeSyncGen(i) {
+      var localObj = { id: i };
+      var siblingObj = { id: i + 1000 };
+      var thirdObj = { id: i + 2000 };
+      function* gen() {
+        var r = localObj.id + siblingObj.id + thirdObj.id;
+        yield r;
+        localObj = { id: i + 3000 };
+        return localObj.id;
+      }
+      var g = gen();
+      return g;
+    }
+    function* makeAsyncOuter(i) {
+      var asyncObj = { id: i + 5000 };
+      function* inner() {
+        yield asyncObj.id;
+        asyncObj = { id: i + 6000 };
+        return asyncObj.id;
+      }
+      yield inner();
+      return asyncObj.id;
+    }
+  )";
+  LEPUSValue setup_res =
+      LEPUS_Eval(ctx, setup, sizeof(setup) - 1, "conmark_gen_setup.js",
+                 LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(setup_res));
+
+  LEPUSRuntime *rt = ctx->rt;
+  for (int round = 0; round < 6; ++round) {
+    rt->ros_->GetGCTracer()->SetGCTaskType(ROS_GC::GCTaskType::kDoConMark);
+    rt->collector_->RunFullCollection();
+    ASSERT_TRUE(rt->ros_->GetConcurrentMarkState());
+
+    constexpr char step[] = R"(
+      for (var i = 0; i < 64; ++i) {
+        var g = makeSyncGen(i);
+        if (i % 8 === 0) savedSyncGens.push(g);
+        var outer = makeAsyncOuter(i);
+        var inner = outer.next().value;
+        if (i % 16 === 0) savedAsyncPairs.push([outer, inner, i]);
+      }
+    )";
+    LEPUSValue step_res =
+        LEPUS_Eval(ctx, step, sizeof(step) - 1, "conmark_gen_step.js",
+                   LEPUS_EVAL_TYPE_GLOBAL);
+    ASSERT_FALSE(LEPUS_IsException(step_res));
+
+    // Reuse C stack slots with HandleScopes while concurrent mark runs.
+    {
+      HandleScope s1(ctx);
+      HandleScope s2(ctx);
+      HandleScope s3(ctx);
+      LEPUSValue tmp = LEPUS_NewObject(ctx);
+      s3.PushHandle(&tmp, HANDLE_TYPE_LEPUS_VALUE);
+    }
+
+    rt->collector_->EnureConcurrentIsCompleted();
+    ASSERT_FALSE(rt->ros_->GetConcurrentMarkState());
+    ASSERT_FALSE(rt->ros_->GetConcurrentSweepState());
+  }
+
+  constexpr char verify[] = R"(
+    (function() {
+      for (var k = 0; k < savedSyncGens.length; ++k) {
+        var idx = (k % 8) * 8;
+        var g = savedSyncGens[k];
+        if (g.next().value !== idx + (idx + 1000) + (idx + 2000)) return false;
+        if (g.next().value !== idx + 3000) return false;
+      }
+      for (var k = 0; k < savedAsyncPairs.length; ++k) {
+        var outer = savedAsyncPairs[k][0];
+        var inner = savedAsyncPairs[k][1];
+        var idx = savedAsyncPairs[k][2];
+        if (inner.next().value !== idx + 5000) return false;
+        if (inner.next().value !== idx + 6000) return false;
+        if (outer.next().value !== idx + 6000) return false;
+      }
+      return true;
+    })();
+  )";
+  LEPUSValue ok = LEPUS_Eval(ctx, verify, sizeof(verify) - 1,
+                             "conmark_gen_verify.js", LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(ok));
+  EXPECT_TRUE(LEPUS_ToBool(ctx, ok));
+}
+#endif
 }  // namespace heap_test
