@@ -29,6 +29,28 @@ static LEPUSValue CountAutoInitCalls(LEPUSContext *ctx, LEPUSObject *, JSAtom,
   return LEPUS_NewInt32(ctx, 45);
 }
 
+static LEPUSValue RunFullGC(LEPUSContext *ctx, LEPUSValueConst, int,
+                            LEPUSValueConst *) {
+  LEPUS_RunGC(LEPUS_GetRuntime(ctx));
+  return LEPUS_UNDEFINED;
+}
+
+static std::string RunJobsAndReadGlobal(LEPUSContext *ctx, const char *name) {
+  LEPUSContext *job_ctx = nullptr;
+  while (LEPUS_ExecutePendingJob(LEPUS_GetRuntime(ctx), &job_ctx) > 0) {
+  }
+  LEPUSValue global = LEPUS_GetGlobalObject(ctx);
+  LEPUSValue value = LEPUS_GetPropertyStr(ctx, global, name);
+  const char *text = LEPUS_ToCString(ctx, value);
+  std::string result = text ? text : "";
+  if (!ctx->gc_enable) {
+    LEPUS_FreeCString(ctx, text);
+    LEPUS_FreeValue(ctx, value);
+    LEPUS_FreeValue(ctx, global);
+  }
+  return result;
+}
+
 class HeapTest : public TestBase {
  public:
   HeapTest() : TestBase() {}
@@ -1915,6 +1937,81 @@ TEST_F(HeapTest, CompactVarRefLayoutPreservesPointer) {
   EXPECT_EQ(js_var_ref_gc_pvalue(&var_ref), &first);
   Release_StoreJSVarRefGCPValue(&var_ref, &second);
   EXPECT_EQ(Acquire_LoadJSVarRefGCPValue(&var_ref), &second);
+}
+
+// A concurrent marker can load an open reference into a synchronous frame
+// just before that frame returns. When it would read the slot, the stack
+// memory may already hold something else, so it must not read the slot.
+TEST_F(HeapTest, MarkerDoesNotReadSlotOfOpenSyncVarRef) {
+  if (!ctx->gc_enable) {
+    GTEST_SKIP() << "var ref marking is specific to tracing GC";
+  }
+
+  constexpr char source[] = R"(
+    (function() {
+      var captured = {tag: 'captured'};
+      return async function() { await 0; globalThis.seen = captured.tag; };
+    })()
+  )";
+  LEPUSValue func = LEPUS_Eval(ctx, source, sizeof(source) - 1,
+                               "open_var_ref.js", LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(func));
+  HandleScope scope(ctx, &func, HANDLE_TYPE_LEPUS_VALUE);
+
+  // The call runs up to the await. The pending job keeps the suspended
+  // function reachable.
+  LEPUSValue promise = LEPUS_Call(ctx, func, LEPUS_UNDEFINED, 0, nullptr);
+  ASSERT_FALSE(LEPUS_IsException(promise));
+  scope.PushHandle(&promise, HANDLE_TYPE_LEPUS_VALUE);
+
+  JSVarRef **var_refs = LEPUS_VALUE_GET_OBJ(func)->u.func.var_refs;
+  ASSERT_NE(var_refs, nullptr);
+  ASSERT_NE(var_refs[0], nullptr);
+  JSVarRefGC *var_ref = js_var_ref_gc(var_refs[0]);
+  ASSERT_EQ(get_alloc_tag(var_ref), ALLOC_TAG_JSVarRef);
+  ASSERT_EQ(js_var_ref_gc_pvalue(var_ref), &var_ref->value);
+
+  // Reopen the reference onto a slot holding a pointer outside the heap. A
+  // marker finds this state when it loads pvalue and the owning frame then
+  // returns and its slot is reused.
+  LEPUSValue reused_slot = LEPUS_MKPTR(
+      LEPUS_TAG_OBJECT, reinterpret_cast<void *>(uintptr_t{1} << 20));
+  js_var_ref_gc_set_pvalue(var_ref, &reused_slot);
+  LEPUS_RunGC(ctx->rt);
+  js_var_ref_gc_set_pvalue(var_ref, &var_ref->value);
+
+  EXPECT_EQ(RunJobsAndReadGlobal(ctx, "seen"), "captured");
+}
+
+// While the owning frame is live, the value behind an open reference is
+// marked through the slots of that frame.
+TEST_F(HeapTest, OpenSyncVarRefValueSurvivesGCThroughItsFrame) {
+  if (!ctx->gc_enable) {
+    GTEST_SKIP() << "var ref marking is specific to tracing GC";
+  }
+
+  LEPUSValue global = LEPUS_GetGlobalObject(ctx);
+  LEPUSValue collect = LEPUS_NewCFunction(ctx, RunFullGC, "collect", 0);
+  ASSERT_FALSE(LEPUS_IsException(collect));
+  ASSERT_GE(LEPUS_SetPropertyStr(ctx, global, "collect", collect), 0);
+
+  constexpr char source[] = R"(
+    (function() {
+      var captured = {tag: 'captured'};
+      var read = async function() { await 0; globalThis.seen = captured.tag; };
+      read();
+      collect();
+      var junk = [];
+      for (var i = 0; i < 4096; i++) junk.push({tag: 'junk' + i});
+      collect();
+    })();
+    collect();
+  )";
+  LEPUSValue result = LEPUS_Eval(ctx, source, sizeof(source) - 1,
+                                 "open_var_ref.js", LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(result));
+
+  EXPECT_EQ(RunJobsAndReadGlobal(ctx, "seen"), "captured");
 }
 
 TEST_F(HeapTest, CompactPropertyAndObjectLayout) {

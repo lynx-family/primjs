@@ -31014,6 +31014,22 @@ void Visitor::PushObjLEPUSAsyncFunctionState(JSAsyncFunctionState *s,
 
 void Visitor::PushObjLEPUSStackFrame(LEPUSStackFrame *sf,
                                      GCWorkStack &workStack) noexcept {
+  // An open variable reference points at a slot of the frame that owns the
+  // variable. For a synchronous frame that slot is on the mutator's stack, and
+  // a concurrent marker must not read it: the frame can return, and the slot
+  // be reused, between loading pvalue and loading the slot. Such a slot is
+  // scanned with its frame while the mutator is stopped, and its value passes
+  // a write barrier when the reference is closed. Generator and async frames
+  // keep their slots in a heap buffer, which stays readable.
+  auto push_var_ref_value = [&workStack](JSVarRef *ref) {
+    JSVarRefGC *var_ref = js_var_ref_gc(ref);
+    LEPUSValue *pvalue = Acquire_LoadJSVarRefGCPValue(var_ref);
+    if (pvalue == &var_ref->value) {
+      PushObjLEPUSValue(var_ref->value, workStack);
+    } else if (get_alloc_tag(var_ref) == ALLOC_TAG_JSAsyncVarRef) {
+      PushObjLEPUSValue(*pvalue, workStack);
+    }
+  };
   // free: async_func_free()
   if (sf->arg_buf) {
     for (int i = 0; i < sf->arg_count; i++) {
@@ -31037,15 +31053,7 @@ void Visitor::PushObjLEPUSStackFrame(LEPUSStackFrame *sf,
     if (var_refs != nullptr) {
       int array_size = get_obj_size(var_refs) / sizeof(JSVarRef *);
       for (int i = 0; i < array_size; i++) {
-        if (var_refs[i] != nullptr) {
-          JSVarRefGC *var_ref = js_var_ref_gc(var_refs[i]);
-          LEPUSValue *pvalue = Acquire_LoadJSVarRefGCPValue(var_ref);
-          if (pvalue == &var_ref->value) {
-            PushObjLEPUSValue(var_ref->value, workStack);
-          } else {
-            PushObjLEPUSValue(*pvalue, workStack);
-          }
-        }
+        if (var_refs[i] != nullptr) push_var_ref_value(var_refs[i]);
       }
     }
   }
@@ -31056,15 +31064,7 @@ void Visitor::PushObjLEPUSStackFrame(LEPUSStackFrame *sf,
     workStack.push_back((address_t)var_refs);
     int array_size = get_obj_size(var_refs) / sizeof(JSVarRef *);
     for (int i = 0; i < array_size; i++) {
-      if (var_refs[i] != nullptr) {
-        JSVarRefGC *var_ref = js_var_ref_gc(var_refs[i]);
-        LEPUSValue *pvalue = Acquire_LoadJSVarRefGCPValue(var_ref);
-        if (pvalue == &var_ref->value) {
-          PushObjLEPUSValue(var_ref->value, workStack);
-        } else {
-          PushObjLEPUSValue(*pvalue, workStack);
-        }
-      }
+      if (var_refs[i] != nullptr) push_var_ref_value(var_refs[i]);
     }
   }
 #ifdef ENABLE_QUICKJS_DEBUGGER
