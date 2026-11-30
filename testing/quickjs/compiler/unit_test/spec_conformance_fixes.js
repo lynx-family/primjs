@@ -552,3 +552,16 @@ for (const src of [
   check("destructuring assignment computed key order",
         [order.join(", "), dest.p], ["getter, key", 9]);
 })();
+
+// Array searches capture length before converting fromIndex to a number.
+for (const method of ["includes", "indexOf"]) {
+  const array = [1];
+  const result = array[method](2, {
+    valueOf() {
+      array.push(2);
+      return 0;
+    }
+  });
+  check(method + " ignores an appended element", result,
+        method === "includes" ? false : -1);
+}

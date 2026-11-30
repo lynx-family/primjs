@@ -37285,6 +37285,7 @@ QJS_STATIC LEPUSValue js_array_includes(LEPUSContext *ctx,
       if (JS_ToInt64Clamp(ctx, &n, argv[1], 0, len, len)) goto exception;
     }
     if (js_get_fast_array(ctx, obj, &arrp, &count)) {
+      if (count > len) count = len;
       for (; n < count; n++) {
         if (js_strict_eq2(ctx, LEPUS_DupValue(ctx, argv[0]),
                           LEPUS_DupValue(ctx, arrp[n]),
@@ -37331,6 +37332,7 @@ QJS_STATIC LEPUSValue js_array_indexOf(LEPUSContext *ctx,
       if (JS_ToInt64Clamp(ctx, &n, argv[1], 0, len, len)) goto exception;
     }
     if (js_get_fast_array(ctx, obj, &arrp, &count)) {
+      if (count > len) count = len;
       for (; n < count; n++) {
         if (js_strict_eq2(ctx, LEPUS_DupValue(ctx, argv[0]),
                           LEPUS_DupValue(ctx, arrp[n]), JS_EQ_STRICT)) {
