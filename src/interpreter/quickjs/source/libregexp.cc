@@ -714,6 +714,9 @@ static int get_class_atom(REParseState *s, CharRange *cr, const uint8_t **pp,
             c = '\\';
           }
           break;
+        case '-':
+          if (s->is_utf16 && !inclass) goto invalid_escape;
+          break;
 #ifdef CONFIG_ALL_UNICODE
         case 'p':
         case 'P':

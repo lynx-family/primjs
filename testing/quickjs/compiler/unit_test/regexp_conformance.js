@@ -274,3 +274,50 @@ for (const name of ["global", "ignoreCase", "multiline", "dotAll", "unicode",
   other.compile("b", "g");
   check("compile", "bb".replace(other, "a"), "aa");
 }
+
+// In Unicode mode, \- is a valid ClassEscape inside a character class,
+// while remaining a SyntaxError outside a character class.
+for (const [re, matched, unmatched] of [
+  [/[\-]/u, "-", "a\\"],
+  [new RegExp("[\\-]", "u"), "-", "a\\"],
+  [/[a\-z]/u, "a-z", "bm\\"],
+  [new RegExp("[a\\-z]", "u"), "a-z", "bm\\"],
+  [/[\-a]/u, "-a", "b"],
+  [/[a\-]/u, "a-", "b"],
+  [/[^\-]/u, "ab\\", "-"],
+  [/[^a\-z]/u, "bm", "a-z"],
+  [/[a\-z]/iu, "aA-zZ", "bB"],
+  [/[\--0]/u, "-./0", ",1"],
+  [/[+-\-]/u, "+,-", "*."],
+  [/[\--\-]/u, "-", ",."],
+  [/[\--]/u, "-", ",."],
+  [/[\-\-]/u, "-", ",."],
+  [/[\-]/, "-", "a\\"],
+  [/[a\-z]/, "a-z", "bm"],
+  [/\-/, "-", "a\\"],
+  [/[\d-\-]/, "05-", "a"],
+  [/[\--\d]/, "05-", "a"],
+]) {
+  for (const c of matched) checkTest(re, c, true);
+  for (const c of unmatched) checkTest(re, c, false);
+}
+checkTest(/^[a-z][a-z0-9\-.\u{10000}-\u{10FFFF}]*$/u, "my-tag.\u{10000}", true);
+checkTest(/^[a-z][a-z0-9\-.\u{10000}-\u{10FFFF}]*$/u, "my_tag", false);
+for (const pattern of ["\\-", "[a-\\-]", "[\\d-\\-]", "[\\--\\d]"]) {
+  let name = "ok";
+  try {
+    new RegExp(pattern, "u");
+  } catch (e) {
+    name = e.name;
+  }
+  check(`/${pattern}/u`, name, "SyntaxError");
+}
+{
+  let name = "ok";
+  try {
+    eval("/\\-/u");
+  } catch (e) {
+    name = e.name;
+  }
+  check("literal /\\-/u", name, "SyntaxError");
+}
