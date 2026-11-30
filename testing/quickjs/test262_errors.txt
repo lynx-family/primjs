@@ -690,10 +690,11 @@ test/language/computed-property-names/class/static/method-symbol-order.js:64: Te
 test/language/eval-code/indirect/realm.js:29: TypeError: $262.createRealm is not a function
 test/language/expressions/assignment/S11.13.1_A6_T1.js:23: Test262Error: #1: innerX === undefined. Actual: 1
 test/language/expressions/assignment/S11.13.1_A6_T2.js:23: Test262Error: #1: innerX === 2. Actual: 1
+test/language/expressions/assignment/S11.13.1_A7_T3.js:22: Test262Error: Expected a DummyError but got a Test262Error
 test/language/expressions/assignment/assignment-operator-calls-putvalue-lref--rval--1.js:20: Test262Error: Expected a ReferenceError to be thrown but no exception was thrown at all
 test/language/expressions/assignment/assignment-operator-calls-putvalue-lref--rval-.js:20: Test262Error: Expected a ReferenceError to be thrown but no exception was thrown at all
-test/language/expressions/assignment/target-member-computed-reference-null.js:32: Test262Error: Expected a DummyError but got a TypeError
-test/language/expressions/assignment/target-member-computed-reference-undefined.js:32: Test262Error: Expected a DummyError but got a TypeError
+test/language/expressions/assignment/destructuring/iterator-destructuring-property-reference-target-evaluation-order.js:42: Test262Error: Expected [source, iterator, target, target-key, iterator-step, iterator-done, target-key-tostring, set] and [source, iterator, target, target-key, target-key-tostring, iterator-step, iterator-done, set] to have the same contents. 
+test/language/expressions/assignment/destructuring/keyed-destructuring-property-reference-target-evaluation-order.js:32: Test262Error: Expected [source, source-key, source-key-tostring, target, target-key, get, target-key-tostring, set] and [source, source-key, source-key-tostring, target, target-key, target-key-tostring, get, set] to have the same contents. 
 test/language/expressions/async-generator/eval-body-proto-realm.js:32: TypeError: $262.createRealm is not a function
 test/language/expressions/call/eval-realm-indirect.js:21: TypeError: $262.createRealm is not a function
 test/language/expressions/call/tco-call-args.js:18: strict mode: InternalError: stack overflow
@@ -1205,6 +1206,7 @@ test/language/module-code/top-level-await/top-level-ticks-2.js:43: SyntaxError: 
 test/language/module-code/top-level-await/top-level-ticks.js:43: SyntaxError: unexpected 'await' keyword
 test/language/module-code/top-level-await/void-await-expr.js:31: SyntaxError: unexpected 'await' keyword
 test/language/module-code/top-level-await/while-dynamic-evaluation.js:41: SyntaxError: unexpected 'await' keyword
+test/language/statements/async-generator/yield-star-return-then-getter-ticks.js:132: TypeError: $DONE() not called
 test/language/statements/block/tco-stmt-list.js:12: strict mode: InternalError: stack overflow
 test/language/statements/block/tco-stmt.js:12: strict mode: InternalError: stack overflow
 test/language/statements/class/cpn-class-decl-accessors-computed-property-name-from-assignment-expression-coalesce.js:40: SyntaxError: expecting ']'

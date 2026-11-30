@@ -5349,4 +5349,248 @@ TEST_F(CommonQjsTest, ArrayIteratorAndCallReentrancyKeepTargetsAlive) {
   )");
 }
 
+TEST_F(CommonQjsTest, ObjectPrototypeIsImmutableAcrossRealms) {
+  LEPUSContext* other_ctx = LEPUS_NewContext(rt_);
+  ASSERT_NE(other_ctx, nullptr);
+
+  {
+    HandleScope func_scope(ctx_);
+    const char* expr = "Object.prototype";
+    LEPUSValue other_proto = LEPUS_Eval(other_ctx, expr, strlen(expr),
+                                        "<realm>", LEPUS_EVAL_TYPE_GLOBAL);
+    ASSERT_FALSE(LEPUS_IsException(other_proto));
+    func_scope.PushHandle(&other_proto, HANDLE_TYPE_LEPUS_VALUE);
+
+    LEPUSValue global = LEPUS_GetGlobalObject(ctx_);
+    func_scope.PushHandle(&global, HANDLE_TYPE_LEPUS_VALUE);
+    LEPUS_SetPropertyStr(
+        ctx_, global, "otherObjectProto",
+        ctx_->gc_enable ? other_proto : LEPUS_DupValue(ctx_, other_proto));
+    if (!ctx_->gc_enable) {
+      LEPUS_FreeValue(other_ctx, other_proto);
+      LEPUS_FreeValue(ctx_, global);
+    }
+  }
+
+  EvalOrFail(ctx_, R"(
+    function assertImmutable(proto) {
+      let threw = 'none';
+      try {
+        Object.setPrototypeOf(proto, Object.create(null));
+      } catch (e) {
+        threw = e.name;
+      }
+      if (threw !== 'TypeError') {
+        throw new Error('expected TypeError, got ' + threw);
+      }
+      if (Reflect.setPrototypeOf(proto, Object.create(null)) !== false) {
+        throw new Error('Reflect.setPrototypeOf returned true');
+      }
+      if (Reflect.setPrototypeOf(proto, null) !== true) {
+        throw new Error('Reflect.setPrototypeOf(null) returned false');
+      }
+      if (Object.setPrototypeOf(proto, null) !== proto) {
+        throw new Error('Object.setPrototypeOf(null) failed');
+      }
+    }
+    try {
+      assertImmutable(Object.prototype);
+      Object.prototype[0] = 1;
+      try {
+        assertImmutable(Object.prototype);
+      } finally {
+        delete Object.prototype[0];
+      }
+      assertImmutable(otherObjectProto);
+    } finally {
+      delete globalThis.otherObjectProto;
+    }
+  )");
+
+  LEPUS_FreeContext(other_ctx);
+}
+
+TEST_F(CommonQjsTest, ComputedPropertyKeyEvaluationOrder) {
+  EvalOrFail(ctx_, R"(
+    const order = [];
+    const key = { toString() { order.push('key'); return 'p'; } };
+    const literal = { [key]: (order.push('value'), 1) };
+    if (order.join(', ') !== 'key, value' || literal.p !== 1) {
+      throw new Error('literal order: ' + order.join(', '));
+    }
+
+    order.length = 0;
+    const target = {};
+    target[key] = (order.push('value'), 1);
+    if (order.join(', ') !== 'value, key' || target.p !== 1) {
+      throw new Error('assignment order: ' + order.join(', '));
+    }
+
+    order.length = 0;
+    target[key] += (order.push('value'), 2);
+    if (order.join(', ') !== 'key, value' || target.p !== 3) {
+      throw new Error('compound order: ' + order.join(', '));
+    }
+
+    const log = [];
+    let errName = 'none';
+    try {
+      null[{ toString() { log.push('toString'); return 'p'; } }] =
+          (log.push('rhs'), 1);
+    } catch (e) {
+      errName = e.name;
+    }
+    if (log.join(', ') !== 'rhs' || errName !== 'TypeError') {
+      throw new Error('null base: ' + log.join(', ') + ' / ' + errName);
+    }
+  )");
+}
+
+TEST_F(CommonQjsTest, NoStrictModeSetPropertyOnNullOrUndefined) {
+  LEPUS_SetNoStrictMode(ctx_);
+  EvalOrFail(ctx_, R"(
+    let closureVal = 7;
+    function setWithVariousKeys(base, argVal) {
+      let localVal = 42;
+      const keys = [
+        undefined,
+        null,
+        true,
+        false,
+        1.5,
+        {},
+        1n,
+        0,
+        'k',
+        Symbol('s'),
+      ];
+      for (const k of keys) {
+        base[k] = localVal;
+        base[k] = argVal;
+        base[k] = closureVal;
+        base[k] = 1;
+        base[k] = 'v';
+        base[k] = null;
+        base[k] = undefined;
+        base[k] = true;
+      }
+      let errName = 'none';
+      try {
+        base[{ toString() { throw new RangeError('key'); } }] = 1;
+      } catch (e) {
+        errName = e.name;
+      }
+      if (errName !== 'RangeError') {
+        throw new Error('expected RangeError from key conversion, got ' +
+                        errName);
+      }
+    }
+    setWithVariousKeys(undefined, 99);
+    setWithVariousKeys(null, 99);
+  )");
+  EXPECT_EQ(LEPUS_SetPropertyUint32(ctx_, LEPUS_UNDEFINED, 0x80000000u,
+                                    LEPUS_NewInt32(ctx_, 1)),
+            0);
+  EXPECT_EQ(LEPUS_SetPropertyUint32(ctx_, LEPUS_NULL, 0x80000000u,
+                                    LEPUS_NewInt32(ctx_, 1)),
+            0);
+}
+
+TEST_F(CommonQjsTest, AsyncGeneratorYieldStarSpecSemantics) {
+  EvalOrFail(ctx_, R"(
+    let nextSame = null;
+    let returnSame = null;
+    let throwSame = null;
+    let plainYieldValue = null;
+    let tickOrder = null;
+    let asyncError = null;
+
+    // 1. yield* passes inner iterator promise values through without awaiting.
+    const inner = Promise.resolve('unwrapped');
+    const itNext = {
+      [Symbol.asyncIterator]() { return this; },
+      next() { return { done: false, value: inner }; },
+    };
+    async function* fNext() { yield* itNext; }
+    fNext().next().then(
+        (res) => { nextSame = (res.value === inner); },
+        (e) => { asyncError = e; });
+
+    // 2. yield* return() with done:true does not unwrap inner promise.
+    const itReturn = {
+      [Symbol.asyncIterator]() { return this; },
+      next() { return { done: false }; },
+      return() { return { done: true, value: inner }; },
+    };
+    async function* fReturn() { yield* itReturn; }
+    const gReturn = fReturn();
+    gReturn.next();
+    gReturn.return().then(
+        (res) => { returnSame = (res.value === inner); },
+        (e) => { asyncError = e; });
+
+    // 3. yield* throw() with done:true does not unwrap inner promise.
+    const itThrow = {
+      [Symbol.asyncIterator]() { return this; },
+      next() { return { done: false }; },
+      throw() { return { done: true, value: inner }; },
+    };
+    async function* fThrow() {
+      const v = yield* itThrow;
+      throwSame = (v === inner);
+    }
+    const gThrow = fThrow();
+    gThrow.next();
+    gThrow.throw(new Error('boom')).catch((e) => { asyncError = e; });
+
+    // 4. Plain yield in async generator still awaits its operand.
+    async function* fPlain() { yield Promise.resolve('awaited'); }
+    fPlain().next().then(
+        (res) => { plainYieldValue = res.value; },
+        (e) => { asyncError = e; });
+
+    // 5. yield* return() with thenable executes in the spec-mandated ticks.
+    const log = [];
+    const itTicks = {
+      [Symbol.asyncIterator]() { return this; },
+      next() { return { done: false }; },
+      get return() { log.push('get return'); },
+    };
+    async function* fTicks() {
+      log.push('start');
+      yield* itTicks;
+    }
+    Promise.resolve()
+        .then(() => log.push('tick 1'))
+        .then(() => log.push('tick 2'))
+        .then(() => log.push('tick 3'))
+        .then(() => { tickOrder = log.join(', '); });
+    const gTicks = fTicks();
+    gTicks.next();
+    gTicks.return({ get then() { log.push('get then'); } });
+
+    drainJobs();
+
+    if (asyncError) throw asyncError;
+    if (nextSame !== true) {
+      throw new Error('yield* next unwrapped promise: ' + nextSame);
+    }
+    if (returnSame !== true) {
+      throw new Error('yield* return unwrapped promise: ' + returnSame);
+    }
+    if (throwSame !== true) {
+      throw new Error('yield* throw unwrapped promise: ' + throwSame);
+    }
+    if (plainYieldValue !== 'awaited') {
+      throw new Error('plain yield did not await: ' + plainYieldValue);
+    }
+    const expectedTicks =
+        'start, tick 1, get then, tick 2, get return, get then, tick 3';
+    if (tickOrder !== expectedTicks) {
+      throw new Error('tick order: got "' + tickOrder + '", expected "' +
+                      expectedTicks + '"');
+    }
+  )");
+}
+
 }  // namespace common_qjs_test

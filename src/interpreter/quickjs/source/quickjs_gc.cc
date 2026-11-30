@@ -3565,6 +3565,14 @@ int JS_SetPrototypeInternal_GC(LEPUSContext *ctx, LEPUSValueConst obj,
     return js_proxy_setPrototypeOf(ctx, obj, proto_val, throw_flag);
   sh = p->shape;
   if (sh->proto == proto) return TRUE;
+  if (unlikely(p->has_immutable_prototype)) {
+    if (throw_flag) {
+      LEPUS_ThrowTypeError(ctx, "prototype is immutable");
+      return -1;
+    } else {
+      return FALSE;
+    }
+  }
   if (!p->extensible) {
     if (throw_flag) {
       LEPUS_ThrowTypeError(ctx, "object is not extensible");
@@ -3594,9 +3602,6 @@ int JS_SetPrototypeInternal_GC(LEPUSContext *ctx, LEPUSValueConst obj,
   sh = p->shape;
   HeapObjStore(ctx, &sh->proto, proto);
   p->is_std_array_prototype = FALSE;
-  if (unlikely(p->is_std_object_prototype)) {
-    invalidate_array_prototype(ctx, p);
-  }
   return TRUE;
 }
 
@@ -4752,7 +4757,6 @@ void invalidate_array_prototype(LEPUSContext *ctx, LEPUSObject *p) {
         LEPUSObject *p1 =
             LEPUS_VALUE_GET_OBJ(ctx1->class_proto[JS_CLASS_ARRAY]);
         p1->is_std_array_prototype = FALSE;
-        p->is_std_object_prototype = FALSE;
       }
       break;
     }
@@ -4765,7 +4769,7 @@ static force_inline void invalidate_array_prototype_for_property(
 
   if (unlikely(p->is_std_array_prototype)) {
     p->is_std_array_prototype = FALSE;
-  } else if (unlikely(p->is_std_object_prototype)) {
+  } else if (unlikely(p->has_immutable_prototype)) {
     invalidate_array_prototype(ctx, p);
   }
 }
@@ -5651,6 +5655,21 @@ int JS_SetPropertyValue_GC(LEPUSContext *ctx, LEPUSValueConst this_obj,
     JSAtom atom;
     int ret;
   slow_path:
+    if (unlikely(!ctx->no_lepus_strict_mode &&
+                 (LEPUS_IsNull(this_obj) || LEPUS_IsUndefined(this_obj)))) {
+      switch (LEPUS_VALUE_GET_TAG(prop)) {
+        case LEPUS_TAG_INT:
+        case LEPUS_TAG_STRING:
+        case LEPUS_TAG_SYMBOL:
+        case LEPUS_TAG_SEPARABLE_STRING:
+          break;
+        default:
+          LEPUS_ThrowTypeError(ctx, LEPUS_IsNull(this_obj)
+                                        ? "cannot set property of null"
+                                        : "cannot set property of undefined");
+          return -1;
+      }
+    }
     atom = js_value_to_atom_gc(ctx, prop);
     if (unlikely(atom == JS_ATOM_NULL)) {
       return -1;
@@ -10491,6 +10510,10 @@ __exception int js_parse_object_literal_GC(JSParseState *s) {
       emit_u8(s, op_flags | OP_DEFINE_METHOD_ENUMERABLE);
     } else {
       if (js_parse_expect(s, ':')) goto fail;
+      if (name == JS_ATOM_NULL) {
+        /* must be done before evaluating expr */
+        emit_op(s, OP_to_propkey);
+      }
       if (js_parse_assign_expr(s, PF_IN_ACCEPTED)) goto fail;
       if (name == JS_ATOM_NULL) {
         set_object_name_computed(s);
@@ -26971,6 +26994,10 @@ QJS_STATIC void JS_AddIntrinsicBasicObjects_GC(LEPUSContext *ctx) {
 
   ctx->class_proto[JS_CLASS_OBJECT] = JS_NewObjectProtoClassAlloc(
       ctx, LEPUS_NULL, JS_CLASS_OBJECT, countof(js_object_proto_funcs) + 1);
+  if (!LEPUS_IsException(ctx->class_proto[JS_CLASS_OBJECT])) {
+    LEPUS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])
+        ->has_immutable_prototype = TRUE;
+  }
   JS_InitObjectShape_GC_Helper(ctx);
 
   /* 3 properties: constructor, */
@@ -27100,8 +27127,6 @@ void JS_AddIntrinsicBaseObjects_GC(LEPUSContext *ctx) {
                      js_object_funcs, countof(js_object_funcs),
                      js_object_proto_funcs, countof(js_object_proto_funcs),
                      JS_NEW_CTOR_PROTO_EXIST);
-  LEPUS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])
-      ->is_std_object_prototype = TRUE;
 
   /* Function */
   ft.generic_magic = js_function_constructor;

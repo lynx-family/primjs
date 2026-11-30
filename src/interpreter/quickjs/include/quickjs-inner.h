@@ -1859,9 +1859,9 @@ struct LEPUSObject {
      immutable)
   */
   uint8_t is_std_array_prototype : 1;
-  uint8_t is_std_object_prototype : 1;
-  uint8_t tmp_mark : 1; /* used in JS_WriteObjectRec() */
-  uint16_t class_id;    /* see JS_CLASS_x */
+  uint8_t has_immutable_prototype : 1; /* cannot modify the prototype */
+  uint8_t tmp_mark : 1;                /* used in JS_WriteObjectRec() */
+  uint16_t class_id;                   /* see JS_CLASS_x */
   /* byte offsets: 8/8 */
   /* byte offsets: 16/24 */
   JSShape *shape; /* prototype and property names + flag */

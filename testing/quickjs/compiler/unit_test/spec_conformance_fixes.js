@@ -445,3 +445,110 @@ for (const src of [
 ]) {
   check(src, syntax(src), "ok");
 }
+
+// Object.prototype is an immutable prototype exotic object.
+(() => {
+  check("Object.setPrototypeOf(Object.prototype, null)",
+        Object.setPrototypeOf(Object.prototype, null) === Object.prototype,
+        true);
+  check("Reflect.setPrototypeOf(Object.prototype, null)",
+        Reflect.setPrototypeOf(Object.prototype, null), true);
+  check("Object.setPrototypeOf(Object.prototype, obj)",
+        errorName(() => Object.setPrototypeOf(Object.prototype,
+                                              Object.create(null))),
+        "TypeError");
+  check("Reflect.setPrototypeOf(Object.prototype, obj)",
+        Reflect.setPrototypeOf(Object.prototype, Object.create(null)), false);
+  check("Object.prototype.__proto__ = obj",
+        errorName(() => { Object.prototype.__proto__ = Object.create(null); }),
+        "TypeError");
+  // Mutating an index property on Object.prototype must not make its
+  // prototype mutable.
+  Object.prototype[0] = 1;
+  try {
+    check("Object.prototype still immutable after index write",
+          [errorName(() => Object.setPrototypeOf(Object.prototype,
+                                                 Object.create(null))),
+           Reflect.setPrototypeOf(Object.prototype, Object.create(null))],
+          ["TypeError", false]);
+  } finally {
+    delete Object.prototype[0];
+  }
+})();
+
+// Computed property keys in object literals vs assignments.
+(() => {
+  const order = [];
+  const key = { toString() { order.push("key"); return "p"; } };
+  const literal = { [key]: (order.push("value"), 1) };
+  check("object literal computed key order", [order.join(", "), literal.p],
+        ["key, value", 1]);
+
+  let val = "bad";
+  const mutKey = { toString() { val = "ok"; return "p"; } };
+  check("object literal computed key side effect", ({ [mutKey]: val }).p, "ok");
+
+  let fnKeyCalls = 0;
+  const fnKey = { toString() { fnKeyCalls++; return "fn"; } };
+  const objWithFn = { [fnKey]: function() {} };
+  check("object literal computed key fn name",
+        [fnKeyCalls, objWithFn.fn.name], [1, "fn"]);
+
+  order.length = 0;
+  const target = {};
+  target[key] = (order.push("value"), 1);
+  check("assignment computed key order", [order.join(", "), target.p],
+        ["value, key", 1]);
+
+  // Compound assignment evaluates GetValue(lref) (and ToPropertyKey once)
+  // before the right-hand side.
+  order.length = 0;
+  target[key] += (order.push("value"), 2);
+  check("compound assignment computed key order", [order.join(", "), target.p],
+        ["key, value", 3]);
+
+  // Super computed assignment converts key after evaluating RHS.
+  order.length = 0;
+  class Base {}
+  class Sub extends Base {
+    m() {
+      super[key] = (order.push("value"), 4);
+    }
+  }
+  const sub = new Sub();
+  sub.m();
+  check("super assignment computed key order", [order.join(", "), sub.p],
+        ["value, key", 4]);
+
+  // Null/undefined base evaluates RHS first and throws TypeError before
+  // invoking ToPropertyKey.
+  function DummyError() {}
+  for (const base of [null, undefined]) {
+    let threw = "none";
+    try {
+      base[{ toString() { throw new Error("unexpected toString"); } }] =
+          (() => { throw new DummyError(); })();
+    } catch (e) {
+      threw = e instanceof DummyError ? "DummyError" : e.name;
+    }
+    check("nullish base rhs error", threw, "DummyError");
+
+    const log = [];
+    let nullishErr = "none";
+    try {
+      base[{ toString() { log.push("toString"); return "p"; } }] =
+          (log.push("rhs"), 1);
+    } catch (e) {
+      nullishErr = e.name;
+    }
+    check("nullish base skips ToPropertyKey", [log, nullishErr],
+          [["rhs"], "TypeError"]);
+  }
+
+  // Destructuring assignment evaluates source getter before ToPropertyKey.
+  order.length = 0;
+  const dest = {};
+  ({ a: dest[key] } = { get a() { order.push("getter"); return 9; } });
+  check("destructuring assignment computed key order",
+        [order.join(", "), dest.p], ["getter, key", 9]);
+})();

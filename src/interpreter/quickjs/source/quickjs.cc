@@ -5389,7 +5389,7 @@ QJS_HIDE LEPUSValue JS_NewObjectFromShape(LEPUSContext *ctx, JSShape *sh,
   p->gc_header.mark = 0;
   p->class_id = class_id;
   p->is_std_array_prototype = 0;
-  p->is_std_object_prototype = 0;
+  p->has_immutable_prototype = 0;
   p->extensible = TRUE;
   p->free_mark = 0;
   p->is_exotic = 0;
@@ -8195,6 +8195,14 @@ int JS_SetPrototypeInternal(LEPUSContext *ctx, LEPUSValueConst obj,
     return js_proxy_setPrototypeOf(ctx, obj, proto_val, throw_flag);
   sh = p->shape;
   if (sh->proto == proto) return TRUE;
+  if (unlikely(p->has_immutable_prototype)) {
+    if (throw_flag) {
+      LEPUS_ThrowTypeError(ctx, "prototype is immutable");
+      return -1;
+    } else {
+      return FALSE;
+    }
+  }
   if (!p->extensible) {
     if (throw_flag) {
       LEPUS_ThrowTypeError(ctx, "object is not extensible");
@@ -10191,6 +10199,23 @@ int JS_SetPropertyValue(LEPUSContext *ctx, LEPUSValueConst this_obj,
     JSAtom atom;
     int ret;
   slow_path:
+    if (unlikely(!ctx->no_lepus_strict_mode &&
+                 (LEPUS_IsNull(this_obj) || LEPUS_IsUndefined(this_obj)))) {
+      switch (LEPUS_VALUE_GET_TAG(prop)) {
+        case LEPUS_TAG_INT:
+        case LEPUS_TAG_STRING:
+        case LEPUS_TAG_SYMBOL:
+        case LEPUS_TAG_SEPARABLE_STRING:
+          break;
+        default:
+          LEPUS_FreeValue(ctx, prop);
+          LEPUS_FreeValue(ctx, val);
+          LEPUS_ThrowTypeError(ctx, LEPUS_IsNull(this_obj)
+                                        ? "cannot set property of null"
+                                        : "cannot set property of undefined");
+          return -1;
+      }
+    }
     atom = js_value_to_atom(ctx, prop);
     LEPUS_FreeValue(ctx, prop);
     if (unlikely(atom == JS_ATOM_NULL)) {
@@ -21238,6 +21263,10 @@ QJS_STATIC __exception int js_parse_object_literal(JSParseState *s) {
       emit_u8(s, op_flags | OP_DEFINE_METHOD_ENUMERABLE);
     } else {
       if (js_parse_expect(s, ':')) goto fail;
+      if (name == JS_ATOM_NULL) {
+        /* must be done before evaluating expr */
+        emit_op(s, OP_to_propkey);
+      }
       if (js_parse_assign_expr(s, PF_IN_ACCEPTED)) goto fail;
       if (name == JS_ATOM_NULL) {
         set_object_name_computed(s);
@@ -22205,11 +22234,7 @@ __exception int get_lvalue(JSParseState *s, int *popcode, int *pscope,
           opcode = OP_get_ref_value;
         }
         break;
-      case OP_get_array_el:
-        emit_op(s, OP_to_propkey2);
-        break;
-      case OP_get_super_value:
-        emit_op(s, OP_to_propkey);
+      default:
         break;
     }
   }
@@ -23921,6 +23946,9 @@ __exception int js_parse_cond_expr(JSParseState *s, int parse_flags) {
   return 0;
 }
 
+static void emit_return_internal(JSParseState *s, BOOL hasval,
+                                 BOOL await_async_gen);
+
 /* allowed parse_flags: PF_IN_ACCEPTED */
 __exception int js_parse_assign_expr(JSParseState *s, int parse_flags) {
   int opcode, op, scope;
@@ -23952,7 +23980,7 @@ __exception int js_parse_assign_expr(JSParseState *s, int parse_flags) {
     }
     if (s->cur_func->func_kind == JS_FUNC_ASYNC_GENERATOR) {
       int label_loop, label_return, label_next;
-      int label_return1, label_yield, label_throw, label_throw1;
+      int label_return1, label_return2, label_yield, label_throw, label_throw1;
       int label_throw2;
 
       if (is_star) {
@@ -23973,7 +24001,6 @@ __exception int js_parse_assign_expr(JSParseState *s, int parse_flags) {
         emit_op(s, OP_await);
         emit_op(s, OP_iterator_get_value_done);
         label_next = emit_goto(s, OP_if_true, -1); /* end of loop */
-        emit_op(s, OP_await);
         emit_label(s, label_yield);
         emit_op(s, OP_async_yield_star);
         emit_op(s, OP_dup);
@@ -23994,15 +24021,17 @@ __exception int js_parse_assign_expr(JSParseState *s, int parse_flags) {
         label_return1 = emit_goto(s, OP_if_true, -1);
         emit_op(s, OP_await);
         emit_op(s, OP_iterator_get_value_done);
-        /* XXX: the spec does not indicate that an await should be
-           performed in case done = true, but the tests assume it */
         emit_goto(s, OP_if_false, label_yield);
+        label_return2 = emit_goto(s, OP_goto, -1);
 
         emit_label(s, label_return1);
+        emit_op(s, OP_await);
+
+        emit_label(s, label_return2);
         emit_op(s, OP_nip);
         emit_op(s, OP_nip);
         emit_op(s, OP_nip);
-        emit_return(s, TRUE);
+        emit_return_internal(s, TRUE, FALSE);
 
         /* throw handling */
         emit_label(s, label_throw);
@@ -24012,9 +24041,6 @@ __exception int js_parse_assign_expr(JSParseState *s, int parse_flags) {
         emit_op(s, OP_await);
         emit_op(s, OP_iterator_get_value_done);
         emit_goto(s, OP_if_false, label_yield);
-        /* XXX: the spec does not indicate that an await should be
-           performed in case done = true, but the tests assume it */
-        emit_op(s, OP_await);
         emit_goto(s, OP_goto, label_next);
         /* close the iterator and throw a type error exception */
         emit_label(s, label_throw1);
@@ -24187,7 +24213,8 @@ __exception int emit_break(JSParseState *s, JSAtom name, int is_cont) {
 }
 
 /* execute the finally blocks before return */
-void emit_return(JSParseState *s, BOOL hasval) {
+static void emit_return_internal(JSParseState *s, BOOL hasval,
+                                 BOOL await_async_gen) {
   BlockEnv *top;
   int drop_count;
 
@@ -24256,13 +24283,18 @@ void emit_return(JSParseState *s, BOOL hasval) {
   } else if (s->cur_func->func_kind != JS_FUNC_NORMAL) {
     if (!hasval) {
       emit_op(s, OP_undefined);
-    } else if (s->cur_func->func_kind == JS_FUNC_ASYNC_GENERATOR) {
+    } else if (await_async_gen &&
+               s->cur_func->func_kind == JS_FUNC_ASYNC_GENERATOR) {
       emit_op(s, OP_await);
     }
     emit_op(s, OP_return_async);
   } else {
     emit_op(s, hasval ? OP_return : OP_return_undef);
   }
+}
+
+void emit_return(JSParseState *s, BOOL hasval) {
+  emit_return_internal(s, hasval, TRUE);
 }
 
 #define DECL_MASK_FUNC (1 << 0) /* allow normal function declaration */
@@ -26124,6 +26156,7 @@ QJS_STATIC LEPUSValue js_build_module_ns(LEPUSContext *ctx, LEPUSModuleDef *m) {
                             LEPUS_AtomToString(ctx, JS_ATOM_Module), 0);
 
   p->extensible = FALSE;
+  p->has_immutable_prototype = TRUE;
   return obj;
 fail:
   if (!ctx->gc_enable) {
@@ -50197,6 +50230,10 @@ QJS_STATIC void JS_AddIntrinsicBasicObjects(LEPUSContext *ctx) {
 
   ctx->class_proto[JS_CLASS_OBJECT] = JS_NewObjectProtoClassAlloc(
       ctx, LEPUS_NULL, JS_CLASS_OBJECT, countof(js_object_proto_funcs) + 1);
+  if (!LEPUS_IsException(ctx->class_proto[JS_CLASS_OBJECT])) {
+    LEPUS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])
+        ->has_immutable_prototype = TRUE;
+  }
 
   /* 3 properties: constructor, */
   /* 2 more properties: caller and arguments */
