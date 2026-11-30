@@ -1236,9 +1236,9 @@ void CheckObjectRt(LEPUSRuntime *rt, LEPUSValue obj);
 
 static inline LEPUSValue LEPUS_DupValue(LEPUSContext *ctx, LEPUSValueConst v) {
   if (LEPUS_VALUE_HAS_REF_COUNT(v)) {
+    CheckObjectCtx(ctx, v);
     LEPUSRefCountHeader *p = (LEPUSRefCountHeader *)LEPUS_VALUE_GET_PTR(v);
     p->ref_count++;
-    CheckObjectCtx(ctx, v);
   }
   return (LEPUSValue)v;
 }
@@ -1257,9 +1257,9 @@ void LEPUS_SetVirtualStackSize(LEPUSContext *ctx, uint32_t stack_size);
 
 static inline LEPUSValue LEPUS_DupValueRT(LEPUSRuntime *rt, LEPUSValueConst v) {
   if (LEPUS_VALUE_HAS_REF_COUNT(v)) {
+    CheckObjectRt(rt, v);
     LEPUSRefCountHeader *p = (LEPUSRefCountHeader *)LEPUS_VALUE_GET_PTR(v);
     p->ref_count++;
-    CheckObjectRt(rt, v);
   }
   return (LEPUSValue)v;
 }
