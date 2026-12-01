@@ -50135,209 +50135,435 @@ QJS_STATIC LEPUSValue js_Date_UTC(LEPUSContext *ctx, LEPUSValueConst this_val,
   return LEPUS_NewFloat64(ctx, set_date_fields(fields, 0));
 }
 
-QJS_STATIC void string_skip_spaces(JSString *sp, int *pp) {
-  while (*pp < sp->len && string_get(sp, *pp) == ' ') *pp += 1;
-}
+/* Date string parsing */
 
-QJS_STATIC void string_skip_non_spaces(JSString *sp, int *pp) {
-  while (*pp < sp->len && string_get(sp, *pp) != ' ') *pp += 1;
-}
-
-/* parse a numeric field */
-QJS_STATIC int string_get_field(JSString *sp, int *pp, int64_t *pval) {
-  int64_t v = 0;
-  int c, p = *pp;
-
-  /* skip non digits, should only skip spaces? */
-  while (p < sp->len) {
-    c = string_get(sp, p);
-    if (c >= '0' && c <= '9') break;
-    p++;
+static BOOL string_skip_char(const uint8_t *sp, int *pp, int c) {
+  if (sp[*pp] == c) {
+    *pp += 1;
+    return TRUE;
+  } else {
+    return FALSE;
   }
-  if (p >= sp->len) return -1;
-  while (p < sp->len) {
-    c = string_get(sp, p);
-    if (!(c >= '0' && c <= '9')) break;
+}
+
+/* skip spaces, update offset, return next char */
+static int string_skip_spaces(const uint8_t *sp, int *pp) {
+  int c;
+  while ((c = sp[*pp]) == ' ') *pp += 1;
+  return c;
+}
+
+/* skip dashes dots and commas */
+static int string_skip_separators(const uint8_t *sp, int *pp) {
+  int c;
+  while ((c = sp[*pp]) == '-' || c == '/' || c == '.' || c == ',') *pp += 1;
+  return c;
+}
+
+/* skip a word, stop on spaces, digits and separators, update offset */
+static int string_skip_until(const uint8_t *sp, int *pp, const char *stoplist) {
+  int c;
+  while (!strchr(stoplist, c = sp[*pp])) *pp += 1;
+  return c;
+}
+
+/* parse a numeric field (max_digits = 0 -> no maximum) */
+static BOOL string_get_digits(const uint8_t *sp, int *pp, int *pval,
+                              int min_digits, int max_digits) {
+  int v = 0;
+  int c, p = *pp, p_start;
+
+  p_start = p;
+  while ((c = sp[p]) >= '0' && c <= '9') {
+    /* arbitrary limit to 9 digits */
+    if (v >= 100000000) return FALSE;
     v = v * 10 + c - '0';
     p++;
+    if (p - p_start == max_digits) break;
   }
+  if (p - p_start < min_digits) return FALSE;
   *pval = v;
   *pp = p;
-  return 0;
+  return TRUE;
 }
 
-/* parse a fixed width numeric field */
-QJS_STATIC int string_get_digits(JSString *sp, int *pp, int n, int64_t *pval) {
-  int64_t v = 0;
-  int i, c, p = *pp;
+static BOOL string_get_milliseconds(const uint8_t *sp, int *pp, int *pval) {
+  /* parse optional fractional part as milliseconds and truncate. */
+  /* spec does not indicate which rounding should be used */
+  int mul = 100, ms = 0, c, p_start, p = *pp;
 
-  for (i = 0; i < n; i++) {
-    if (p >= sp->len) return -1;
-    c = string_get(sp, p);
-    if (!(c >= '0' && c <= '9')) return -1;
-    v = v * 10 + c - '0';
+  c = sp[p];
+  if (c == '.' || c == ',') {
+    p++;
+    p_start = p;
+    while ((c = sp[p]) >= '0' && c <= '9') {
+      ms += (c - '0') * mul;
+      mul /= 10;
+      p++;
+      if (p - p_start == 9) break;
+    }
+    if (p > p_start) {
+      /* only consume the separator if digits are present */
+      *pval = ms;
+      *pp = p;
+    }
+  }
+  return TRUE;
+}
+
+static uint8_t upper_ascii(uint8_t c) {
+  return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
+}
+
+static BOOL string_get_tzoffset(const uint8_t *sp, int *pp, int *tzp,
+                                BOOL strict) {
+  int tz = 0, sgn, hh, mm, p = *pp;
+
+  sgn = sp[p++];
+  if (sgn == '+' || sgn == '-') {
+    int n = p;
+    if (!string_get_digits(sp, &p, &hh, 1, 0)) return FALSE;
+    n = p - n;
+    if (strict && n != 2 && n != 4) return FALSE;
+    while (n > 4) {
+      n -= 2;
+      hh /= 100;
+    }
+    if (n > 2) {
+      mm = hh % 100;
+      hh = hh / 100;
+    } else {
+      mm = 0;
+      if (string_skip_char(sp, &p, ':')) {
+        /* optional separator */
+        if (!string_get_digits(sp, &p, &mm, 2, 2)) return FALSE;
+      } else {
+        if (strict) return FALSE; /* [+-]HH is not accepted in strict mode */
+      }
+    }
+    if (hh > 23 || mm > 59) return FALSE;
+    tz = hh * 60 + mm;
+    if (sgn != '+') tz = -tz;
+  } else if (sgn != 'Z') {
+    return FALSE;
+  }
+  *pp = p;
+  *tzp = tz;
+  return TRUE;
+}
+
+static BOOL string_match(const uint8_t *sp, int *pp, const char *s) {
+  int p = *pp;
+  while (*s != '\0') {
+    if (upper_ascii(sp[p]) != upper_ascii(*s++)) return FALSE;
     p++;
   }
-  *pval = v;
   *pp = p;
-  return 0;
+  return TRUE;
 }
 
-/* parse a signed numeric field */
-QJS_STATIC int string_get_signed_field(JSString *sp, int *pp, int64_t *pval) {
-  int sgn, res;
-
-  if (*pp >= sp->len) return -1;
-
-  sgn = string_get(sp, *pp);
-  if (sgn == '-' || sgn == '+') *pp += 1;
-
-  res = string_get_field(sp, pp, pval);
-  if (res == 0 && sgn == '-') *pval = -*pval;
-  return res;
-}
-
-QJS_STATIC int find_abbrev(JSString *sp, int p, const char *list, int count) {
+static int find_abbrev(const uint8_t *sp, int p, const char *list, int count) {
   int n, i;
 
-  if (p + 3 <= sp->len) {
-    for (n = 0; n < count; n++) {
-      for (i = 0; i < 3; i++) {
-        if (string_get(sp, p + i) != month_names[n * 3 + i]) goto next;
-      }
-      return n;
-    next:;
+  for (n = 0; n < count; n++) {
+    for (i = 0;; i++) {
+      if (upper_ascii(sp[p + i]) != upper_ascii(list[n * 3 + i])) break;
+      if (i == 2) return n;
     }
   }
   return -1;
 }
 
-QJS_STATIC int string_get_month(JSString *sp, int *pp, int64_t *pval) {
+static BOOL string_get_month(const uint8_t *sp, int *pp, int *pval) {
   int n;
 
-  string_skip_spaces(sp, pp);
   n = find_abbrev(sp, *pp, month_names, 12);
-  if (n < 0) return -1;
+  if (n < 0) return FALSE;
 
-  *pval = n;
+  *pval = n + 1;
   *pp += 3;
-  return 0;
+  return TRUE;
+}
+
+/* parse toISOString format */
+static BOOL js_date_parse_isostring(const uint8_t *sp, int fields[9],
+                                    BOOL *is_local) {
+  int sgn, i, p = 0;
+
+  /* initialize fields to the beginning of the Epoch */
+  for (i = 0; i < 9; i++) {
+    fields[i] = (i == 2);
+  }
+  *is_local = FALSE;
+
+  /* year is either yyyy digits or [+-]yyyyyy */
+  sgn = sp[p];
+  if (sgn == '-' || sgn == '+') {
+    p++;
+    if (!string_get_digits(sp, &p, &fields[0], 6, 6)) return FALSE;
+    if (sgn == '-') {
+      if (fields[0] == 0) return FALSE;  // reject -000000
+      fields[0] = -fields[0];
+    }
+  } else {
+    if (!string_get_digits(sp, &p, &fields[0], 4, 4)) return FALSE;
+  }
+  if (string_skip_char(sp, &p, '-')) {
+    if (!string_get_digits(sp, &p, &fields[1], 2, 2)) /* month */
+      return FALSE;
+    if (fields[1] < 1) return FALSE;
+    fields[1] -= 1;
+    if (string_skip_char(sp, &p, '-')) {
+      if (!string_get_digits(sp, &p, &fields[2], 2, 2)) /* day */
+        return FALSE;
+      if (fields[2] < 1) return FALSE;
+    }
+  }
+  if (string_skip_char(sp, &p, 'T')) {
+    *is_local = TRUE;
+    if (!string_get_digits(sp, &p, &fields[3], 2, 2) /* hour */
+        || !string_skip_char(sp, &p, ':') ||
+        !string_get_digits(sp, &p, &fields[4], 2, 2)) { /* minute */
+      fields[3] = 100;  // reject unconditionally
+      return TRUE;
+    }
+    if (string_skip_char(sp, &p, ':')) {
+      if (!string_get_digits(sp, &p, &fields[5], 2, 2)) /* second */
+        return FALSE;
+      string_get_milliseconds(sp, &p, &fields[6]);
+    }
+  }
+  /* parse the time zone offset if present: [+-]HH:mm or [+-]HHmm */
+  if (sp[p]) {
+    *is_local = FALSE;
+    if (!string_get_tzoffset(sp, &p, &fields[8], TRUE)) return FALSE;
+  }
+  /* error if extraneous characters */
+  return sp[p] == '\0';
+}
+
+static struct {
+  char name[6];
+  int16_t offset;
+} const js_tzabbr[] = {
+    {"GMT", 0},         // Greenwich Mean Time
+    {"UTC", 0},         // Coordinated Universal Time
+    {"UT", 0},          // Universal Time
+    {"Z", 0},           // Zulu Time
+    {"EDT", -4 * 60},   // Eastern Daylight Time
+    {"EST", -5 * 60},   // Eastern Standard Time
+    {"CDT", -5 * 60},   // Central Daylight Time
+    {"CST", -6 * 60},   // Central Standard Time
+    {"MDT", -6 * 60},   // Mountain Daylight Time
+    {"MST", -7 * 60},   // Mountain Standard Time
+    {"PDT", -7 * 60},   // Pacific Daylight Time
+    {"PST", -8 * 60},   // Pacific Standard Time
+    {"WET", +0 * 60},   // Western European Time
+    {"WEST", +1 * 60},  // Western European Summer Time
+    {"CET", +1 * 60},   // Central European Time
+    {"CEST", +2 * 60},  // Central European Summer Time
+    {"EET", +2 * 60},   // Eastern European Time
+    {"EEST", +3 * 60},  // Eastern European Summer Time
+};
+
+static BOOL string_get_tzabbr(const uint8_t *sp, int *pp, int *offset) {
+  for (size_t i = 0; i < countof(js_tzabbr); i++) {
+    if (string_match(sp, pp, js_tzabbr[i].name)) {
+      *offset = js_tzabbr[i].offset;
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+/* parse toString, toUTCString and other formats */
+static BOOL js_date_parse_otherstring(const uint8_t *sp, int fields[9],
+                                      BOOL *is_local) {
+  int c, i, val, p = 0, p_start;
+  int num[3];
+  BOOL has_year = FALSE;
+  BOOL has_mon = FALSE;
+  BOOL has_time = FALSE;
+  int num_index = 0;
+
+  /* initialize fields to the beginning of 2001-01-01 */
+  fields[0] = 2001;
+  fields[1] = 1;
+  fields[2] = 1;
+  for (i = 3; i < 9; i++) {
+    fields[i] = 0;
+  }
+  *is_local = TRUE;
+
+  while (string_skip_spaces(sp, &p)) {
+    p_start = p;
+    if ((c = sp[p]) == '+' || c == '-') {
+      if (has_time && string_get_tzoffset(sp, &p, &fields[8], FALSE)) {
+        *is_local = FALSE;
+      } else {
+        p++;
+        if (string_get_digits(sp, &p, &val, 1, 0)) {
+          if (c == '-') {
+            if (val == 0) return FALSE;
+            val = -val;
+          }
+          fields[0] = val;
+          has_year = TRUE;
+        }
+      }
+    } else if (string_get_digits(sp, &p, &val, 1, 0)) {
+      if (string_skip_char(sp, &p, ':')) {
+        /* time part */
+        fields[3] = val;
+        if (!string_get_digits(sp, &p, &fields[4], 1, 2)) return FALSE;
+        if (string_skip_char(sp, &p, ':')) {
+          if (!string_get_digits(sp, &p, &fields[5], 1, 2)) return FALSE;
+          string_get_milliseconds(sp, &p, &fields[6]);
+        }
+        has_time = TRUE;
+        if ((sp[p] == '+' || sp[p] == '-') &&
+            string_get_tzoffset(sp, &p, &fields[8], FALSE)) {
+          *is_local = FALSE;
+        }
+      } else {
+        if (p - p_start > 2 && !has_year) {
+          fields[0] = val;
+          has_year = TRUE;
+        } else if ((val < 1 || val > 31) && !has_year) {
+          fields[0] = val + (val < 100) * 1900 + (val < 50) * 100;
+          has_year = TRUE;
+        } else {
+          if (num_index == 3) return FALSE;
+          num[num_index++] = val;
+        }
+      }
+    } else if (string_get_month(sp, &p, &fields[1])) {
+      has_mon = TRUE;
+      string_skip_until(sp, &p, "0123456789 -/(");
+    } else if (has_time && string_match(sp, &p, "PM")) {
+      if (fields[3] < 12) fields[3] += 12;
+      continue;
+    } else if (has_time && string_match(sp, &p, "AM")) {
+      if (fields[3] == 12) fields[3] -= 12;
+      continue;
+    } else if (string_get_tzabbr(sp, &p, &fields[8])) {
+      *is_local = FALSE;
+      continue;
+    } else if (c == '(') { /* skip parenthesized phrase */
+      int level = 0;
+      while ((c = sp[p]) != '\0') {
+        p++;
+        level += (c == '(');
+        level -= (c == ')');
+        if (!level) break;
+      }
+      if (level > 0) return FALSE;
+    } else if (c == ')') {
+      return FALSE;
+    } else {
+      if (has_year + has_mon + has_time + num_index) return FALSE;
+      /* skip a word */
+      string_skip_until(sp, &p, " -/(");
+    }
+    string_skip_separators(sp, &p);
+  }
+  if (num_index + has_year + has_mon > 3) return FALSE;
+
+  switch (num_index) {
+    case 0:
+      if (!has_year) return FALSE;
+      break;
+    case 1:
+      if (has_mon)
+        fields[2] = num[0];
+      else
+        fields[1] = num[0];
+      break;
+    case 2:
+      if (has_year) {
+        fields[1] = num[0];
+        fields[2] = num[1];
+      } else if (has_mon) {
+        fields[0] = num[1] + (num[1] < 100) * 1900 + (num[1] < 50) * 100;
+        fields[2] = num[0];
+      } else {
+        fields[1] = num[0];
+        fields[2] = num[1];
+      }
+      break;
+    case 3:
+      fields[0] = num[2] + (num[2] < 100) * 1900 + (num[2] < 50) * 100;
+      fields[1] = num[0];
+      fields[2] = num[1];
+      break;
+    default:
+      return FALSE;
+  }
+  if (fields[1] < 1 || fields[2] < 1) return FALSE;
+  fields[1] -= 1;
+  return TRUE;
+}
+
+QJS_HIDE double js_date_parse_string(const JSString *sp) {
+  int fields[9];
+  double fields1[9];
+  int i, c;
+  uint8_t buf[128];
+  BOOL is_local;
+
+  /* convert the string as a byte array */
+  for (i = 0; i < (int)sp->len && i < (int)countof(buf) - 1; i++) {
+    c = string_get(sp, i);
+    if (c == 0 || c > 255) c = (c == 0x2212) ? '-' : 'x';
+    buf[i] = c;
+  }
+  buf[i] = '\0';
+  if (js_date_parse_isostring(buf, fields, &is_local) ||
+      js_date_parse_otherstring(buf, fields, &is_local)) {
+    static int const field_max[6] = {0, 11, 31, 24, 59, 59};
+    BOOL valid = TRUE;
+    /* check field maximum values */
+    for (i = 1; i < 6; i++) {
+      if (fields[i] > field_max[i]) valid = FALSE;
+    }
+    /* special case 24:00:00.000 */
+    if (fields[3] == 24 && (fields[4] | fields[5] | fields[6])) valid = FALSE;
+    if (valid) {
+      int dst_mode = 0;
+      for (i = 0; i < 7; i++) fields1[i] = fields[i];
+      if (is_local) {
+        struct tm info {};
+        info.tm_year = fields[0] - 1900;
+        info.tm_mon = fields[1];
+        info.tm_mday = fields[2];
+        info.tm_hour = fields[3];
+        info.tm_min = fields[4];
+        info.tm_sec = fields[5];
+        // Request DST so mktime resolves ambiguous fall-back times to the
+        // earlier (DST) offset and skipped spring-forward times to the
+        // pre-transition (standard) offset, matching ECMA-262 UTC(t). Check the
+        // return value because glibc returns (time_t)-1 and leaves tm_isdst
+        // untouched as 1 for timezones/dates without active DST.
+        info.tm_isdst = 1;
+        if (mktime(&info) != (time_t)-1) {
+          dst_mode = info.tm_isdst == 1 ? 1 : 2;  // 1: dst, 2: no dst
+        }
+      }
+      return set_date_fields(fields1, is_local, dst_mode) - fields[8] * 60000;
+    }
+  }
+  return LEPUS_FLOAT64_NAN;
 }
 
 QJS_STATIC LEPUSValue js_Date_parse(LEPUSContext *ctx, LEPUSValueConst this_val,
                                     int argc, LEPUSValueConst *argv) {
   // parse(s)
-  LEPUSValue s, rv;
-  int64_t fields[] = {0, 1, 1, 0, 0, 0, 0};
-  double fields1[7];
-  int64_t tz, hh, mm;
-  double d;
-  int p, i, c, sgn;
-  JSString *sp;
-  BOOL is_local = FALSE;  //  date-time forms are interpreted as a local time
-
-  rv = LEPUS_NAN;
-
-  struct tm info {};
-  time_t t;
-  int dst_mode = 0;
-
-  s = JS_ToString_RC(ctx, argv[0]);
+  LEPUSValue s = JS_ToString_RC(ctx, argv[0]);
   if (LEPUS_IsException(s)) return LEPUS_EXCEPTION;
 
-  sp = LEPUS_VALUE_GET_STRING(s);
-  p = 0;
-  if (p < sp->len &&
-      (((c = string_get(sp, p)) >= '0' && c <= '9') || c == '+' || c == '-')) {
-    /* ISO format */
-    /* year field can be negative */
-    /* XXX: could be stricter */
-    if (string_get_signed_field(sp, &p, &fields[0])) goto done;
-
-    for (i = 1; i < 6; i++) {
-      if (string_get_field(sp, &p, &fields[i])) break;
-    }
-    is_local = (i > 3);  // more than 3 fields -> date-time form
-    if (i == 6 && p < sp->len && string_get(sp, p) == '.') {
-      /* parse milliseconds as a fractional part, round to nearest */
-      /* XXX: the spec does not indicate which rounding should be used */
-      int mul = 1000, ms = 0;
-      while (++p < sp->len) {
-        int c = string_get(sp, p);
-        if (!(c >= '0' && c <= '9')) break;
-        if (mul == 1 && c >= '5') ms += 1;
-        ms += (c - '0') * (mul /= 10);
-      }
-      fields[6] = ms;
-    }
-    fields[1] -= 1;
-
-    /* parse the time zone offset if present: [+-]HH:mm */
-    tz = 0;
-    if (p < sp->len &&
-        ((sgn = string_get(sp, p)) == '+' || sgn == '-' || sgn == 'Z')) {
-      if (sgn != 'Z') {
-        if (string_get_field(sp, &p, &hh)) goto done;
-        if (string_get_field(sp, &p, &mm)) goto done;
-        tz = hh * 60 + mm;
-        if (sgn == '-') tz = -tz;
-      }
-      is_local = FALSE;  // UTC offset representation, use offset
-    }
-  } else {
-    /* toString or toUTCString format */
-    /* skip the day of the week */
-    string_skip_non_spaces(sp, &p);
-    string_skip_spaces(sp, &p);
-    if (p >= sp->len) goto done;
-    c = string_get(sp, p);
-    if (c >= '0' && c <= '9') {
-      /* day of month first */
-      if (string_get_field(sp, &p, &fields[2])) goto done;
-      if (string_get_month(sp, &p, &fields[1])) goto done;
-    } else {
-      /* month first */
-      if (string_get_month(sp, &p, &fields[1])) goto done;
-      if (string_get_field(sp, &p, &fields[2])) goto done;
-    }
-    string_skip_spaces(sp, &p);
-    if (string_get_signed_field(sp, &p, &fields[0])) goto done;
-
-    /* hour, min, seconds */
-    for (i = 0; i < 3; i++) {
-      if (string_get_field(sp, &p, &fields[3 + i])) goto done;
-    }
-    // XXX: parse optional milliseconds?
-
-    /* parse the time zone offset if present: [+-]HHmm */
-    tz = 0;
-    for (tz = 0; p < sp->len; p++) {
-      sgn = string_get(sp, p);
-      if (sgn == '+' || sgn == '-') {
-        p++;
-        if (string_get_digits(sp, &p, 2, &hh)) goto done;
-        if (string_get_digits(sp, &p, 2, &mm)) goto done;
-        tz = hh * 60 + mm;
-        if (sgn == '-') tz = -tz;
-        break;
-      }
-    }
-  }
-  for (i = 0; i < 7; i++) fields1[i] = fields[i];
-  info.tm_year = fields[0] - 1900;
-  info.tm_mon = fields[1];
-  info.tm_mday = fields[2];
-  info.tm_hour = fields[3];
-  info.tm_min = 0;
-  info.tm_isdst = 1;
-  t = mktime(&info);
-  dst_mode = info.tm_isdst == 1 ? 1 : 2;  // 1: dst, 2: no dst
-  d = set_date_fields(fields1, is_local, dst_mode) - tz * 60000;
-  rv = __JS_NewFloat64(ctx, d);
-
-done:
+  double d = js_date_parse_string(LEPUS_VALUE_GET_STRING(s));
   LEPUS_FreeValue(ctx, s);
-  return rv;
+  return isnan(d) ? LEPUS_NAN : __JS_NewFloat64(ctx, d);
 }
 
 QJS_STATIC LEPUSValue js_Date_now(LEPUSContext *ctx, LEPUSValueConst this_val,

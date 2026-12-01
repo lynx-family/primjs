@@ -120,11 +120,9 @@ test/built-ins/BigInt/prototype/valueOf/cross-realm.js:10: TypeError: $262.creat
 test/built-ins/Boolean/proto-from-ctor-realm.js:23: TypeError: $262.createRealm is not a function
 test/built-ins/DataView/proto-from-ctor-realm-sab.js:25: TypeError: $262.createRealm is not a function
 test/built-ins/DataView/proto-from-ctor-realm.js:24: TypeError: $262.createRealm is not a function
-test/built-ins/Date/parse/year-zero.js:13: Test262Error: reject minus zero as extended year Expected SameValue(«-62159440500000», «NaN») to be true
 test/built-ins/Date/proto-from-ctor-realm-one.js:25: TypeError: $262.createRealm is not a function
 test/built-ins/Date/proto-from-ctor-realm-two.js:25: TypeError: $262.createRealm is not a function
 test/built-ins/Date/proto-from-ctor-realm-zero.js:24: TypeError: $262.createRealm is not a function
-test/built-ins/Date/year-zero.js:13: Test262Error: reject minus zero as extended year Expected SameValue(«-62159440500000», «NaN») to be true
 test/built-ins/Error/proto-from-ctor-realm.js:23: TypeError: $262.createRealm is not a function
 test/built-ins/FinalizationRegistry/gc-has-one-chance-to-call-cleanupCallback.js:61: TypeError: $DONE() not called
 test/built-ins/FinalizationRegistry/proto-from-ctor-realm.js:31: TypeError: $262.createRealm is not a function
