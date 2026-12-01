@@ -10920,6 +10920,12 @@ int js_parse_destructing_element_GC(JSParseState *s, int tok, int is_arg,
     push_break_entry(s->cur_func, &block_env, JS_ATOM_NULL, -1, -1, 2);
     block_env.has_iterator = TRUE;
     emit_op(s, OP_for_of_start);
+    if (s->cur_func->func_kind == JS_FUNC_GENERATOR ||
+        s->cur_func->func_kind == JS_FUNC_ASYNC_GENERATOR) {
+      block_env.label_iter = new_label(s);
+      if (block_env.label_iter < 0) return -1;
+      emit_label(s, block_env.label_iter);
+    }
     has_spread = FALSE;
     while (s->token.val != ']') {
       /* get the next value */
@@ -11896,6 +11902,8 @@ static void push_break_entry(JSFunctionDef *fd, BlockEnv *be, JSAtom label_name,
   be->label_cont = label_cont;
   be->drop_count = drop_count;
   be->label_finally = -1;
+  be->label_catch = -1;
+  be->label_iter = -1;
   be->scope_level = fd->scope_level;
   be->has_iterator = FALSE;
 }
@@ -12094,6 +12102,7 @@ static __exception int js_parse_for_in_of(JSParseState *s, int label_name,
     /* Keep the GC parser in sync with quickjs.cc: the RHS expression may
        yield before the iterator record exists on the stack. */
     break_entry.has_iterator = TRUE;
+    break_entry.label_iter = label_cont;
     break_entry.drop_count = 3;
     /* on stack: enum_rec */
   } else {
@@ -12613,11 +12622,15 @@ static __exception int js_parse_statement_or_decl(JSParseState *s,
       label_catch2 = new_label(s);
       label_finally = new_label(s);
       label_end = new_label(s);
+      if (label_catch < 0 || label_catch2 < 0 || label_finally < 0 ||
+          label_end < 0)
+        goto fail;
 
       emit_goto(s, OP_catch, label_catch);
 
       push_break_entry(s->cur_func, &block_env, JS_ATOM_NULL, -1, -1, 1);
       block_env.label_finally = label_finally;
+      block_env.label_catch = label_catch;
 
       set_eval_ret_undefined(s);
       if (js_parse_block(s)) goto fail;
@@ -12679,6 +12692,7 @@ static __exception int js_parse_statement_or_decl(JSParseState *s,
         push_scope(s); /* catch block */
         push_break_entry(s->cur_func, &block_env, JS_ATOM_NULL, -1, -1, 1);
         block_env.label_finally = label_finally;
+        block_env.label_catch = label_catch2;
 
         /* the completion value of an empty catch block is undefined */
         set_eval_ret_undefined(s);

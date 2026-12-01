@@ -211,6 +211,56 @@ TEST_F(BytecodeOptStress, SingleInstruction) {
   EXPECT_EQ(EvalInt("(function() { return 7; })()"), 7);
 }
 
+// return() at a yield inside an expression under try/finally
+TEST_F(BytecodeOptStress, GeneratorReturnAtYieldInExpression) {
+  std::string code = R"(
+    (function() {
+      let log = "";
+      function* g() {
+        try {
+        } finally {
+          L: try {
+            1000 + (7 + (yield 1));
+          } finally {
+            break L;
+          }
+          log += "a";
+        }
+        log += "b";
+      }
+      const it = g();
+      it.next();
+      const r = it.return(2);
+      return log === "ab" && r.done && r.value === undefined ? 1 : 0;
+    })()
+  )";
+  EXPECT_EQ(EvalInt(code), 1);
+}
+
+// return() at a yield with many operands below it: the code that removes them
+// is longer than a short jump over the return path can reach
+TEST_F(BytecodeOptStress, GeneratorReturnWithManyOperands) {
+  std::ostringstream oss;
+  oss << "(function() {\n";
+  oss << "  const f = (...a) => a.length;\n";
+  oss << "  let log = \"\";\n";
+  oss << "  function* g() {\n";
+  oss << "    try { f(";
+  for (int i = 0; i < 125; i++) oss << "0, ";
+  oss << "yield 1); } finally { log += \"f\"; }\n";
+  oss << "  }\n";
+  oss << "  let it = g();\n";
+  oss << "  it.next();\n";
+  oss << "  const done = it.next().done;\n";
+  oss << "  it = g();\n";
+  oss << "  it.next();\n";
+  oss << "  const r = it.return(2);\n";
+  oss << "  return done && r.done && r.value === 2 && log === \"ff\" ? 1 : "
+         "0;\n";
+  oss << "})()";
+  EXPECT_EQ(EvalInt(oss.str()), 1);
+}
+
 // Test short-circuit patterns (&&, ||) heavily
 TEST_F(BytecodeOptStress, ShortCircuitHeavy) {
   std::ostringstream oss;

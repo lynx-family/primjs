@@ -22752,6 +22752,12 @@ QJS_STATIC int js_parse_destructing_element(JSParseState *s, int tok,
     push_break_entry(s->cur_func, &block_env, JS_ATOM_NULL, -1, -1, 2);
     block_env.has_iterator = TRUE;
     emit_op(s, OP_for_of_start);
+    if (s->cur_func->func_kind == JS_FUNC_GENERATOR ||
+        s->cur_func->func_kind == JS_FUNC_ASYNC_GENERATOR) {
+      block_env.label_iter = new_label(s);
+      if (block_env.label_iter < 0) return -1;
+      emit_label(s, block_env.label_iter);
+    }
     has_spread = FALSE;
     while (s->token.val != ']') {
       /* get the next value */
@@ -23947,7 +23953,7 @@ __exception int js_parse_cond_expr(JSParseState *s, int parse_flags) {
 }
 
 static void emit_return_internal(JSParseState *s, BOOL hasval,
-                                 BOOL await_async_gen);
+                                 BOOL await_async_gen, BOOL after_yield);
 
 /* allowed parse_flags: PF_IN_ACCEPTED */
 __exception int js_parse_assign_expr(JSParseState *s, int parse_flags) {
@@ -24031,7 +24037,7 @@ __exception int js_parse_assign_expr(JSParseState *s, int parse_flags) {
         emit_op(s, OP_nip);
         emit_op(s, OP_nip);
         emit_op(s, OP_nip);
-        emit_return_internal(s, TRUE, FALSE);
+        emit_return_internal(s, TRUE, FALSE, TRUE);
 
         /* throw handling */
         emit_label(s, label_throw);
@@ -24063,7 +24069,7 @@ __exception int js_parse_assign_expr(JSParseState *s, int parse_flags) {
         emit_op(s, OP_await);
         emit_op(s, OP_yield);
         label_next = emit_goto(s, OP_if_false, -1);
-        emit_return(s, TRUE);
+        emit_return_internal(s, TRUE, TRUE, TRUE);
         emit_label(s, label_next);
         emit_coverage_token_slot(s);
       }
@@ -24077,7 +24083,7 @@ __exception int js_parse_assign_expr(JSParseState *s, int parse_flags) {
         emit_op(s, OP_yield);
       }
       label_next = emit_goto(s, OP_if_false, -1);
-      emit_return(s, TRUE);
+      emit_return_internal(s, TRUE, TRUE, TRUE);
       emit_label(s, label_next);
       emit_coverage_token_slot(s);
     }
@@ -24158,6 +24164,8 @@ QJS_STATIC void push_break_entry(JSFunctionDef *fd, BlockEnv *be,
   be->label_cont = label_cont;
   be->drop_count = drop_count;
   be->label_finally = -1;
+  be->label_catch = -1;
+  be->label_iter = -1;
   be->scope_level = fd->scope_level;
   be->has_iterator = FALSE;
 }
@@ -24212,9 +24220,26 @@ __exception int emit_break(JSParseState *s, JSAtom name, int is_cont) {
   }
 }
 
-/* execute the finally blocks before return */
+/* Keep the stack top and the values below the stack depth at 'label' minus
+   'n', remove the others. The number of values to remove is only known after
+   phase 2, when resolve_labels() replaces OP_nip_to_label with that many
+   OP_nip. */
+static void emit_nip_to_label(JSParseState *s, int label, int n) {
+  JSFunctionDef *fd = s->cur_func;
+
+  assert(label >= 0);
+  emit_op(s, OP_nip_to_label);
+  emit_u32(s, label);
+  emit_u16(s, n);
+  update_label(fd, label, 1);
+  fd->has_nip_to_label = TRUE;
+}
+
+/* execute the finally blocks before return. after_yield is TRUE for the
+   return path of a yield, where the operands of the expressions around the
+   yield are still on the stack: drop_count does not count them. */
 static void emit_return_internal(JSParseState *s, BOOL hasval,
-                                 BOOL await_async_gen) {
+                                 BOOL await_async_gen, BOOL after_yield) {
   BlockEnv *top;
   int drop_count;
 
@@ -24225,12 +24250,17 @@ static void emit_return_internal(JSParseState *s, BOOL hasval,
        required as all local variables will be closed upon returning
        from JS_CallInternal, but not in the same order. */
     if (top->has_iterator) {
-      /* with 'yield', the exact number of OP_drop to emit is
-         unknown, so we use a specific operation to look for
-         the catch offset */
       if (!hasval) {
         emit_op(s, OP_undefined);
         hasval = TRUE;
+      }
+      /* OP_iterator_close_return removes the values above the iterator at
+         run time, but the stack size computation does not see that, so
+         remove them before */
+      if (after_yield) {
+        if (top->label_iter >= 0) emit_nip_to_label(s, top->label_iter, 0);
+      } else {
+        for (; drop_count > 0; drop_count--) emit_op(s, OP_nip);
       }
       emit_op(s, OP_iterator_close_return);
       if (s->cur_func->func_kind == JS_FUNC_ASYNC_GENERATOR) {
@@ -24247,6 +24277,13 @@ static void emit_return_internal(JSParseState *s, BOOL hasval,
     }
     drop_count += top->drop_count;
     if (top->label_finally != -1) {
+      if (after_yield) {
+        /* the stack top is the value passed to return(). The catch handler
+           starts with the exception in place of the catch offset. */
+        assert(hasval);
+        emit_nip_to_label(s, top->label_catch, 1);
+        drop_count = 0;
+      }
       while (drop_count) {
         /* must keep the stack top if hasval */
         emit_op(s, hasval ? OP_nip : OP_drop);
@@ -24294,7 +24331,7 @@ static void emit_return_internal(JSParseState *s, BOOL hasval,
 }
 
 void emit_return(JSParseState *s, BOOL hasval) {
-  emit_return_internal(s, hasval, TRUE);
+  emit_return_internal(s, hasval, TRUE, FALSE);
 }
 
 #define DECL_MASK_FUNC (1 << 0) /* allow normal function declaration */
@@ -24629,6 +24666,7 @@ QJS_STATIC __exception int js_parse_for_in_of(JSParseState *s, int label_name,
        the iterator cleanup metadata until after OP_for_of_start so
        emit_return() does not try to close a non-existent iterator. */
     break_entry.has_iterator = TRUE;
+    break_entry.label_iter = label_cont;
     break_entry.drop_count = 3;
     /* on stack: enum_rec */
   } else {
@@ -25148,11 +25186,15 @@ QJS_STATIC __exception int js_parse_statement_or_decl(JSParseState *s,
       label_catch2 = new_label(s);
       label_finally = new_label(s);
       label_end = new_label(s);
+      if (label_catch < 0 || label_catch2 < 0 || label_finally < 0 ||
+          label_end < 0)
+        goto fail;
 
       emit_goto(s, OP_catch, label_catch);
 
       push_break_entry(s->cur_func, &block_env, JS_ATOM_NULL, -1, -1, 1);
       block_env.label_finally = label_finally;
+      block_env.label_catch = label_catch;
 
       set_eval_ret_undefined(s);
       if (js_parse_block(s)) goto fail;
@@ -25213,6 +25255,7 @@ QJS_STATIC __exception int js_parse_statement_or_decl(JSParseState *s,
         push_scope(s); /* catch block */
         push_break_entry(s->cur_func, &block_env, JS_ATOM_NULL, -1, -1, 1);
         block_env.label_finally = label_finally;
+        block_env.label_catch = label_catch2;
 
         /* the completion value of an empty catch block is undefined */
         set_eval_ret_undefined(s);
@@ -29778,6 +29821,220 @@ void find_name_info(const LEPUSFunctionBytecode *b, uint32_t pc, DynBuf *s) {
   return;
 }
 
+/* Stack depth at each position of the phase 2 code, used to replace each
+   OP_nip_to_label with the exact number of OP_nip. Unlike compute_stack_size(),
+   every path must reach a position at the same depth. */
+typedef struct NipToLabelLevels {
+  const uint8_t *bc_buf;
+  int bc_len;
+  uint16_t *tab; /* 0xffff if not reached */
+  /* OP_nip_to_label instructions that produce more bytes than they take in
+     the phase 2 code: phase 2 position and number of extra bytes */
+  int *grow_pos;
+  int *grow_len;
+  int grow_count;
+  ~NipToLabelLevels() {
+    system_free(tab);
+    system_free(grow_pos);
+    system_free(grow_len);
+  }
+} NipToLabelLevels;
+
+/* number of OP_nip emitted for the OP_nip_to_label at 'pos' */
+QJS_STATIC int nip_to_label_count(JSFunctionDef *fd, const NipToLabelLevels *s,
+                                  int pos) {
+  int target;
+
+  if (!s->tab || s->tab[pos] == 0xffff) return 0; /* never executed */
+  target = fd->label_slots[get_u32(s->bc_buf + pos + 1)].pos2;
+  return s->tab[pos] - 1 - (s->tab[target] - get_u16(s->bc_buf + pos + 5));
+}
+
+/* upper bound of the bytes that the OP_nip_to_label instructions between the
+   phase 2 positions 'from' and 'to' add to a forward jump. The caller only
+   compares the result with the short jump ranges, so it stops at 32768. */
+QJS_STATIC int nip_to_label_growth(const NipToLabelLevels *s, int from,
+                                   int to) {
+  int lo = 0, hi = s->grow_count, growth = 0;
+
+  /* grow_pos is sorted: find the first position after 'from' */
+  while (lo < hi) {
+    int mid = lo + (hi - lo) / 2;
+    if (s->grow_pos[mid] > from)
+      hi = mid;
+    else
+      lo = mid + 1;
+  }
+  for (; lo < s->grow_count && s->grow_pos[lo] < to; lo++) {
+    growth += s->grow_len[lo];
+    if (growth >= 32768) return 32768;
+  }
+  return growth;
+}
+
+QJS_STATIC int nip_to_label_pos(JSFunctionDef *fd, const uint8_t *p) {
+  int label = get_u32(p);
+  if (label < 0 || label >= fd->label_count) return -1;
+  return fd->label_slots[label].pos2;
+}
+
+QJS_STATIC __exception int compute_nip_to_label_levels_rec(LEPUSContext *ctx,
+                                                           JSFunctionDef *fd,
+                                                           NipToLabelLevels *s,
+                                                           int pos,
+                                                           int stack_len) {
+  int op, n_pop, pos_next, target;
+  const JSOpCode *oi;
+
+  for (;;) {
+    if ((unsigned)pos >= (unsigned)s->bc_len) goto invalid;
+    if (s->tab[pos] != 0xffff) {
+      if (s->tab[pos] == stack_len) return 0;
+      LEPUS_ThrowInternalError(ctx, "inconsistent stack size: %d %d (pc=%d)",
+                               s->tab[pos], stack_len, pos);
+      return -1;
+    }
+    s->tab[pos] = stack_len;
+
+    op = s->bc_buf[pos];
+    if (op == OP_invalid || op >= OP_COUNT) goto invalid;
+    /* the parser emits a few short opcodes, such as OP_is_undefined, which
+       come after the temporary opcodes */
+    oi = op >= OP_TEMP_END ? &short_opcode_info(op) : &opcode_info[op];
+    pos_next = pos + oi->size;
+    if (pos_next > s->bc_len) goto invalid;
+
+    if (op == OP_nip_to_label) {
+      int keep;
+      target = nip_to_label_pos(fd, s->bc_buf + pos + 1);
+      if (target < 0 || target >= s->bc_len || s->tab[target] == 0xffff)
+        goto invalid;
+      keep = s->tab[target] - get_u16(s->bc_buf + pos + 5);
+      if (keep < 0 || keep >= stack_len) goto invalid;
+      stack_len = keep + 1;
+      pos = pos_next;
+      continue;
+    }
+
+    n_pop = oi->n_pop;
+    if (oi->fmt == OP_FMT_npop) n_pop += get_u16(s->bc_buf + pos + 1);
+#if SHORT_OPCODES
+    if (oi->fmt == OP_FMT_npopx) n_pop += op - OP_call0;
+#endif
+    if (stack_len < n_pop) goto invalid;
+    stack_len += oi->n_push - n_pop;
+    if (stack_len > JS_STACK_SIZE_MAX) goto invalid;
+
+    switch (op) {
+      case OP_tail_call:
+      case OP_tail_call_method:
+      case OP_return:
+      case OP_return_undef:
+      case OP_return_async:
+      case OP_throw:
+      case OP_throw_var:
+      case OP_ret:
+        return 0;
+      case OP_goto:
+        pos_next = nip_to_label_pos(fd, s->bc_buf + pos + 1);
+        break;
+      case OP_if_true:
+      case OP_if_false:
+      case OP_catch:
+        target = nip_to_label_pos(fd, s->bc_buf + pos + 1);
+        if (compute_nip_to_label_levels_rec(ctx, fd, s, target, stack_len))
+          return -1;
+        break;
+      case OP_gosub:
+        target = nip_to_label_pos(fd, s->bc_buf + pos + 1);
+        if (compute_nip_to_label_levels_rec(ctx, fd, s, target, stack_len + 1))
+          return -1;
+        break;
+      case OP_with_get_var:
+      case OP_with_delete_var:
+        target = nip_to_label_pos(fd, s->bc_buf + pos + 5);
+        if (compute_nip_to_label_levels_rec(ctx, fd, s, target, stack_len + 1))
+          return -1;
+        break;
+      case OP_with_make_ref:
+      case OP_with_get_ref:
+      case OP_with_get_ref_undef:
+        target = nip_to_label_pos(fd, s->bc_buf + pos + 5);
+        if (compute_nip_to_label_levels_rec(ctx, fd, s, target, stack_len + 2))
+          return -1;
+        break;
+      case OP_with_put_var:
+        target = nip_to_label_pos(fd, s->bc_buf + pos + 5);
+        if (compute_nip_to_label_levels_rec(ctx, fd, s, target, stack_len - 1))
+          return -1;
+        break;
+      default:
+        break;
+    }
+    pos = pos_next;
+  }
+invalid:
+  LEPUS_ThrowInternalError(ctx, "invalid stack for nip_to_label (pc=%d)", pos);
+  return -1;
+}
+
+QJS_STATIC __exception int compute_nip_to_label_levels(LEPUSContext *ctx,
+                                                       JSFunctionDef *fd,
+                                                       NipToLabelLevels *s) {
+  int i;
+  int64_t total_growth = 0;
+
+  s->bc_buf = fd->byte_code.buf;
+  s->bc_len = fd->byte_code.size;
+  s->tab = static_cast<uint16_t *>(
+      system_malloc(sizeof(s->tab[0]) * (s->bc_len > 0 ? s->bc_len : 1)));
+  if (!s->tab) {
+    LEPUS_ThrowOutOfMemory(ctx);
+    return -1;
+  }
+  for (i = 0; i < s->bc_len; i++) s->tab[i] = 0xffff;
+  if (compute_nip_to_label_levels_rec(ctx, fd, s, 0, 0)) return -1;
+
+  /* the replacement can be longer than the phase 2 instruction, which
+     resolve_labels() must know when it guesses the size of a forward jump */
+  s->grow_pos = static_cast<int *>(
+      system_malloc(sizeof(s->grow_pos[0]) * (s->bc_len / 7 + 1)));
+  s->grow_len = static_cast<int *>(
+      system_malloc(sizeof(s->grow_len[0]) * (s->bc_len / 7 + 1)));
+  if (!s->grow_pos || !s->grow_len) {
+    LEPUS_ThrowOutOfMemory(ctx);
+    return -1;
+  }
+  s->grow_count = 0;
+  for (i = 0; i < s->bc_len;) {
+    int op = s->bc_buf[i];
+    const JSOpCode *oi;
+    if (op == OP_invalid || op >= OP_COUNT) goto invalid;
+    oi = op >= OP_TEMP_END ? &short_opcode_info(op) : &opcode_info[op];
+    if (oi->size > s->bc_len - i) goto invalid;
+    if (op == OP_nip_to_label) {
+      int extra = nip_to_label_count(fd, s, i) - oi->size;
+      if (extra > 0) {
+        s->grow_pos[s->grow_count] = i;
+        s->grow_len[s->grow_count] = extra;
+        s->grow_count++;
+        total_growth += extra;
+      }
+    }
+    i += oi->size;
+  }
+  /* each yield can add as many OP_nip as the stack depth: keep the code
+     size, the label addresses and the function size within int */
+  if (s->bc_len + total_growth > INT32_MAX / 2) {
+    LEPUS_ThrowOutOfMemory(ctx);
+    return -1;
+  }
+  return 0;
+invalid:
+  LEPUS_ThrowInternalError(ctx, "invalid bytecode for nip_to_label (pc=%d)", i);
+  return -1;
+}
+
 /* peephole optimizations and resolve goto/labels */
 __exception int resolve_labels(LEPUSContext *ctx, JSFunctionDef *s) {
   // <Primjs begin>
@@ -29810,6 +30067,11 @@ __exception int resolve_labels(LEPUSContext *ctx, JSFunctionDef *s) {
   line_num =
       (uint64_t)((uint64_t)line_num | ((uint64_t)1 << LINE_NUMBER_BITS_COUNT) |
                  (uint64_t)1 << LINE_COLUMN_TYPE_SHIFT);
+
+  NipToLabelLevels nip_to_label_levels = {};
+  if (s->has_nip_to_label &&
+      compute_nip_to_label_levels(ctx, s, &nip_to_label_levels))
+    return -1;
 
   cc.bc_buf = bc_buf = s->byte_code.buf;
   cc.bc_len = bc_len = s->byte_code.size;
@@ -30128,6 +30390,14 @@ __exception int resolve_labels(LEPUSContext *ctx, JSFunctionDef *s) {
         label = get_u32(bc_buf + pos + 1);
         goto has_label;
 
+      case OP_nip_to_label: {
+        int n = nip_to_label_count(s, &nip_to_label_levels, pos);
+        label = get_u32(bc_buf + pos + 1);
+        update_label(s, label, -1);
+        add_pc2line_info(s, bc_out.size, line_num);
+        while (n-- > 0) dbuf_putc(&bc_out, OP_nip);
+      } break;
+
       case OP_if_true:
       case OP_if_false:
         label = get_u32(bc_buf + pos + 1);
@@ -30173,7 +30443,10 @@ __exception int resolve_labels(LEPUSContext *ctx, JSFunctionDef *s) {
         jp->label = label;
 
         if (ls->addr == -1) {
-          int diff = ls->pos2 - pos - 1;
+          /* the phase 2 distance is an upper bound, except for the bytes
+             added by OP_nip_to_label */
+          int diff = ls->pos2 - pos - 1 +
+                     nip_to_label_growth(&nip_to_label_levels, pos, ls->pos2);
           if (diff < 128 &&
               (op == OP_if_false || op == OP_if_true || op == OP_goto)) {
             jp->size = 1;
@@ -30824,11 +31097,9 @@ QJS_STATIC __exception int compute_stack_size_rec(LEPUSContext *ctx,
 #if 0
         printf("%5d: %d\n", pos, stack_len);
 #endif
-    /* A finally block can be reached at several stack depths because
-       emit_return() does not count the operands below a yield. Only a deeper
-       stack can raise the maximum, and revisiting a loop at a shallower depth
-       would never end, so explore this position again only when it is deeper.
-     */
+    /* Only a deeper stack can raise the maximum, and revisiting a loop at a
+       shallower depth would never end, so explore this position again only
+       when it is deeper. */
     if (s->stack_level_tab[pos] != 0xffff &&
         stack_len <= s->stack_level_tab[pos]) {
       return 0;

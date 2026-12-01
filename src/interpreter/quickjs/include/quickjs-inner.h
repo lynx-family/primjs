@@ -3378,6 +3378,8 @@ typedef struct BlockEnv {
   int label_cont;    /* -1 if none */
   int drop_count;    /* number of stack elements to drop */
   int label_finally; /* -1 if none */
+  int label_catch;   /* catch handler of a try block, -1 if none */
+  int label_iter;    /* the iterator values are the stack top, -1 if none */
   int scope_level;
   int has_iterator;
 } BlockEnv;
@@ -3429,7 +3431,8 @@ typedef struct JSFunctionDef {
   BOOL has_simple_parameter_list;
   BOOL has_parameter_expressions; /* if true, an argument scope is created */
   BOOL has_use_strict;            /* to reject directive in special cases */
-  BOOL has_eval_call; /* true if the function contains a call to eval() */
+  BOOL has_eval_call;    /* true if the function contains a call to eval() */
+  BOOL has_nip_to_label; /* true if the code contains OP_nip_to_label */
   BOOL has_arguments_binding; /* true if the 'arguments' binding is
                                  available in the function */
   BOOL has_this_binding;      /* true if the 'this' and new.target binding are

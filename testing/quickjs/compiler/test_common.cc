@@ -1372,6 +1372,274 @@ TEST_F(CommonQjsTest, PrivateSetterAssignmentKeepsStackBalanced) {
   if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
 }
 
+TEST_F(CommonQjsTest, ReturnAtYieldInExpressionRunsFinallyWithExactStack) {
+  std::string src = R"(
+    const log = [];
+    const f = (...a) => a.length;
+
+    // return() at a yield inside an expression: the operands below the yield
+    // must be removed before the finally block runs. A leftover operand was
+    // taken as the return address of the outer finally block.
+    function* breakInFinally() {
+      try {
+      } finally {
+        L: try {
+          1000 + (7 + (yield 1));
+        } finally {
+          break L;
+        }
+        log.push("afterL");
+      }
+      log.push("end");
+    }
+    let iter = breakInFinally();
+    Assert(iter.next().value === 1);
+    let result = iter.return(2);
+    Assert(result.done === true && result.value === undefined);
+    Assert(log.join() === "afterL,end");
+
+    // A finally block that throws runs once, and the enclosing catch block
+    // receives the exception.
+    log.length = 0;
+    function* throwInFinally() {
+      try {
+        try {
+          f(1, 2, yield 1);
+        } finally {
+          log.push("finally");
+          throw "boom";
+        }
+      } catch (e) {
+        log.push("caught " + e);
+      }
+      log.push("after");
+    }
+    iter = throwInFinally();
+    iter.next();
+    result = iter.return(3);
+    Assert(result.done === true && result.value === undefined);
+    Assert(log.join() === "finally,caught boom,after");
+
+    // continue in a finally block cancels the return.
+    log.length = 0;
+    function* continueInFinally() {
+      for (let i = 0; i < 2; i++) {
+        try {
+          f(i, yield i);
+        } finally {
+          log.push(i);
+          continue;
+        }
+      }
+      return "done";
+    }
+    iter = continueInFinally();
+    iter.next();
+    result = iter.return(4);
+    Assert(result.done === false && result.value === 1);
+    result = iter.return(5);
+    Assert(result.done === true && result.value === "done");
+    Assert(log.join() === "0,1");
+
+    // Repeated returns in a loop do not grow the stack.
+    function* manyReturns() {
+      for (let n = 0; n < 1000; n++) {
+        L: try {
+          1 + (2 + (3 + (yield n)));
+        } finally {
+          break L;
+        }
+      }
+      return "complete";
+    }
+    iter = manyReturns();
+    iter.next();
+    for (let i = 1; i < 1000; i++) Assert(iter.return(0).value === i);
+    result = iter.return(0);
+    Assert(result.done === true && result.value === "complete");
+
+    // An iterator around the try block is closed once.
+    log.length = 0;
+    const iterable = {
+      [Symbol.iterator]() {
+        let i = 0;
+        return {
+          next() { return { value: i, done: i++ > 2 }; },
+          return() { log.push("close"); return {}; },
+        };
+      },
+    };
+    function* insideForOf() {
+      try {
+        for (const x of iterable) {
+          try {
+            f(x, yield x);
+          } finally {
+            log.push("finally" + x);
+          }
+        }
+      } finally {
+        log.push("outer");
+      }
+    }
+    iter = insideForOf();
+    iter.next();
+    iter.next();
+    result = iter.return(6);
+    Assert(result.done === true && result.value === 6);
+    Assert(log.join() === "finally0,finally1,close,outer");
+
+    // A for-of loop between the yield and a finally block that continues.
+    function* forOfThenContinue() {
+      for (let n = 0; n < 2; n++) {
+        try {
+          for (const x of [1]) f(x, yield n);
+        } finally {
+          continue;
+        }
+      }
+      return "end";
+    }
+    iter = forOfThenContinue();
+    iter.next();
+    result = iter.return(7);
+    Assert(result.done === false && result.value === 1);
+    result = iter.return(8);
+    Assert(result.done === true && result.value === "end");
+
+    // A yield in the default value of an array pattern.
+    log.length = 0;
+    function* patternDefault() {
+      try {
+        const [a = f(1, yield 1)] = [undefined];
+      } finally {
+        log.push("pattern");
+      }
+    }
+    iter = patternDefault();
+    iter.next();
+    result = iter.return(9);
+    Assert(result.done === true && result.value === 9);
+    Assert(log.join() === "pattern");
+
+    // A return in a finally block inside a for-of loop.
+    log.length = 0;
+    function* returnInFinallyInForOf() {
+      for (const x of [1, 2]) {
+        try {
+        } finally {
+          if (x === 2) return "r";
+        }
+        try {
+          f(x, yield x);
+        } finally {
+          log.push("y" + x);
+        }
+      }
+    }
+    iter = returnInFinallyInForOf();
+    Assert(iter.next().value === 1);
+    result = iter.next();
+    Assert(result.done === true && result.value === "r");
+    Assert(log.join() === "y1");
+
+    // Many operands below the yield: the removal is longer than a short jump
+    // over the return path can reach.
+    const zeros = Array(125).fill("0").join(",");
+    const manyOperands = eval(
+        '(function* () { try { f(' + zeros + ', yield 1); } ' +
+        'finally { log.push("many"); } })');
+    log.length = 0;
+    iter = manyOperands();
+    Assert(iter.next().value === 1);
+    Assert(iter.next().done === true);
+    iter = manyOperands();
+    iter.next();
+    result = iter.return(10);
+    Assert(result.done === true && result.value === 10);
+    Assert(log.join() === "many,many");
+
+    // A yield in a catch block that has a finally block.
+    log.length = 0;
+    function* inCatchBlock() {
+      try {
+        throw "e";
+      } catch (e) {
+        f(e, yield 1);
+      } finally {
+        log.push("finally");
+      }
+    }
+    iter = inCatchBlock();
+    iter.next();
+    result = iter.return(11);
+    Assert(result.done === true && result.value === 11);
+    Assert(log.join() === "finally");
+
+    // yield* in an expression.
+    log.length = 0;
+    function* inner() {
+      try {
+        yield 1;
+      } finally {
+        log.push("inner");
+      }
+    }
+    function* delegating() {
+      try {
+        f(1, yield* inner());
+      } finally {
+        log.push("outer");
+      }
+    }
+    iter = delegating();
+    iter.next();
+    result = iter.return(12);
+    Assert(result.done === true && result.value === 12);
+    Assert(log.join() === "inner,outer");
+
+    // Async generators, with yield and yield*.
+    log.length = 0;
+    async function* asyncYield() {
+      try {
+        f(1, await 2, yield 1);
+      } finally {
+        log.push("async");
+      }
+    }
+    async function* asyncInner() {
+      try {
+        yield 1;
+      } finally {
+        log.push("asyncInner");
+      }
+    }
+    async function* asyncDelegating() {
+      try {
+        f(1, yield* asyncInner());
+      } finally {
+        log.push("asyncOuter");
+      }
+    }
+    const asyncResults = [];
+    for (const gen of [asyncYield, asyncDelegating]) {
+      const it = gen();
+      it.next()
+          .then(() => it.return(13))
+          .then((r) => asyncResults.push(r));
+    }
+    drainJobs();
+    Assert(asyncResults.length === 2);
+    Assert(asyncResults.every((r) => r.done === true && r.value === 13));
+    Assert(log.join() === "async,asyncInner,asyncOuter");
+  )";
+
+  auto ret = LEPUS_Eval(ctx_, src.c_str(), src.length(), "test.js",
+                        LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_TRUE(!LEPUS_IsException(ret));
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
+}
+
 TEST_F(CommonQjsTest, FinallyLoopReachedAtDifferentStackDepths) {
   std::string src = R"(
     const log = [];

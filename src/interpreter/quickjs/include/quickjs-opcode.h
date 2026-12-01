@@ -291,6 +291,10 @@ def(close_var_object, 1, 0, 0, none)                      /* emitted in phase 1,
 def(enter_scope, 3, 0, 0, u16) /* emitted in phase 1, removed in phase 2 */
 def(leave_scope, 3, 0, 0, u16) /* emitted in phase 1, removed in phase 2 */
 def(label, 5, 0, 0, label) /* emitted in phase 1, removed in phase 3 */
+/* keep the stack top and the values below the stack depth at the label minus
+   the u16 operand, remove the others. Emitted in phase 1, replaced by OP_nip in
+   phase 3 */
+def(nip_to_label, 7, 0, 0, label_u16)
 def(scope_get_var_undef, 7, 0, 1, atom_u16) /* emitted in phase 1, removed in phase 2 */
 def(scope_get_var, 7, 0, 1, atom_u16) /* emitted in phase 1, removed in phase 2 */
 def(scope_put_var, 7, 1, 0, atom_u16) /* emitted in phase 1, removed in phase 2 */
