@@ -2,6 +2,9 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+#include <pthread.h>
+
+#include <cstring>
 #include <iostream>
 #include <thread>
 #include <utility>
@@ -5887,6 +5890,43 @@ TEST_F(CommonQjsTest, AsyncGeneratorYieldStarSpecSemantics) {
                       expectedTicks + '"');
     }
   )");
+}
+
+// A thread stack below the overflow check's 400KB guess must end recursion
+// with a caught stack overflow, not a fault; under ASan few frames fit.
+TEST(StackOverflowQjsTest, DeepRecursionThrowsOnSmallThreadStack) {
+  constexpr size_t kStackSize = 384 * 1024;
+  auto run = [](void* depth) -> void* {
+    LEPUSRuntime* rt = LEPUS_NewRuntime();
+    LEPUSContext* ctx = LEPUS_NewContext(rt);
+    const char* src = R"(
+      let depth = 0;
+      function f() { ++depth; return f() + 1; }
+      try { f(); } catch (e) { if (e.message !== 'stack overflow') throw e; }
+      depth;
+    )";
+    LEPUSValue ret = LEPUS_Eval(ctx, src, strlen(src), "test", 0);
+    if (LEPUS_IsException(ret)) {
+      LEPUSValue error = LEPUS_GetException(ctx);
+      if (!ctx->gc_enable) LEPUS_FreeValue(ctx, error);
+    } else {
+      LEPUS_ToInt32(ctx, static_cast<int32_t*>(depth), ret);
+    }
+    if (!ctx->gc_enable) LEPUS_FreeValue(ctx, ret);
+    LEPUS_FreeContext(ctx);
+    LEPUS_FreeRuntime(rt);
+    return nullptr;
+  };
+  pthread_attr_t attr;
+  ASSERT_EQ(pthread_attr_init(&attr), 0);
+  EXPECT_EQ(pthread_attr_setstacksize(&attr, kStackSize), 0);
+  int32_t depth = 0;
+  pthread_t thread;
+  int created = pthread_create(&thread, &attr, run, &depth);
+  pthread_attr_destroy(&attr);
+  ASSERT_EQ(created, 0);
+  ASSERT_EQ(pthread_join(thread, nullptr), 0);
+  EXPECT_GT(depth, 0);
 }
 
 }  // namespace common_qjs_test

@@ -59,7 +59,7 @@ extern "C" {
 #include <unordered_set>
 #include <vector>
 #if defined(ANDROID) || defined(__ANDROID__) || defined(OS_IOS) || \
-    defined(OS_HARMONY)
+    defined(OS_HARMONY) || defined(__linux__)
 #include <errno.h>
 #include <sys/syscall.h>
 #endif
@@ -2359,10 +2359,12 @@ uintptr_t get_thread_stack_limit() {
   }
 #else
   pthread_attr_t attr;
-  pthread_getattr_np(tid, &attr);
-  pthread_attr_getstack(&attr, &stack, &stack_size);
-  stack_limit = reinterpret_cast<uintptr_t>(stack) + stack_reserve_size;
-  pthread_attr_destroy(&attr);
+  if (pthread_getattr_np(tid, &attr) == 0) {
+    if (pthread_attr_getstack(&attr, &stack, &stack_size) == 0) {
+      stack_limit = reinterpret_cast<uintptr_t>(stack) + stack_reserve_size;
+    }
+    pthread_attr_destroy(&attr);
+  }
 #endif
   return stack_limit;
 #endif
@@ -2416,30 +2418,31 @@ QJS_STATIC inline uint8_t *js_get_stack_pointer(void) {
   return static_cast<uint8_t *>(__builtin_frame_address(0));
 }
 
+// pthread knows the stacks it creates. The main thread's stack grows on demand,
+// and musl reports only the part mapped so far.
+static bool js_thread_stack_is_fixed() {
+#if defined(__APPLE__)
+  return !pthread_main_np();
+#elif defined(__linux__)
+  return getpid() != syscall(SYS_gettid);
+#else
+  return false;
+#endif
+}
+
 BOOL js_check_stack_overflow(LEPUSContext *ctx, size_t alloca_size) {
   static __thread uintptr_t stack_limit = 0;
-  BOOL stack_overflow = FALSE;
-  if (stack_limit == 0) {
-    stack_limit =
-        reinterpret_cast<uintptr_t>(js_get_stack_pointer()) - 400 * 1024;
-  } else {
-    stack_overflow =
-        reinterpret_cast<uintptr_t>(js_get_stack_pointer()) - alloca_size <
-        stack_limit;
-    if (stack_overflow) {
-      uintptr_t thread_stack_limit = get_thread_stack_limit();
-      if (thread_stack_limit != 0) {
-        stack_limit = thread_stack_limit;
-      }
-      stack_overflow =
-          reinterpret_cast<uintptr_t>(js_get_stack_pointer()) - alloca_size <
-          stack_limit;
-    }
+  uintptr_t sp = reinterpret_cast<uintptr_t>(js_get_stack_pointer());
+  if (unlikely(stack_limit == 0)) {
+    // A guess can lie below a small stack's guard page, so it is only used
+    // where the real limit is not known yet; crossing it queries again.
+    if (js_thread_stack_is_fixed()) stack_limit = get_thread_stack_limit();
+    if (stack_limit == 0) stack_limit = sp - 400 * 1024;
   }
-  return stack_overflow;
-  // only print stack when stack overflow
-  // js_print_stack(ctx);
-  // return FALSE;
+  if (likely(sp - alloca_size >= stack_limit)) return FALSE;
+  uintptr_t thread_stack_limit = get_thread_stack_limit();
+  if (thread_stack_limit != 0) stack_limit = thread_stack_limit;
+  return sp - alloca_size < stack_limit;
 }
 #else
 /* Note: OS and CPU dependent */
