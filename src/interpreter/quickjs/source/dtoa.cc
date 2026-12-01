@@ -1128,6 +1128,8 @@ int js_dtoa(char *buf, double d, int radix, int n_digits, int flags,
     /* find the minimum number of digits by successive tries */
     P = P_max; /* P_max is guarateed to work */
     for (;;) {
+      int P_orig;
+      uint64_t mant_orig;
       /* mant_max always fits on 64 bits */
       mant_max1 = pow_ui(radix, P);
       /* compute the mantissa in base B */
@@ -1139,6 +1141,8 @@ int js_dtoa(char *buf, double d, int radix, int n_digits, int flags,
         if (mant < mant_max1) break;
         E++; /* at most one iteration is possible */
       }
+      P_orig = P;
+      mant_orig = mant;
       /* remove useless trailing zero digits */
       while ((mant % radix) == 0) {
         mant /= radix;
@@ -1160,6 +1164,30 @@ int js_dtoa(char *buf, double d, int radix, int n_digits, int flags,
         mant_found = mant;
         if (P == 1) break;
         P--; /* try lower exponent */
+      } else if (m == ((uint64_t)1 << 52) && e > -1021 &&
+                 (m1 == 0 || e1 < e || (e1 == e && m1 < m))) {
+        /* At normal powers of two above the smallest normal, the rounding
+           interval below d is half as wide as the interval above d, so the
+           nearest P-digit representation can miss below while mant_orig + 1
+           still converts back to d. */
+        mant = mant_orig + 1;
+        P = P_orig;
+        if (mant == mant_max1) {
+          mant = 1;
+          P = 1;
+          E++;
+        } else {
+          while ((mant % radix) == 0) {
+            mant /= radix;
+            P--;
+          }
+        }
+        mpb_set_u64(tmp1, mant);
+        m1 = mul_pow_round_to_d(&e1, tmp1, radix1, radix_shift, E - P, JS_RNDN);
+        if (m1 == m && e1 == e) {
+          goto prec_found;
+        }
+        break;
       } else {
         break;
       }

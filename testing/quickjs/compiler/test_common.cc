@@ -937,6 +937,34 @@ TEST_F(CommonQjsTest, js_dtoa) {
   ASSERT_TRUE(!LEPUS_IsException(ret));
 }
 
+TEST_F(CommonQjsTest, js_dtoa_pow2_shortest) {
+  std::string src = R"(
+    const cases = [
+      [-24, "5.960464477539063e-8"],
+      [-44, "5.684341886080802e-14"],
+      [-569, "5.17526350329881e-172"],
+      [-645, "6.84940421565126e-195"],
+      [-778, "6.290184345309701e-235"],
+      [-791, "7.678447687145631e-239"],
+      [-1017, "7.120236347223045e-307"],
+      [-1022, "2.2250738585072014e-308"],
+      [-1074, "5e-324"],
+    ];
+    for (const [e, expected] of cases) {
+      const v = 2 ** e;
+      Assert(String(v) === expected);
+      Assert(String(-v) === "-" + expected);
+      Assert(v.toExponential() === expected);
+      Assert(Number(expected) === v);
+    }
+  )";
+  RegisterAssert(ctx_);
+
+  auto ret = LEPUS_Eval(ctx_, src.c_str(), src.length(), "test", 0);
+
+  ASSERT_TRUE(!LEPUS_IsException(ret));
+}
+
 TEST_F(CommonQjsTest, js_move_array_buffer) {
   std::string src = R"(
     let buffer = new ArrayBuffer(1024);
