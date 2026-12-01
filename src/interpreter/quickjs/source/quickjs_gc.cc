@@ -17237,7 +17237,10 @@ static LEPUSValue js_array_slice(LEPUSContext *ctx, LEPUSValueConst this_val,
         arr_obj->u.array.count == 0 && arr_obj->u.array.u.values == nullptr &&
         arr_obj->extensible &&
         (get_shape_prop(arr_obj->shape)->flags & LEPUS_PROP_WRITABLE)) {
-      if (count == 0) return arr;
+      if (count == 0) {
+        arr_obj->gc_prop[0].u.value = LEPUS_NewInt32(ctx, 0);
+        return arr;
+      }
       auto *new_values = static_cast<LEPUSValue *>(lepus_malloc_gc(
           ctx, sizeof(LEPUSValue) * count, ALLOC_TAG_JSValueArray));
       if (unlikely(!new_values && count != 0)) goto exception;

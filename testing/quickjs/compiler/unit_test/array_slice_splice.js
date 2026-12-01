@@ -255,6 +255,11 @@ for (let round = 0; round < 3000; round++) {
   const r2 = a.splice(0, 2);
   check("custom species", [r2.tag, r2[0], r2[1], r2.length, a],
         ["custom", 1, 2, 2, [3]]);
+  const source = [1, 2];
+  source.constructor = {
+    [Symbol.species]: function() { return new Array(7); }
+  };
+  check("empty slice resets species result length", source.slice(0, 0).length, 0);
   // The constructor changes the array being spliced.
   const b = [1, 2, 3];
   b.constructor = {
