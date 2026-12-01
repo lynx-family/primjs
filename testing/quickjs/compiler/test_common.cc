@@ -423,6 +423,408 @@ TEST_F(CommonQjsTest, ForAwaitOverSyncIterableAwaitsValues) {
   if (!ctx_->gc_enable) LEPUS_FreeValue(ctx_, ret);
 }
 
+TEST_F(CommonQjsTest, AsyncGeneratorYieldStarAndReturn) {
+  std::string src = R"js(
+    var asyncGenFailure;
+    var asyncGenFinished = false;
+
+    function makeBrokenPromise(msg) {
+      const p = Promise.resolve(1);
+      Object.defineProperty(p, "constructor", {
+        get() {
+          throw new Error(msg);
+        },
+      });
+      return p;
+    }
+
+    function check(name, actual, expected) {
+      const a = JSON.stringify(actual);
+      const e = JSON.stringify(expected);
+      if (a !== e) {
+        throw new Error(`${name}: got ${a}, expected ${e}`);
+      }
+    }
+
+    (async () => {
+      // 1a. yield* closes sync iterator when next().value rejects, ignoring
+      // errors from return().
+      {
+        let returnCalls = 0;
+        const inner = {
+          [Symbol.iterator]() {
+            return {
+              next() {
+                return { done: false, value: Promise.reject(new Error("boom1a")) };
+              },
+              return() {
+                returnCalls++;
+                throw new Error("ignored-return-error");
+              },
+            };
+          },
+        };
+        let caught = null;
+        try {
+          await (async function* () {
+            yield* inner;
+          })().next();
+        } catch (e) {
+          caught = e.message;
+        }
+        check("1a error", caught, "boom1a");
+        check("1a closed", returnCalls, 1);
+      }
+
+      // 1b. yield* does not close sync iterator when done is true.
+      {
+        let returnCalls = 0;
+        const inner = {
+          [Symbol.iterator]() {
+            return {
+              next() {
+                return { done: true, value: Promise.reject(new Error("boom1b")) };
+              },
+              return() {
+                returnCalls++;
+                return {};
+              },
+            };
+          },
+        };
+        let caught = null;
+        try {
+          await (async function* () {
+            yield* inner;
+          })().next();
+        } catch (e) {
+          caught = e.message;
+        }
+        check("1b error", caught, "boom1b");
+        check("1b not closed", returnCalls, 0);
+      }
+
+      // 1c. yield* closes sync iterator when PromiseResolve throws on value.
+      {
+        let returnCalls = 0;
+        const inner = {
+          [Symbol.iterator]() {
+            return {
+              next() {
+                return { done: false, value: makeBrokenPromise("broken1c") };
+              },
+              return() {
+                returnCalls++;
+                return {};
+              },
+            };
+          },
+        };
+        let caught = null;
+        try {
+          await (async function* () {
+            yield* inner;
+          })().next();
+        } catch (e) {
+          caught = e.message;
+        }
+        check("1c error", caught, "broken1c");
+        check("1c closed", returnCalls, 1);
+      }
+
+      // 1d. return() does not close sync iterator again when its value rejects.
+      {
+        let returnCalls = 0;
+        const inner = {
+          [Symbol.iterator]() {
+            return {
+              next() {
+                return { done: false, value: 1 };
+              },
+              return() {
+                returnCalls++;
+                return { done: false, value: Promise.reject(new Error("boom1d")) };
+              },
+            };
+          },
+        };
+        const g = (async function* () {
+          yield* inner;
+        })();
+        check("1d first", await g.next(), { value: 1, done: false });
+        let caught = null;
+        try {
+          await g.return(2);
+        } catch (e) {
+          caught = e.message;
+        }
+        check("1d error", caught, "boom1d");
+        check("1d returnCalls", returnCalls, 1);
+      }
+
+      // 1e. throw() closes sync iterator when throw().value rejects.
+      {
+        let returnCalls = 0;
+        const inner = {
+          [Symbol.iterator]() {
+            return {
+              next() {
+                return { done: false, value: 1 };
+              },
+              throw() {
+                return { done: false, value: Promise.reject(new Error("boom1e")) };
+              },
+              return() {
+                returnCalls++;
+                return {};
+              },
+            };
+          },
+        };
+        const g = (async function* () {
+          yield* inner;
+        })();
+        check("1e first", await g.next(), { value: 1, done: false });
+        let caught = null;
+        try {
+          await g.throw(new Error("ignored"));
+        } catch (e) {
+          caught = e.message;
+        }
+        check("1e error", caught, "boom1e");
+        check("1e closed", returnCalls, 1);
+      }
+
+      // 2a. throw() with no throw or return method rejects with TypeError.
+      {
+        const inner = {
+          [Symbol.iterator]() {
+            return {
+              next() {
+                return { done: false, value: 1 };
+              },
+            };
+          },
+        };
+        const g = (async function* () {
+          yield* inner;
+        })();
+        check("2a first", await g.next(), { value: 1, done: false });
+        let isTypeError = false;
+        try {
+          await g.throw(new Error("orig2a"));
+        } catch (e) {
+          isTypeError = e instanceof TypeError;
+        }
+        check("2a TypeError", isTypeError, true);
+        check("2a after", await g.next(), { value: undefined, done: true });
+      }
+
+      // 2b. throw: null closes sync iterator and rejects with TypeError.
+      {
+        let returnCalls = 0;
+        const inner = {
+          [Symbol.iterator]() {
+            return {
+              next() {
+                return { done: false, value: 1 };
+              },
+              throw: null,
+              return() {
+                returnCalls++;
+                return { value: 99, done: true };
+              },
+            };
+          },
+        };
+        const g = (async function* () {
+          yield* inner;
+        })();
+        await g.next();
+        let isTypeError = false;
+        try {
+          await g.throw(new Error("orig2b"));
+        } catch (e) {
+          isTypeError = e instanceof TypeError;
+        }
+        check("2b TypeError", isTypeError, true);
+        check("2b closed", returnCalls, 1);
+        check("2b after", await g.next(), { value: undefined, done: true });
+      }
+
+      // 2c. throw absent and return() throws -> close error rejects promise.
+      {
+        const inner = {
+          [Symbol.iterator]() {
+            return {
+              next() {
+                return { done: false, value: 1 };
+              },
+              return() {
+                throw new RangeError("close-failed");
+              },
+            };
+          },
+        };
+        const g = (async function* () {
+          yield* inner;
+        })();
+        await g.next();
+        let caught = null;
+        try {
+          await g.throw(new Error("orig2c"));
+        } catch (e) {
+          caught = e.name + ":" + e.message;
+        }
+        check("2c close error", caught, "RangeError:close-failed");
+      }
+
+      // 2d. throw absent and return getter throws -> getter error rejects promise.
+      {
+        const inner = {
+          [Symbol.iterator]() {
+            return {
+              next() {
+                return { done: false, value: 1 };
+              },
+              get return() {
+                throw new SyntaxError("get-return-failed");
+              },
+            };
+          },
+        };
+        const g = (async function* () {
+          yield* inner;
+        })();
+        await g.next();
+        let caught = null;
+        try {
+          await g.throw(new Error("orig2d"));
+        } catch (e) {
+          caught = e.name + ":" + e.message;
+        }
+        check("2d getter error", caught, "SyntaxError:get-return-failed");
+      }
+
+      // 3a. return(brokenPromise) in suspendedStart rejects without resuming body.
+      {
+        let ran = false;
+        const g = (async function* () {
+          ran = true;
+        })();
+        let caught = null;
+        try {
+          await g.return(makeBrokenPromise("broken3a"));
+        } catch (e) {
+          caught = e.message;
+        }
+        check("3a error", caught, "broken3a");
+        check("3a body not run", ran, false);
+        check("3a after", await g.next(), { value: undefined, done: true });
+      }
+
+      // 3b. return(brokenPromise) in completed state rejects.
+      {
+        const g = (async function* () {})();
+        check("3b finish", await g.next(), { value: undefined, done: true });
+        let caught = null;
+        try {
+          await g.return(makeBrokenPromise("broken3b"));
+        } catch (e) {
+          caught = e.message;
+        }
+        check("3b error", caught, "broken3b");
+      }
+
+      // 3c. return(brokenPromise) followed by queued next() drains the queue.
+      {
+        const g = (async function* () {})();
+        const p1 = g.return(makeBrokenPromise("broken3c"));
+        const p2 = g.next();
+        let err1 = null;
+        try {
+          await p1;
+        } catch (e) {
+          err1 = e.message;
+        }
+        check("3c p1", err1, "broken3c");
+        check("3c p2", await p2, { value: undefined, done: true });
+      }
+
+      // 3d. return(Promise.resolve(1)) followed by queued next() drains the queue.
+      {
+        const g = (async function* () {})();
+        const p1 = g.return(Promise.resolve(1));
+        const p2 = g.next();
+        check("3d p1", await p1, { value: 1, done: true });
+        check("3d p2", await p2, { value: undefined, done: true });
+      }
+
+      // 3e. return(brokenPromise) in suspendedYield rejects.
+      {
+        const g = (async function* () {
+          yield 1;
+        })();
+        check("3e first", await g.next(), { value: 1, done: false });
+        let caught = null;
+        try {
+          await g.return(makeBrokenPromise("broken3e"));
+        } catch (e) {
+          caught = e.message;
+        }
+        check("3e error", caught, "broken3e");
+      }
+
+      // 3f. await brokenPromise inside async generator rejects or can be caught.
+      {
+        let caught = null;
+        try {
+          await (async function* () {
+            await makeBrokenPromise("broken3f");
+          })().next();
+        } catch (e) {
+          caught = e.message;
+        }
+        check("3f uncaught", caught, "broken3f");
+
+        const res = await (async function* () {
+          try {
+            await makeBrokenPromise("broken3f2");
+          } catch (e) {
+            return "caught:" + e.message;
+          }
+        })().next();
+        check("3f caught", res, { value: "caught:broken3f2", done: true });
+      }
+    })().then(
+      () => { asyncGenFinished = true; },
+      error => { asyncGenFailure = error; }
+    );
+  )js";
+  auto ret = LEPUS_Eval(ctx_, src.c_str(), src.size(), "test.js",
+                        LEPUS_EVAL_TYPE_GLOBAL);
+  if (LEPUS_IsException(ret)) {
+    FAIL() << js_get_exception_string(ctx_);
+  }
+  if (!ctx_->gc_enable) LEPUS_FreeValue(ctx_, ret);
+  LEPUSContext* job_ctx;
+  int result;
+  while ((result = LEPUS_ExecutePendingJob(rt_, &job_ctx)) > 0) {
+    LEPUS_RunGC(rt_);
+  }
+  ASSERT_EQ(result, 0);
+  std::string verify = R"js(
+    if (asyncGenFailure !== undefined) throw asyncGenFailure;
+    if (!asyncGenFinished) throw new Error("async generator tests did not finish");
+  )js";
+  ret = LEPUS_Eval(ctx_, verify.c_str(), verify.size(), "verify.js",
+                   LEPUS_EVAL_TYPE_GLOBAL);
+  if (LEPUS_IsException(ret)) {
+    FAIL() << js_get_exception_string(ctx_);
+  }
+  if (!ctx_->gc_enable) LEPUS_FreeValue(ctx_, ret);
+}
+
 TEST_F(CommonQjsTest, WStringTest) {
   const char* buf = "testWstring";
   uint16_t* wbuf = (uint16_t*)malloc(24);
