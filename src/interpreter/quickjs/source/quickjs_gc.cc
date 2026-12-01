@@ -26296,7 +26296,7 @@ LEPUSValue get_date_string_GC(LEPUSContext *ctx, LEPUSValueConst this_val,
         break;
       case 3:
         pos += snprintf(buf + pos, sizeof(buf) - pos, "%02d:%02d:%02d %cM",
-                        (h <= 12 ? h : h - 12), m, s, (h < 12) ? 'A' : 'P');
+                        (h + 11) % 12 + 1, m, s, (h < 12) ? 'A' : 'P');
         break;
     }
   }
