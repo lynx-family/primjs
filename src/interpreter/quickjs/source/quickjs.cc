@@ -35626,6 +35626,7 @@ LEPUSValue lepus_object_getOwnPropertyDescriptor(LEPUSContext *ctx,
   CallGCFunc(js_object_getOwnPropertyDescriptor_GC, ctx, this_val, argc, argv,
              magic);
   LEPUSValueConst obj, prop;
+  LEPUSValue str_obj = LEPUS_UNDEFINED;
   JSAtom atom;
   LEPUSValue ret;
   LEPUSPropertyDescriptor desc;
@@ -35637,10 +35638,20 @@ LEPUSValue lepus_object_getOwnPropertyDescriptor(LEPUSContext *ctx,
     /* ES6 feature non compatible with ES5.1: obj can be a primitive type */
     if (magic || LEPUS_VALUE_IS_NULL(obj) || LEPUS_VALUE_IS_UNDEFINED(obj))
       return JS_ThrowTypeErrorNotAnObject(ctx);
+    /* Only String wrappers have own properties (index keys and "length"),
+       so other primitives can skip ToObject and return undefined. */
+    if (LEPUS_IsString(obj)) {
+      str_obj = LEPUS_ToObject(ctx, obj);
+      if (LEPUS_IsException(str_obj)) return str_obj;
+      obj = str_obj;
+    }
   }
   prop = argv[1];
   atom = js_value_to_atom(ctx, prop);
-  if (unlikely(atom == JS_ATOM_NULL)) return LEPUS_EXCEPTION;
+  if (unlikely(atom == JS_ATOM_NULL)) {
+    LEPUS_FreeValue(ctx, str_obj);
+    return LEPUS_EXCEPTION;
+  }
   ret = LEPUS_UNDEFINED;
   if (LEPUS_VALUE_IS_OBJECT(obj)) {
     res = JS_GetOwnPropertyInternal(ctx, &desc, LEPUS_VALUE_GET_OBJ(obj), atom);
@@ -35680,6 +35691,7 @@ LEPUSValue lepus_object_getOwnPropertyDescriptor(LEPUSContext *ctx,
     }
   }
   LEPUS_FreeAtom(ctx, atom);
+  LEPUS_FreeValue(ctx, str_obj);
   return ret;
 
 exception1:
@@ -35687,6 +35699,7 @@ exception1:
   LEPUS_FreeValue(ctx, ret);
 exception:
   LEPUS_FreeAtom(ctx, atom);
+  LEPUS_FreeValue(ctx, str_obj);
   return LEPUS_EXCEPTION;
 }
 
@@ -47676,7 +47689,7 @@ LEPUSValue js_finalizationRegistry_register(LEPUSContext *ctx,
 
   if (argc > 2) {
     token = argv[2];
-    if (LEPUS_VALUE_IS_NOT_OBJECT(token)) {
+    if (!LEPUS_VALUE_IS_UNDEFINED(token) && LEPUS_VALUE_IS_NOT_OBJECT(token)) {
       return LEPUS_ThrowTypeError(ctx, "unregisterToken must be an object");
     }
   } else {
@@ -49383,7 +49396,7 @@ QJS_STATIC LEPUSValue js_global_decodeURI(LEPUSContext *ctx,
           }
           c = (c << 6) | (c1 & 0x3f);
         }
-        if (c < c_min || c > 0x10FFFF) {
+        if (c < c_min || c > 0x10FFFF || is_surrogate(c)) {
           js_throw_URIError(ctx, "malformed UTF-8");
           goto fail;
         }

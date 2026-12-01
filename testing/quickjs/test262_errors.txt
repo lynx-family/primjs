@@ -157,7 +157,6 @@ test/built-ins/FinalizationRegistry/prototype/cleanupSome/return-undefined.js:24
 test/built-ins/FinalizationRegistry/prototype/cleanupSome/this-does-not-have-internal-cells-throws.js:23: Test262Error: Expected SameValue(«undefined», «function») to be true
 test/built-ins/FinalizationRegistry/prototype/cleanupSome/this-not-object-throws.js:23: Test262Error: Expected SameValue(«undefined», «function») to be true
 test/built-ins/FinalizationRegistry/prototype/register/length.js:27: Test262Error: descriptor value should be 2
-test/built-ins/FinalizationRegistry/prototype/register/return-undefined.js:40: TypeError: unregisterToken must be an object
 test/built-ins/FinalizationRegistry/prototype/unregister/unregister-cleaned-up-cell.js:37: TypeError: $DONE() not called
 test/built-ins/Function/call-bind-this-realm-undef.js:24: TypeError: $262.createRealm is not a function
 test/built-ins/Function/call-bind-this-realm-value.js:25: TypeError: $262.createRealm is not a function
@@ -190,7 +189,6 @@ test/built-ins/NativeErrors/TypeError/proto-from-ctor-realm.js:32: TypeError: $2
 test/built-ins/NativeErrors/URIError/proto-from-ctor-realm.js:32: TypeError: $262.createRealm is not a function
 test/built-ins/NativeErrors/cause_property_native_error.js:26: Test262Error: obj should have an own property cause
 test/built-ins/Number/proto-from-ctor-realm.js:23: TypeError: $262.createRealm is not a function
-test/built-ins/Object/getOwnPropertyDescriptor/primitive-string.js:27: TypeError: cannot read property 'value' of undefined
 test/built-ins/Object/hasOwn/descriptor.js:12: TypeError: cannot read property 'writable' of undefined
 test/built-ins/Object/hasOwn/hasown.js:18: Test262Error: Expected SameValue(«undefined», «function») to be true
 test/built-ins/Object/hasOwn/hasown_inherited_exists.js:16: TypeError: Object.hasOwn is not a function

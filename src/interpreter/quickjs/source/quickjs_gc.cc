@@ -14637,6 +14637,12 @@ LEPUSValue js_object_getOwnPropertyDescriptor_GC(LEPUSContext *ctx,
     /* ES6 feature non compatible with ES5.1: obj can be a primitive type */
     if (magic || LEPUS_VALUE_IS_NULL(obj) || LEPUS_VALUE_IS_UNDEFINED(obj))
       return JS_ThrowTypeErrorNotAnObject(ctx);
+    /* Only String wrappers have own properties (index keys and "length"),
+       so other primitives can skip ToObject and return undefined. */
+    if (LEPUS_IsString(obj)) {
+      obj = JS_ToObject_GC(ctx, obj);
+      if (LEPUS_IsException(obj)) return obj;
+    }
   }
   prop = argv[1];
   atom = js_value_to_atom_gc(ctx, prop);
@@ -24365,7 +24371,7 @@ LEPUSValue js_finalizationRegistry_register_gc(LEPUSContext *ctx,
 
   if (argc > 2) {
     token = argv[2];
-    if (LEPUS_VALUE_IS_NOT_OBJECT(token)) {
+    if (!LEPUS_VALUE_IS_UNDEFINED(token) && LEPUS_VALUE_IS_NOT_OBJECT(token)) {
       return LEPUS_ThrowTypeError(ctx, "unregisterToken must be an object");
     }
   } else {
@@ -25784,7 +25790,7 @@ static LEPUSValue js_global_decodeURI(LEPUSContext *ctx,
           }
           c = (c << 6) | (c1 & 0x3f);
         }
-        if (c < c_min || c > 0x10FFFF) {
+        if (c < c_min || c > 0x10FFFF || is_surrogate(c)) {
           js_throw_URIError(ctx, "malformed UTF-8");
           goto fail;
         }

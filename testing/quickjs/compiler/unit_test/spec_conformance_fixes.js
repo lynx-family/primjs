@@ -565,3 +565,53 @@ for (const method of ["includes", "indexOf"]) {
   check(method + " ignores an appended element", result,
         method === "includes" ? false : -1);
 }
+
+// URI decoding rejects UTF-8 sequences that encode surrogate code points.
+(function () {
+  check("decodeURIComponent lead surrogate",
+        errorName(() => decodeURIComponent("%ED%A0%80")), "URIError");
+  check("decodeURIComponent trail surrogate",
+        errorName(() => decodeURIComponent("%ED%BF%BF")), "URIError");
+  check("decodeURI surrogate", errorName(() => decodeURI("%ED%B0%80")),
+        "URIError");
+  check("decodeURIComponent around surrogates",
+        [decodeURIComponent("%ED%9F%BF").charCodeAt(0),
+         decodeURIComponent("%EE%80%80").charCodeAt(0),
+         decodeURIComponent("%F0%90%80%80")],
+        [0xd7ff, 0xe000, "\u{10000}"]);
+})();
+
+// FinalizationRegistry.prototype.register accepts an undefined unregister
+// token, and still rejects other non-object tokens.
+(function () {
+  const registry = new FinalizationRegistry(() => {});
+  check("register with undefined token",
+        registry.register({}, "held", undefined), undefined);
+  check("register with primitive token",
+        errorName(() => registry.register({}, "held", 1)), "TypeError");
+  check("unregister with undefined token",
+        errorName(() => registry.unregister(undefined)), "TypeError");
+})();
+
+// Object.getOwnPropertyDescriptor converts a primitive with ToObject, so a
+// string exposes its index and length properties.
+(function () {
+  check("string index descriptor", Object.getOwnPropertyDescriptor("abc", 0),
+        { value: "a", writable: false, enumerable: true, configurable: false });
+  check("string length descriptor",
+        Object.getOwnPropertyDescriptor("abc", "length"),
+        { value: 3, writable: false, enumerable: false, configurable: false });
+  const long = "ab" + "c".repeat(100);
+  check("concatenated string index descriptor",
+        Object.getOwnPropertyDescriptor(long, 101).value, "c");
+  check("string out of range index",
+        Object.getOwnPropertyDescriptor("abc", 3), undefined);
+  check("number primitive descriptor",
+        Object.getOwnPropertyDescriptor(1, "x"), undefined);
+  check("null descriptor",
+        errorName(() => Object.getOwnPropertyDescriptor(null, "x")),
+        "TypeError");
+  check("Reflect string descriptor",
+        errorName(() => Reflect.getOwnPropertyDescriptor("abc", 0)),
+        "TypeError");
+})();
