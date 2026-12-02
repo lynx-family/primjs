@@ -299,10 +299,18 @@ void HandleRuntimeDisable(DebuggerParams* runtime_options) {
   LEPUSDebuggerInfo* info = ctx->debugger_info;
   if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, info->object_group_registry);
   LEPUS_HeapObjStore(ctx, &info->object_group_registry, LEPUS_NewObject(ctx));
+  std::vector<uint64_t> group_only_ids;
+  group_only_ids.reserve(info->object_id_to_groups.size());
+  for (const auto& [obj_id, _] : info->object_id_to_groups) {
+    group_only_ids.push_back(obj_id);
+  }
   info->object_group_lengths.clear();
   info->object_id_to_groups.clear();
   info->object_group_ids.clear();
   info->current_object_groups.clear();
+  for (uint64_t obj_id : group_only_ids) {
+    PruneInspectorObjectId(info, obj_id);
+  }
 
   LEPUSValue result = LEPUS_NewObject(ctx);
   HandleScope func_scope(ctx, &result, HANDLE_TYPE_LEPUS_VALUE);
@@ -356,7 +364,9 @@ void HandleReleaseObjectGroup(DebuggerParams* params) {
     std::string group_str(object_group);
     auto ids_it = info->object_group_ids.find(group_str);
     if (ids_it != info->object_group_ids.end()) {
-      for (uint64_t obj_id : ids_it->second) {
+      std::vector<uint64_t> released_ids(ids_it->second.begin(),
+                                         ids_it->second.end());
+      for (uint64_t obj_id : released_ids) {
         auto map_it = info->object_id_to_groups.find(obj_id);
         if (map_it != info->object_id_to_groups.end()) {
           map_it->second.erase(group_str);
@@ -366,6 +376,9 @@ void HandleReleaseObjectGroup(DebuggerParams* params) {
         }
       }
       info->object_group_ids.erase(ids_it);
+      for (uint64_t obj_id : released_ids) {
+        PruneInspectorObjectId(info, obj_id);
+      }
     }
     info->object_group_lengths.erase(group_str);
   }
@@ -386,8 +399,8 @@ void HandleReleaseObjectGroup(DebuggerParams* params) {
 // (e.g. repeated evaluate with the same group), so we must release every slot.
 // Returns the new effective length after shrinking trailing undefined slots.
 static uint32_t ReleaseObjectFromArray(LEPUSContext* ctx, LEPUSValue array,
-                                       uint64_t target_ptr) {
-  if (!LEPUS_IsArray(ctx, array)) return 0;
+                                       LEPUSObject* target_ptr) {
+  if (!target_ptr || !LEPUS_IsArray(ctx, array)) return 0;
   HandleScope func_scope(ctx, &array, HANDLE_TYPE_LEPUS_VALUE);
   bool found = false;
   uint32_t len = LEPUS_GetLength(ctx, array);
@@ -397,7 +410,7 @@ static uint32_t ReleaseObjectFromArray(LEPUSContext* ctx, LEPUSValue array,
     elem = LEPUS_GetPropertyUint32(ctx, array, i);
     if (LEPUS_IsObject(elem)) {
       LEPUSObject* p = LEPUS_VALUE_GET_OBJ(elem);
-      if ((uint64_t)p == target_ptr) {
+      if (p == target_ptr) {
         if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, elem);
         LEPUS_SetPropertyUint32(ctx, array, i, LEPUS_UNDEFINED);
         found = true;
@@ -434,18 +447,21 @@ void HandleReleaseObject(DebuggerParams* params) {
                          HANDLE_TYPE_CSTRING);
 
   // Skip console object IDs (managed by console ring-buffer) and scope IDs
-  // (transient, only valid while paused). Only release heap object pointers.
+  // (transient, only valid while paused). Look up monotonic ID in live table.
   if (object_id_str && object_id_str[0] != '\0' &&
       strncmp(object_id_str, kConsoleObjectIdPrefix,
               strlen(kConsoleObjectIdPrefix)) != 0 &&
       strncmp(object_id_str, "scope:", 6) != 0) {
     char* end_ptr = nullptr;
-    uint64_t target_ptr = strtoull(object_id_str, &end_ptr, 10);
+    uint64_t target_id = strtoull(object_id_str, &end_ptr, 10);
     bool valid_id = (end_ptr && *end_ptr == '\0' && end_ptr != object_id_str);
     if (valid_id) {
-      // O(1) lookup via multi-value reverse mapping.
+      auto ptr_it = info->id_to_object_ptr.find(target_id);
+      LEPUSObject* target_ptr =
+          (ptr_it != info->id_to_object_ptr.end()) ? ptr_it->second : nullptr;
+
       std::vector<std::string> affected_groups;
-      auto groups_it = info->object_id_to_groups.find(target_ptr);
+      auto groups_it = info->object_id_to_groups.find(target_id);
       if (groups_it != info->object_id_to_groups.end()) {
         affected_groups.assign(groups_it->second.begin(),
                                groups_it->second.end());
@@ -461,7 +477,7 @@ void HandleReleaseObject(DebuggerParams* params) {
               ReleaseObjectFromArray(ctx, group_array, target_ptr);
           if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, group_array);
           auto& ids_set = info->object_group_ids[group_name];
-          ids_set.erase(target_ptr);
+          ids_set.erase(target_id);
           // Clean up empty group to prevent unbounded growth of holes.
           if (ids_set.empty()) {
             LEPUSAtom atom = LEPUS_NewAtom(ctx, group_name.c_str());
@@ -473,15 +489,21 @@ void HandleReleaseObject(DebuggerParams* params) {
             info->object_group_lengths[group_name] = new_len;
           }
         }
-      } else {
-        // Not in any group: fallback to running_state.
+      }
+      if (info->running_state_object_ids.erase(target_id) > 0 && target_ptr) {
         uint32_t new_len = ReleaseObjectFromArray(
             ctx, info->running_state.get_properties_array, target_ptr);
         info->running_state.get_properties_array_len = new_len;
       }
+      if (info->pause_state_object_ids.erase(target_id) > 0 && target_ptr) {
+        uint32_t new_len = ReleaseObjectFromArray(
+            ctx, info->pause_state.get_properties_array, target_ptr);
+        info->pause_state.get_properties_array_len = new_len;
+      }
 
-      // Clean up reverse mapping (no-op if key doesn't exist).
-      info->object_id_to_groups.erase(target_ptr);
+      // Clean up reverse mapping and monotonic object ID table.
+      info->object_id_to_groups.erase(target_id);
+      PruneInspectorObjectId(info, target_id);
     }
   }
 
@@ -801,7 +823,12 @@ void HandleCompileScript(DebuggerParams* runtime_options) {
 }
 
 LEPUSValue GetObjFromObjectId(LEPUSContext* ctx, const char* object_id_str,
-                              uint64_t* object_id) {
+                              uint64_t* object_id, bool* is_scope_id) {
+  if (is_scope_id) *is_scope_id = false;
+  if (object_id) *object_id = 0;
+  if (!ctx || !object_id_str || object_id_str[0] == '\0') {
+    return LEPUS_UNDEFINED;
+  }
   ConsoleObjectIdInfo console_object_id;
   if (ParseConsoleObjectId(object_id_str, &console_object_id)) {
     auto* info = ctx->debugger_info;
@@ -844,39 +871,60 @@ LEPUSValue GetObjFromObjectId(LEPUSContext* ctx, const char* object_id_str,
   }
 
   const char* obj_id_str = object_id_str;
-  bool is_scope_obj_id = false;
-  const int prefix_len = strlen("scope:");
-  if (strlen(object_id_str) >= prefix_len && object_id_str[0] == 's') {
-    obj_id_str = object_id_str + prefix_len;
-    is_scope_obj_id = true;
+  bool scope_flag = false;
+  constexpr size_t kScopePrefixLen = 6;  // "scope:"
+  if (strncmp(object_id_str, "scope:", kScopePrefixLen) == 0) {
+    obj_id_str = object_id_str + kScopePrefixLen;
+    scope_flag = true;
   }
 
-  for (int i = 0; i < strlen(obj_id_str); i++) {
-    *object_id = 10 * (*object_id) + (obj_id_str[i] - '0');
+  if (obj_id_str[0] < '0' || obj_id_str[0] > '9') {
+    return LEPUS_UNDEFINED;
   }
-  if (is_scope_obj_id) return LEPUS_UNDEFINED;
+  char* end_ptr = nullptr;
+  uint64_t parsed_id = strtoull(obj_id_str, &end_ptr, 10);
+  if (!end_ptr || *end_ptr != '\0') {
+    return LEPUS_UNDEFINED;
+  }
+  if (object_id) *object_id = parsed_id;
+  if (scope_flag) {
+    if (is_scope_id) *is_scope_id = true;
+    return LEPUS_UNDEFINED;
+  }
 
-  LEPUSObject* p = reinterpret_cast<LEPUSObject*>(*object_id);
-  if (p) return LEPUS_DupValue(ctx, LEPUS_MKPTR(LEPUS_TAG_OBJECT, p));
+  auto* info = ctx->debugger_info;
+  if (!info) return LEPUS_UNDEFINED;
+  auto it = info->id_to_object_ptr.find(parsed_id);
+  if (it != info->id_to_object_ptr.end() && it->second != nullptr) {
+    return LEPUS_DupValue(ctx, LEPUS_MKPTR(LEPUS_TAG_OBJECT, it->second));
+  }
   return LEPUS_UNDEFINED;
 }
 
 static LEPUSValue GetCallFunctionOnThisObj(LEPUSContext* ctx,
-                                           LEPUSValue object_id) {
+                                           LEPUSValue object_id,
+                                           bool* valid_target) {
+  if (valid_target) *valid_target = true;
   LEPUSValue this_obj = LEPUS_UNDEFINED;
   if (!LEPUS_IsUndefined(object_id)) {
     uint64_t obj_id = 0;
-    const char* object_id_str = LEPUS_ToCString(ctx, object_id);
-    LEPUSValue obj = GetObjFromObjectId(ctx, object_id_str, &obj_id);
+    bool is_scope = false;
+    const char* object_id_str =
+        LEPUS_IsString(object_id) ? LEPUS_ToCString(ctx, object_id) : nullptr;
+    LEPUSValue obj = GetObjFromObjectId(ctx, object_id_str, &obj_id, &is_scope);
     if (!LEPUS_IsUndefined(obj)) {
       this_obj = obj;
+    } else if (is_scope) {
+      this_obj = LEPUS_GetGlobalObject(ctx);  // dup
+    } else if (valid_target) {
+      *valid_target = false;
     }
-    if (!ctx->rt->gc_enable) LEPUS_FreeCString(ctx, object_id_str);
+    if (!ctx->rt->gc_enable && object_id_str) {
+      LEPUS_FreeCString(ctx, object_id_str);
+    }
+    return this_obj;
   }
-  if (LEPUS_IsUndefined(this_obj)) {
-    this_obj = LEPUS_GetGlobalObject(ctx);  // dup
-  }
-  return this_obj;
+  return LEPUS_GetGlobalObject(ctx);  // dup
 }
 
 LEPUSValue* GetFunctionParams(LEPUSContext* ctx, LEPUSValue params,
@@ -918,13 +966,12 @@ LEPUSValue* GetFunctionParams(LEPUSContext* ctx, LEPUSValue params,
   return ret;
 }
 
-static void GetCallFunctionOnParams(LEPUSContext* ctx, LEPUSValue params,
-                                    const char** function_declaration,
-                                    LEPUSValue* this_obj,
-                                    LEPUSContext** call_ctx,
-                                    uint8_t* return_by_value, int32_t* argc,
-                                    LEPUSValue** argments, uint8_t* silent,
-                                    LEPUSValue* params_object_group) {
+static void GetCallFunctionOnParams(
+    LEPUSContext* ctx, LEPUSValue params, const char** function_declaration,
+    LEPUSValue* this_obj, LEPUSContext** call_ctx, uint8_t* return_by_value,
+    int32_t* argc, LEPUSValue** argments, uint8_t* silent,
+    LEPUSValue* params_object_group, bool* valid_target) {
+  if (valid_target) *valid_target = true;
   // params function declaration
   LEPUSValue params_function_declaration =
       LEPUS_GetPropertyStr(ctx, params, "functionDeclaration");
@@ -934,8 +981,7 @@ static void GetCallFunctionOnParams(LEPUSContext* ctx, LEPUSValue params,
   // params object id
   LEPUSValue params_object_id = LEPUS_GetPropertyStr(ctx, params, "objectId");
   if (!LEPUS_IsUndefined(params_object_id)) {
-    *this_obj = GetCallFunctionOnThisObj(
-        ctx, params_object_id);  // free params_object_id
+    *this_obj = GetCallFunctionOnThisObj(ctx, params_object_id, valid_target);
     if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, params_object_id);
   } else {
     LEPUSValue params_execution_context_id =
@@ -1042,9 +1088,25 @@ void HandleCallFunctionOn(DebuggerParams* runtime_options) {
     LEPUSContext* call_ctx = ctx;
     LEPUSValue params_object_group = LEPUS_UNDEFINED;
     func_scope.PushHandle(&params_object_group, HANDLE_TYPE_LEPUS_VALUE);
+    bool valid_target = true;
     GetCallFunctionOnParams(ctx, params, &function_declaration, &this_obj,
                             &call_ctx, &return_by_value, &argc, &argments,
-                            &silent, &params_object_group);
+                            &silent, &params_object_group, &valid_target);
+
+    if (!valid_target) {
+      if (!ctx->rt->gc_enable) {
+        for (int32_t i = 0; argments && i < argc; ++i) {
+          LEPUS_FreeValue(ctx, argments[i]);
+        }
+        lepus_free(ctx, argments);
+        if (function_declaration) LEPUS_FreeCString(ctx, function_declaration);
+        LEPUS_FreeValue(ctx, params_object_group);
+      }
+      LEPUSValue err_resp = LEPUS_NewObject(ctx);
+      func_scope.PushHandle(&err_resp, HANDLE_TYPE_LEPUS_VALUE);
+      SendResponse(ctx, message, err_resp);
+      return;
+    }
 
     // Activate object group scope so objects created during call are
     // tracked under this group for later release.

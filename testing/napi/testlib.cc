@@ -2769,4 +2769,302 @@ TEST_F(NAPILegacyThreadSafeFunctionTest,
 }
 #endif
 
+TEST_F(NAPILegacyThreadSafeFunctionTest,
+       ConcurrentWorkerCallDuringDeleteDoesNotUAF) {
+  for (int iter = 0; iter < 20; ++iter) {
+    auto* state = CreateLegacy();
+    napi_threadsafe_function tsfn = state->function;
+    std::atomic<bool> start{false};
+    std::atomic<bool> stop{false};
+    int payload = iter;
+
+    std::thread worker([&] {
+      while (!start.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+      }
+      while (!stop.load(std::memory_order_relaxed)) {
+        void* ctx = nullptr;
+        napi_runtime_get_threadsafe_function_context(tsfn, &ctx);
+        napi_status st = napi_runtime_call_threadsafe_function(
+            tsfn, &payload, napi_tsfn_nonblocking);
+        if (st == napi_closing) {
+          break;
+        }
+      }
+    });
+
+    start.store(true, std::memory_order_release);
+    std::this_thread::sleep_for(std::chrono::microseconds(100));
+    EXPECT_EQ(napi_runtime_delete_threadsafe_function(tsfn), napi_ok);
+    EXPECT_EQ(napi_runtime_delete_threadsafe_function(tsfn), napi_invalid_arg);
+    stop.store(true, std::memory_order_release);
+    worker.join();
+    RunTasks();
+  }
+}
+
+#ifdef JS_ENGINE_QJS
+TEST(NAPICollectedWeakRefTest, QuickJSRefAndUnrefAfterCollectionReturnZero) {
+  LEPUSRuntime* rt = LEPUS_NewRuntime();
+  LEPUSContext* ctx = LEPUS_NewContext(rt);
+  napi_env env = napi_new_env();
+  napi_attach_quickjs(env, ctx);
+
+  napi_ref weak_ref = nullptr;
+  {
+    Napi::HandleScope hscope((Napi::Env(env)));
+    Napi::Object obj = Napi::Object::New(Napi::Env(env));
+    ASSERT_EQ(env->napi_create_reference(env, obj, 0, &weak_ref), napi_ok);
+  }
+  LEPUS_RunGC(rt);
+
+  {
+    Napi::HandleScope hscope((Napi::Env(env)));
+    napi_value val = nullptr;
+    ASSERT_EQ(env->napi_get_reference_value(env, weak_ref, &val), napi_ok);
+    EXPECT_EQ(val, nullptr);
+    uint32_t count = 99;
+    EXPECT_EQ(env->napi_reference_ref(env, weak_ref, &count), napi_ok);
+    EXPECT_EQ(count, 0u);
+    EXPECT_EQ(env->napi_reference_unref(env, weak_ref, &count),
+              napi_generic_failure);
+    EXPECT_EQ(env->napi_delete_reference(env, weak_ref), napi_ok);
+  }
+
+  napi_detach_quickjs(env);
+  napi_free_env(env);
+  LEPUS_FreeContext(ctx);
+  LEPUS_FreeRuntime(rt);
+}
+#endif
+
+#ifdef JS_ENGINE_JSC
+extern "C" JS_EXPORT void JSSynchronousGarbageCollectForDebugging(JSContextRef);
+
+TEST(NAPIJSCLifecycleTest, FinalizerDeferredOutOfGCAndTeardownBlocksJS) {
+  struct FinalizerState {
+    int finalizer_calls = 0;
+    int js_calls_succeeded = 0;
+    napi_status teardown_js_status = napi_ok;
+    bool in_gc_call = false;
+    bool ran_during_gc_call = false;
+  };
+
+  // Part 1: Deferred out of JSC collector stack until outermost ContextScope
+  // closes, while protecting returned napi_value outputs.
+  {
+    JSGlobalContextRef jsc_ctx = JSGlobalContextCreate(nullptr);
+    napi_env env = napi_new_env();
+    napi_attach_jsc(env, jsc_ctx);
+    FinalizerState state;
+
+    auto create_unreachable = [&]() {
+      napi_value ext = nullptr;
+      ASSERT_EQ(env->napi_create_external(
+                    env, &state,
+                    [](napi_env env, void* data, void*) {
+                      auto* st = static_cast<FinalizerState*>(data);
+                      ++st->finalizer_calls;
+                      if (st->in_gc_call) st->ran_during_gc_call = true;
+                      const char* code = "({ ok: 40 + 2 }).ok";
+                      napi_value res = nullptr;
+                      if (env->napi_run_script(env, code, strlen(code), "",
+                                               &res) == napi_ok) {
+                        ++st->js_calls_succeeded;
+                      }
+                    },
+                    nullptr, &ext),
+                napi_ok);
+    };
+    for (int i = 0; i < 32; ++i) create_unreachable();
+
+    napi_context_scope cscope = nullptr;
+    ASSERT_EQ(env->napi_open_context_scope(env, &cscope), napi_ok);
+    state.in_gc_call = true;
+    JSSynchronousGarbageCollectForDebugging(jsc_ctx);
+    state.in_gc_call = false;
+    EXPECT_FALSE(state.ran_during_gc_call);
+    EXPECT_EQ(env->napi_close_context_scope(env, cscope), napi_ok_legacy);
+    if (state.finalizer_calls > 0) {
+      EXPECT_EQ(state.js_calls_succeeded, state.finalizer_calls);
+    }
+
+    napi_detach_jsc(env);
+    napi_free_env(env);
+    JSGlobalContextRelease(jsc_ctx);
+  }
+
+  // Part 2: Teardown finalizer runs native cleanup but blocks JS execution.
+  {
+    JSGlobalContextRef jsc_ctx = JSGlobalContextCreate(nullptr);
+    napi_env env = napi_new_env();
+    napi_attach_jsc(env, jsc_ctx);
+    FinalizerState state;
+    napi_value ext = nullptr;
+    ASSERT_EQ(env->napi_create_external(
+                  env, &state,
+                  [](napi_env env, void* data, void*) {
+                    auto* st = static_cast<FinalizerState*>(data);
+                    ++st->finalizer_calls;
+                    napi_value str = nullptr;
+                    st->teardown_js_status =
+                        env->napi_create_string_utf8(env, "1+1", 3, &str);
+                  },
+                  nullptr, &ext),
+              napi_ok);
+    // Keep 'ext' protected until detach so finalizer runs on the teardown path.
+    JSValueProtect(jsc_ctx, napi_js_value_to_jsc_value(env, ext));
+
+    napi_detach_jsc(env);
+    EXPECT_EQ(state.finalizer_calls, 1);
+    EXPECT_EQ(state.teardown_js_status, napi_closing);
+
+    napi_free_env(env);
+    JSGlobalContextRelease(jsc_ctx);
+  }
+}
+
+TEST(NAPIJSCLifecycleTest,
+     FunctionAndConstructorGCInsideContextScopeDoesNotUAF) {
+  {
+    JSGlobalContextRef jsc_ctx = JSGlobalContextCreate(nullptr);
+    napi_env env = napi_new_env();
+    napi_attach_jsc(env, jsc_ctx);
+
+    for (int i = 0; i < 64; ++i) {
+      napi_value fn = nullptr;
+      ASSERT_EQ(env->napi_create_function(
+                    env, "tmpFn", NAPI_AUTO_LENGTH,
+                    [](napi_env env, napi_callback_info) -> napi_value {
+                      napi_value undef = nullptr;
+                      env->napi_get_undefined(env, &undef);
+                      return undef;
+                    },
+                    nullptr, &fn),
+                napi_ok);
+
+      napi_class cls = nullptr;
+      ASSERT_EQ(env->napi_define_class(
+                    env, "TmpClass", NAPI_AUTO_LENGTH,
+                    [](napi_env, napi_callback_info info) -> napi_value {
+                      return nullptr;
+                    },
+                    nullptr, 0, nullptr, nullptr, &cls),
+                napi_ok);
+      ASSERT_EQ(env->napi_release_class(env, cls), napi_ok);
+    }
+
+    napi_context_scope cscope = nullptr;
+    ASSERT_EQ(env->napi_open_context_scope(env, &cscope), napi_ok);
+    JSSynchronousGarbageCollectForDebugging(jsc_ctx);
+    EXPECT_EQ(env->napi_close_context_scope(env, cscope), napi_ok_legacy);
+
+    napi_detach_jsc(env);
+    napi_free_env(env);
+    JSGlobalContextRelease(jsc_ctx);
+  }
+
+  // Also verify retained Function / Constructor objects invoked after env
+  // teardown safely report released env instead of touching freed data.
+  {
+    JSGlobalContextRef jsc_ctx = JSGlobalContextCreate(nullptr);
+    napi_env env = napi_new_env();
+    napi_attach_jsc(env, jsc_ctx);
+
+    napi_value fn = nullptr;
+    ASSERT_EQ(
+        env->napi_create_function(
+            env, "postDetachFn", NAPI_AUTO_LENGTH,
+            [](napi_env, napi_callback_info) -> napi_value { return nullptr; },
+            nullptr, &fn),
+        napi_ok);
+    JSObjectRef js_fn =
+        JSValueToObject(jsc_ctx, napi_js_value_to_jsc_value(env, fn), nullptr);
+    JSValueProtect(jsc_ctx, js_fn);
+
+    napi_class cls = nullptr;
+    ASSERT_EQ(
+        env->napi_define_class(
+            env, "PostDetachCls", NAPI_AUTO_LENGTH,
+            [](napi_env, napi_callback_info) -> napi_value { return nullptr; },
+            nullptr, 0, nullptr, nullptr, &cls),
+        napi_ok);
+    napi_value ctor_val = nullptr;
+    ASSERT_EQ(env->napi_class_get_function(env, cls, &ctor_val), napi_ok);
+    JSObjectRef js_ctor = JSValueToObject(
+        jsc_ctx, napi_js_value_to_jsc_value(env, ctor_val), nullptr);
+    JSValueProtect(jsc_ctx, js_ctor);
+    ASSERT_EQ(env->napi_release_class(env, cls), napi_ok);
+
+    napi_detach_jsc(env);
+    napi_free_env(env);
+
+    JSValueRef exc = nullptr;
+    EXPECT_EQ(JSObjectCallAsFunction(jsc_ctx, js_fn, nullptr, 0, nullptr, &exc),
+              nullptr);
+    EXPECT_NE(exc, nullptr);
+
+    exc = nullptr;
+    EXPECT_EQ(JSObjectCallAsConstructor(jsc_ctx, js_ctor, 0, nullptr, &exc),
+              nullptr);
+    EXPECT_NE(exc, nullptr);
+
+    exc = nullptr;
+    JSObjectRef dummy = JSObjectMake(jsc_ctx, nullptr, nullptr);
+    EXPECT_FALSE(JSValueIsInstanceOfConstructor(jsc_ctx, dummy, js_ctor, &exc));
+
+    JSValueUnprotect(jsc_ctx, js_ctor);
+    JSValueUnprotect(jsc_ctx, js_fn);
+    JSSynchronousGarbageCollectForDebugging(jsc_ctx);
+    JSGlobalContextRelease(jsc_ctx);
+  }
+
+  // Deleting a napi_wrap result reference while the JS object is still alive
+  // must keep the weak callback attached so the user finalizer runs at GC time
+  // rather than leaking until environment teardown.
+  {
+    JSGlobalContextRef jsc_ctx = JSGlobalContextCreate(nullptr);
+    napi_env env = napi_new_env();
+    napi_attach_jsc(env, jsc_ctx);
+
+    int wrap_finalizers = 0;
+    auto create_and_drop_wrapped = [&]() {
+      napi_value obj = nullptr;
+      ASSERT_EQ(env->napi_create_object(env, &obj), napi_ok);
+      napi_ref wrap_ref = nullptr;
+      ASSERT_EQ(
+          env->napi_wrap_spec_compliant(
+              env, obj, &wrap_finalizers,
+              [](napi_env, void* data, void*) { ++*static_cast<int*>(data); },
+              nullptr, &wrap_ref),
+          napi_ok);
+      ASSERT_NE(wrap_ref, nullptr);
+      JSObjectRef raw_obj = JSValueToObject(
+          jsc_ctx, napi_js_value_to_jsc_value(env, obj), nullptr);
+      JSValueProtect(jsc_ctx, raw_obj);
+      ASSERT_EQ(env->napi_delete_reference(env, wrap_ref), napi_ok);
+      JSValueUnprotect(jsc_ctx, raw_obj);
+    };
+    for (int i = 0; i < 64; ++i) {
+      create_and_drop_wrapped();
+    }
+    const char* churn = "for (let i = 0; i < 1000; ++i) ({ i });";
+    napi_value unused = nullptr;
+    ASSERT_EQ(env->napi_run_script(env, churn, strlen(churn), "", &unused),
+              napi_ok);
+
+    napi_context_scope cscope = nullptr;
+    ASSERT_EQ(env->napi_open_context_scope(env, &cscope), napi_ok);
+    JSSynchronousGarbageCollectForDebugging(jsc_ctx);
+    EXPECT_EQ(env->napi_close_context_scope(env, cscope), napi_ok_legacy);
+    EXPECT_GT(wrap_finalizers, 0);
+
+    napi_detach_jsc(env);
+    EXPECT_EQ(wrap_finalizers, 64);
+    napi_free_env(env);
+    JSGlobalContextRelease(jsc_ctx);
+  }
+}
+#endif
+
 }  // namespace

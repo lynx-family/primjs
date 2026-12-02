@@ -87,14 +87,9 @@ CpuProfile::CpuProfile(CpuProfiler* profiler, std::string title)
 
 static std::unique_ptr<CodeEntry> GetCodeEntry(
     LEPUSContext* ctx, const CpuProfileMetaInfo& each_sample) {
-  auto* script = each_sample.script_;
-  std::string func_name =
-      each_sample.func_name_ ? GetLEPUSString(each_sample.func_name_) : "";
-  std::string filename =
-      each_sample.file_name_ ? GetLEPUSString(each_sample.file_name_) : "";
   return std::make_unique<CodeEntry>(
-      std::move(func_name), script ? script->url : std::move(filename),
-      each_sample.line_, each_sample.col_, script ? script->id : -1);
+      std::string(each_sample.func_name_), std::string(each_sample.url_),
+      each_sample.line_, each_sample.col_, each_sample.script_id_);
 }
 
 void CpuProfile::AddPath(const TickSampleEventRecord& sample) {

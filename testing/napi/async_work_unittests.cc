@@ -195,4 +195,72 @@ TEST_F(NAPIAsyncWorkTest, ExecutesAndCancelsOnlyQueuedWork) {
   EXPECT_EQ(completed_work->completion_status, napi_ok);
 }
 
+TEST_F(NAPIAsyncWorkTest, DeleteWhileRunningAndQueuedDoesNotUAF) {
+  AsyncWorkData* running_work = CreateAndQueueWork(true);
+  ASSERT_TRUE(WaitForExecute(running_work));
+  AsyncWorkData* queued_work = CreateAndQueueWork();
+
+  // Delete both while running_work is blocked inside ExecuteAsyncWork on the
+  // worker thread. Neither worker exit nor foreground task drain may UAF.
+  EXPECT_EQ(env_->napi_delete_async_work(env_, running_work->work), napi_ok);
+  EXPECT_EQ(env_->napi_delete_async_work(env_, running_work->work),
+            napi_invalid_arg);
+  running_work->work = nullptr;
+
+  EXPECT_EQ(env_->napi_delete_async_work(env_, queued_work->work), napi_ok);
+  queued_work->work = nullptr;
+
+  ReleaseExecute(running_work);
+  // Queue a sentinel work to ensure the worker thread has finished
+  // running_work.
+  AsyncWorkData* sentinel = CreateAndQueueWork();
+  ASSERT_TRUE(WaitForForegroundTaskCount(1));
+  while (RunNextForegroundTask()) {
+  }
+
+  EXPECT_FALSE(running_work->completed);
+  EXPECT_FALSE(queued_work->completed);
+  EXPECT_TRUE(sentinel->completed);
+  EXPECT_EQ(sentinel->completion_status, napi_ok);
+}
+
+TEST_F(NAPIAsyncWorkTest, TeardownTerminatesWhenCompleteDoesNotDeleteWork) {
+  int complete_calls = 0;
+  napi_async_work work = nullptr;
+  ASSERT_EQ(env_->napi_create_async_work(
+                env_, nullptr, nullptr, [](napi_env, void*) {},
+                [](napi_env, napi_status status, void* data) {
+                  EXPECT_EQ(status, napi_cancelled);
+                  ++*static_cast<int*>(data);
+                },
+                &complete_calls, &work),
+            napi_ok);
+  // Do not delete inside complete: ~NAPIAsyncWorkTest() detaches runtime and
+  // must terminate cleanly after invoking complete once.
+}
+
+TEST_F(NAPIAsyncWorkTest, TeardownWhenCompleteDeletesWorkDoesNotUAF) {
+  struct SelfDeletingWorkState {
+    napi_async_work work = nullptr;
+    int complete_calls = 0;
+  };
+  auto* unqueued = new SelfDeletingWorkState();
+  // Freed after fixture teardown verifies no UAF during ~NAPIAsyncWorkTest.
+  static int last_complete_calls = 0;
+  last_complete_calls = 0;
+  ASSERT_EQ(env_->napi_create_async_work(
+                env_, nullptr, nullptr, [](napi_env, void*) {},
+                [](napi_env env, napi_status status, void* data) {
+                  auto* st = static_cast<SelfDeletingWorkState*>(data);
+                  EXPECT_EQ(status, napi_cancelled);
+                  ++st->complete_calls;
+                  last_complete_calls = st->complete_calls;
+                  EXPECT_EQ(env->napi_delete_async_work(env, st->work),
+                            napi_ok);
+                  delete st;
+                },
+                unqueued, &unqueued->work),
+            napi_ok);
+}
+
 }  // namespace
