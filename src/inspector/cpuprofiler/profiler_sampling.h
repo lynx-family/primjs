@@ -162,12 +162,19 @@ class CpuSampler {
   void SetInterval(uint64_t interval) { interval_ = interval; }
 
  private:
+  static constexpr size_t kMaxActiveProfilers = 16;
+  struct ActiveProfilerSlot {
+    std::atomic<LEPUSContext*> ctx{nullptr};
+    std::atomic<TickSampleEventRecord*> record{nullptr};
+  };
+
   void Install();
   void Restore();
   void RunThread();
   SampleProcessState DoSample();
 
   std::unordered_map<LEPUSContext*, ProfilerSampling*> profilers_{};
+  ActiveProfilerSlot active_slots_[kMaxActiveProfilers]{};
   SpinLock lock_{};
 
   std::unique_ptr<PlatformData> data_{std::make_unique<PlatformData>()};

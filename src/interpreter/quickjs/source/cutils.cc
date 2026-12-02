@@ -109,8 +109,8 @@ void dbuf_init(DynBuf *s) { dbuf_init2(s, NULL, NULL); }
 int dbuf_realloc(DynBuf *s, size_t new_size, int alloc_tag) {
   size_t size;
   uint8_t *new_buf;
+  if (unlikely(s->error)) return -1;
   if (new_size > s->allocated_size) {
-    if (s->error) return -1;
 #if defined(ANDROID) || defined(__ANDROID__)
     size = s->allocated_size * 3 + 128;
 #else
@@ -120,7 +120,7 @@ int dbuf_realloc(DynBuf *s, size_t new_size, int alloc_tag) {
     new_buf = static_cast<uint8_t *>(
         s->realloc_func(s->opaque, s->buf, new_size, alloc_tag));
     if (!new_buf) {
-      s->error = TRUE;
+      dbuf_set_error(s);
       return -1;
     }
     s->buf = new_buf;
@@ -130,6 +130,11 @@ int dbuf_realloc(DynBuf *s, size_t new_size, int alloc_tag) {
 }
 
 int dbuf_put(DynBuf *s, const uint8_t *data, size_t len) {
+  if (unlikely(s->error)) return -1;
+  if (unlikely(len > SIZE_MAX - s->size)) {
+    dbuf_set_error(s);
+    return -1;
+  }
   if (unlikely((s->size + len) > s->allocated_size)) {
     if (dbuf_realloc(s, s->size + len)) return -1;
   }
@@ -139,6 +144,11 @@ int dbuf_put(DynBuf *s, const uint8_t *data, size_t len) {
 }
 
 int dbuf_put_self(DynBuf *s, size_t offset, size_t len) {
+  if (unlikely(s->error)) return -1;
+  if (unlikely(len > SIZE_MAX - s->size)) {
+    dbuf_set_error(s);
+    return -1;
+  }
   if (unlikely((s->size + len) > s->allocated_size)) {
     if (dbuf_realloc(s, s->size + len)) return -1;
   }
