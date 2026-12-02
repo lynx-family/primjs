@@ -1137,6 +1137,9 @@ static int re_parse_term(REParseState *s, BOOL is_backward_dir) {
   BOOL greedy, is_neg, is_backward_lookahead;
   CharRange cr_s, *cr = &cr_s;
 
+  if (unlikely(lre_check_stack_overflow(s->mem_opaque, 0)))
+    return re_parse_error(s, "stack overflow");
+
   last_atom_start = -1;
   last_capture_count = 0;
   p = s->buf_ptr;
@@ -1618,6 +1621,9 @@ static int re_parse_alternative(REParseState *s, BOOL is_backward_dir) {
 static int re_parse_disjunction(REParseState *s, BOOL is_backward_dir) {
   int start, len, pos;
 
+  if (unlikely(lre_check_stack_overflow(s->mem_opaque, 0)))
+    return re_parse_error(s, "stack overflow");
+
   start = s->byte_code.size;
   if (re_parse_alternative(s, is_backward_dir)) return -1;
   while (*s->buf_ptr == '|') {
@@ -2082,6 +2088,8 @@ static intptr_t lre_exec_backtrack(REExecContext *s, uint8_t **capture,
   const uint8_t *cbuf_end;
   StackElem *sp, *bp, *stack_end;
   uintptr_t la; /* offset of the end of the innermost lookahead frame */
+
+  if (unlikely(lre_check_stack_overflow(s->opaque, 0))) return -1;
 
   cbuf_type = s->cbuf_type;
   cbuf_end = s->cbuf_end;
@@ -2562,6 +2570,7 @@ int lre_exec(uint8_t **capture, const uint8_t *bc_buf, const uint8_t *cbuf,
 
   for (i = 0; i < s->capture_count * 2; i++) capture[i] = NULL;
   alloca_size = s->stack_size_max * sizeof(stack_buf[0]);
+  if (unlikely(lre_check_stack_overflow(s->opaque, alloca_size))) return -1;
 #if !defined(_WIN32)
   stack_buf = static_cast<StackInt *>(alloca(alloca_size));
 #else

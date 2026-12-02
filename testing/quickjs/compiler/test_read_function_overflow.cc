@@ -798,3 +798,79 @@ TEST_F(ReadFunctionOverflowTest, ClosureVarCountOverflowIsRejected) {
   free(crafted_buf);
   if (!ctx_->rt->gc_enable) lepus_free(ctx_, orig_buf);
 }
+
+namespace {
+struct BudgetedReallocState {
+  void* (*orig_realloc)(LEPUSRuntime* rt, void* ptr, size_t size,
+                        int alloc_tag) = nullptr;
+  int remaining = 0;
+};
+
+BudgetedReallocState g_writer_oom_state;
+
+void* BudgetedWriterRealloc(LEPUSRuntime* rt, void* ptr, size_t size,
+                            int alloc_tag) {
+  if (size == 0) {
+    return g_writer_oom_state.orig_realloc(rt, ptr, 0, alloc_tag);
+  }
+  if (g_writer_oom_state.remaining <= 0) {
+    return nullptr;
+  }
+  --g_writer_oom_state.remaining;
+  return g_writer_oom_state.orig_realloc(rt, ptr, size, alloc_tag);
+}
+}  // namespace
+
+TEST_F(ReadFunctionOverflowTest, WriteObjectReturnsNullOnDynBufOOM) {
+  std::string src = "function big() { return [";
+  for (int i = 0; i < 400; ++i) {
+    if (i > 0) src += ",";
+    src += "{prop_" + std::to_string(i) + ":'value_" + std::to_string(i) +
+           "_padding_string'}";
+  }
+  src += "]; }";
+
+  LEPUSValue compiled = LEPUS_Eval(ctx_, src.c_str(), src.size(), "<oom-write>",
+                                   LEPUS_EVAL_FLAG_COMPILE_ONLY);
+  ASSERT_FALSE(LEPUS_IsException(compiled));
+  HandleScope scope(ctx_, &compiled, HANDLE_TYPE_LEPUS_VALUE);
+
+  size_t full_size = 0;
+  uint8_t* full_buf =
+      LEPUS_WriteObject(ctx_, &full_size, compiled, LEPUS_WRITE_OBJ_BYTECODE);
+  ASSERT_NE(full_buf, nullptr);
+  ASSERT_GT(full_size, 1000u);
+  if (!ctx_->rt->gc_enable) lepus_free(ctx_, full_buf);
+
+  g_writer_oom_state.orig_realloc = rt_->js_realloc_rt;
+  rt_->js_realloc_rt = &BudgetedWriterRealloc;
+
+  bool saw_failure = false;
+  bool saw_success = false;
+  for (int budget = 0; budget < 60; ++budget) {
+    g_writer_oom_state.remaining = budget;
+    size_t out_size = 12345;
+    uint8_t* out_buf =
+        LEPUS_WriteObject(ctx_, &out_size, compiled, LEPUS_WRITE_OBJ_BYTECODE);
+    if (out_buf == nullptr) {
+      saw_failure = true;
+      EXPECT_EQ(out_size, 0u);
+      if (!LEPUS_IsNull(ctx_->rt->current_exception)) {
+        rt_->js_realloc_rt = g_writer_oom_state.orig_realloc;
+        LEPUSValue exc = LEPUS_GetException(ctx_);
+        if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, exc);
+        rt_->js_realloc_rt = &BudgetedWriterRealloc;
+      }
+    } else {
+      saw_success = true;
+      EXPECT_EQ(out_size, full_size);
+      rt_->js_realloc_rt = g_writer_oom_state.orig_realloc;
+      if (!ctx_->rt->gc_enable) lepus_free(ctx_, out_buf);
+      break;
+    }
+  }
+  rt_->js_realloc_rt = g_writer_oom_state.orig_realloc;
+  EXPECT_TRUE(saw_failure);
+  EXPECT_TRUE(saw_success);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, compiled);
+}
