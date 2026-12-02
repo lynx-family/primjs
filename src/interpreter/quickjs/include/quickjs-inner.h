@@ -2283,15 +2283,19 @@ class CStack {
 
   void Push(element node) {
     if (static_cast<size_t>(top_ - base_) >= stack_size_) {
-      base_ = static_cast<element *>(
-          system_realloc(base_, 2 * stack_size_ * sizeof(element)));
-      if (!base_) {
+      size_t new_size = stack_size_ ? 2 * stack_size_ : STACK_INIT_SIZE;
+      element *new_base = static_cast<element *>(
+          system_realloc(base_, new_size * sizeof(element)));
+      if (!new_base) {
+        system_free(base_);
+        base_ = nullptr;
         stack_size_ = 0;
         top_ = nullptr;
         return;
       }
-      top_ = base_ + stack_size_;
-      stack_size_ *= 2;
+      top_ = new_base + (top_ - base_);
+      base_ = new_base;
+      stack_size_ = new_size;
     }
     *top_++ = node;
   }
@@ -2329,6 +2333,200 @@ QJS_STATIC inline LEPUSValueConst JS_GetSeparableStringFlatContent(
   DCHECK(JS_IsSeparableStringFlat(str));
   return str->left_op;
 }
+
+class SeparableStringLeafIterator {
+ public:
+  explicit SeparableStringLeafIterator(LEPUSValueConst value) { Push(value); }
+  ~SeparableStringLeafIterator() {
+    if (heap_stack_) system_free(heap_stack_);
+  }
+  SeparableStringLeafIterator(const SeparableStringLeafIterator &) = delete;
+  SeparableStringLeafIterator &operator=(const SeparableStringLeafIterator &) =
+      delete;
+
+  bool HasError() const { return alloc_failed_; }
+
+  JSString *Next() {
+    while (stack_size_ != 0 && !alloc_failed_) {
+      LEPUSValueConst value = Pop();
+      while (JS_IsSeparableString(value)) {
+        JSSeparableString *str = JS_GetSeparableString(value);
+        if (JS_IsSeparableStringFlat(str)) {
+          value = JS_GetSeparableStringFlatContent(str);
+          break;
+        }
+        if (!Push(str->right_op)) return nullptr;
+        value = str->left_op;
+      }
+      DCHECK(LEPUS_VALUE_IS_STRING(value));
+      return LEPUS_VALUE_GET_STRING(value);
+    }
+    return nullptr;
+  }
+
+ private:
+  bool Push(LEPUSValueConst val) {
+    LEPUSValueConst *buf = heap_stack_ ? heap_stack_ : inline_stack_;
+    if (stack_size_ >= capacity_) {
+      size_t new_cap = capacity_ * 2;
+      LEPUSValueConst *new_buf = nullptr;
+      if (heap_stack_) {
+        new_buf = static_cast<LEPUSValueConst *>(
+            system_realloc(heap_stack_, new_cap * sizeof(LEPUSValueConst)));
+      } else {
+        new_buf = static_cast<LEPUSValueConst *>(
+            system_malloc(new_cap * sizeof(LEPUSValueConst)));
+        if (new_buf) {
+          memcpy(new_buf, inline_stack_, stack_size_ * sizeof(LEPUSValueConst));
+        }
+      }
+      if (!new_buf) {
+        alloc_failed_ = true;
+        return false;
+      }
+      heap_stack_ = new_buf;
+      capacity_ = new_cap;
+      buf = heap_stack_;
+    }
+    buf[stack_size_++] = val;
+    return true;
+  }
+
+  LEPUSValueConst Pop() {
+    LEPUSValueConst *buf = heap_stack_ ? heap_stack_ : inline_stack_;
+    return buf[--stack_size_];
+  }
+
+  LEPUSValueConst inline_stack_[JS_STRING_ROPE_MAX_DEPTH];
+  LEPUSValueConst *heap_stack_ = nullptr;
+  size_t stack_size_ = 0;
+  size_t capacity_ = JS_STRING_ROPE_MAX_DEPTH;
+  bool alloc_failed_ = false;
+};
+
+QJS_STATIC inline uint32_t js_string_or_rope_len(LEPUSValueConst value) {
+  if (LEPUS_VALUE_IS_STRING(value)) {
+    return LEPUS_VALUE_GET_STRING(value)->len;
+  }
+  return JS_GetSeparableString(value)->len;
+}
+
+QJS_STATIC inline int js_string_range_compare(const JSString *lhs,
+                                              uint32_t lhs_pos,
+                                              const JSString *rhs,
+                                              uint32_t rhs_pos, uint32_t len) {
+  if (!lhs->is_wide_char && !rhs->is_wide_char) {
+    return memcmp(lhs->u.str8 + lhs_pos, rhs->u.str8 + rhs_pos, len);
+  }
+  for (uint32_t i = 0; i < len; i++) {
+    int lhs_char = lhs->is_wide_char ? lhs->u.str16[lhs_pos + i]
+                                     : lhs->u.str8[lhs_pos + i];
+    int rhs_char = rhs->is_wide_char ? rhs->u.str16[rhs_pos + i]
+                                     : rhs->u.str8[rhs_pos + i];
+    if (lhs_char != rhs_char) return lhs_char - rhs_char;
+  }
+  return 0;
+}
+
+QJS_STATIC inline bool js_separable_string_compare(LEPUSValueConst lhs,
+                                                   LEPUSValueConst rhs,
+                                                   bool equality_only,
+                                                   int *result) {
+  uint32_t lhs_len = js_string_or_rope_len(lhs);
+  uint32_t rhs_len = js_string_or_rope_len(rhs);
+  if (equality_only && lhs_len != rhs_len) {
+    *result = 1;
+    return true;
+  }
+
+  SeparableStringLeafIterator lhs_iterator(lhs);
+  SeparableStringLeafIterator rhs_iterator(rhs);
+  if (lhs_iterator.HasError() || rhs_iterator.HasError()) return false;
+  JSString *lhs_str = lhs_iterator.Next();
+  JSString *rhs_str = rhs_iterator.Next();
+  if (lhs_iterator.HasError() || rhs_iterator.HasError()) return false;
+  uint32_t lhs_pos = 0;
+  uint32_t rhs_pos = 0;
+  uint32_t len = min_uint32(lhs_len, rhs_len);
+  while (len != 0) {
+    while (lhs_pos == lhs_str->len) {
+      lhs_str = lhs_iterator.Next();
+      if (lhs_iterator.HasError() || !lhs_str) return false;
+      lhs_pos = 0;
+    }
+    while (rhs_pos == rhs_str->len) {
+      rhs_str = rhs_iterator.Next();
+      if (rhs_iterator.HasError() || !rhs_str) return false;
+      rhs_pos = 0;
+    }
+    uint32_t compare_len =
+        min_uint32(lhs_str->len - lhs_pos, rhs_str->len - rhs_pos);
+    compare_len = min_uint32(compare_len, len);
+    int compare_result = js_string_range_compare(lhs_str, lhs_pos, rhs_str,
+                                                 rhs_pos, compare_len);
+    if (compare_result != 0) {
+      *result = compare_result;
+      return true;
+    }
+    lhs_pos += compare_len;
+    rhs_pos += compare_len;
+    len -= compare_len;
+  }
+  *result = lhs_len == rhs_len ? 0 : (lhs_len < rhs_len ? -1 : 1);
+  return true;
+}
+
+QJS_STATIC inline bool js_hash_separable_string(LEPUSValueConst value,
+                                                uint32_t *hash) {
+  SeparableStringLeafIterator iterator(value);
+  if (iterator.HasError()) return false;
+  JSString *str;
+  uint32_t h = *hash;
+  while ((str = iterator.Next()) != nullptr) {
+    if (str->is_wide_char) {
+      for (uint32_t i = 0; i < str->len; i++) h = h * 263 + str->u.str16[i];
+    } else {
+      for (uint32_t i = 0; i < str->len; i++) h = h * 263 + str->u.str8[i];
+    }
+  }
+  if (iterator.HasError()) return false;
+  *hash = h;
+  return true;
+}
+
+class ScopedNulTerminatedInput {
+ public:
+  ScopedNulTerminatedInput() = default;
+  ~ScopedNulTerminatedInput() { Reset(); }
+  ScopedNulTerminatedInput(const ScopedNulTerminatedInput &) = delete;
+  ScopedNulTerminatedInput &operator=(const ScopedNulTerminatedInput &) =
+      delete;
+
+  const char *Init(const char *input, size_t input_len) {
+    if (unlikely(input_len == SIZE_MAX)) return nullptr;
+    if (input_len < sizeof(inline_buf_)) {
+      if (input_len > 0 && input) memcpy(inline_buf_, input, input_len);
+      inline_buf_[input_len] = '\0';
+      return inline_buf_;
+    }
+    heap_buf_ = static_cast<char *>(system_malloc(input_len + 1));
+    if (!heap_buf_) return nullptr;
+    memcpy(heap_buf_, input, input_len);
+    heap_buf_[input_len] = '\0';
+    return heap_buf_;
+  }
+
+  void Reset() {
+    if (heap_buf_) {
+      system_free(heap_buf_);
+      heap_buf_ = nullptr;
+    }
+  }
+
+ private:
+  char inline_buf_[256];
+  char *heap_buf_ = nullptr;
+};
 
 QJS_HIDE LEPUSValue JS_GetPropertyInternalImpl_GC(LEPUSContext *ctx,
                                                   LEPUSValueConst obj,
