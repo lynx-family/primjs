@@ -313,17 +313,12 @@ class Persistent {
 
   ~Persistent() { Reset(); }
 
+  bool IsEmpty() const { return _value == nullptr; }
+
   JSObjectRef Value() { return _value; }
 
-  // called only in weak mode
-  static void OnFinalize(Persistent* ref) {
-    auto cb = ref->_weak_info->cb;
-    auto cb_arg = ref->_weak_info->cb_arg;
-    ref->Reset();
-    cb(cb_arg);
-  }
-
  private:
+  friend class NativeInfo;
   void ResetWeakInfo();
 
   NativeInfo* _get_native_info();
@@ -342,10 +337,25 @@ class NativeInfo final {
       : _env(env), _type(type), _data(nullptr) {}
 
   ~NativeInfo() {
-    // ref will remove itself when finalize, so copy is needed
-    for (Persistent* ref :
-         std::vector<Persistent*>(std::begin(_weakRefs), std::end(_weakRefs))) {
-      Persistent::OnFinalize(ref);
+    struct QueuedCallback {
+      napi_env env;
+      std::function<void(void*)> cb;
+      void* cb_arg;
+    };
+    std::vector<QueuedCallback> callbacks;
+    callbacks.reserve(_weakRefs.size());
+    std::vector<Persistent*> refs(std::begin(_weakRefs), std::end(_weakRefs));
+    for (Persistent* ref : refs) {
+      if (ref->_weak_info) {
+        callbacks.push_back(QueuedCallback{ref->_env, ref->_weak_info->cb,
+                                           ref->_weak_info->cb_arg});
+      }
+      ref->Reset();
+    }
+    for (auto& item : callbacks) {
+      if (item.env && item.env->ctx && item.cb) {
+        item.env->ctx->QueueFinalizer(std::move(item.cb), item.cb_arg);
+      }
     }
   }
 
@@ -397,7 +407,12 @@ class RefBase : protected Finalizer, RefTracker {
     return ref_base_ptr;
   }
 
-  virtual ~RefBase() { Unlink(); }
+  virtual ~RefBase() {
+    if (_env && _env->ctx) {
+      _env->ctx->CancelPendingFinalizer(this);
+    }
+    Unlink();
+  }
 
   inline void* Data() { return _finalize_data; }
 
@@ -504,7 +519,17 @@ class Reference : public RefBase {
     return ref_ptr;
   }
 
+  void Finalize(bool is_env_teardown = false) override {
+    _persistent.Reset();
+    RefBase::Finalize(is_env_teardown);
+  }
+
+  ~Reference() override { _persistent.Reset(); }
+
   inline uint32_t Ref() {
+    if (_persistent.IsEmpty()) {
+      return 0;
+    }
     uint32_t refcount = RefBase::Ref();
     if (refcount == 1) {
       _persistent.ClearWeak();
@@ -513,6 +538,9 @@ class Reference : public RefBase {
   }
 
   inline uint32_t Unref() {
+    if (_persistent.IsEmpty()) {
+      return 0;
+    }
     uint32_t old_refcount = RefCount();
     uint32_t refcount = RefBase::Unref();
     if (old_refcount == 1 && refcount == 0) {
@@ -558,7 +586,7 @@ class Function {
     });
 
     NativeInfo* info = new NativeInfo(env, NativeType::Function);
-    Function* fun = new Function(env->ctx, cb, utf8name, data, length);
+    Function* fun = new Function(env->ctx, info, cb, utf8name, data, length);
     info->Data(fun);
 
     JSObjectRef function{JSObjectMake(env->ctx->context, functionClass, info)};
@@ -566,19 +594,26 @@ class Function {
     Reference::New(
         env, function, info, 0, true,
         [](napi_env env, void* data, void* hint) {
-          delete static_cast<Function*>(data);
-          static_cast<NativeInfo*>(hint)->Data(nullptr);
+          Function* fun = static_cast<Function*>(data);
+          if (fun->_info != nullptr) {
+            fun->_info->Data(nullptr);
+          }
+          delete fun;
         },
-        fun, info);
+        fun, nullptr);
 
     *result = ToNapi(function);
     return napi_ok;
   }
 
  private:
-  Function(napi_context ctx, napi_callback cb, const char* name, void* cb_data,
-           size_t length)
-      : _ctx(ctx), _cb{cb}, _cb_data{cb_data}, _name(name, length) {}
+  Function(napi_context ctx, NativeInfo* info, napi_callback cb,
+           const char* name, void* cb_data, size_t length)
+      : _ctx(ctx),
+        _info(info),
+        _cb{cb},
+        _cb_data{cb_data},
+        _name(name, length) {}
 
   static void Initialize(JSContextRef ctx, JSObjectRef object,
                          NativeInfo* info) {
@@ -630,6 +665,9 @@ class Function {
     // assert(func_data);
 
     napi_env env = info->Env();
+    if (!env || !env->ctx || env->ctx->is_tearing_down) {
+      return JSValueMakeUndefined(ctx);
+    }
     // Make sure any errors encountered last time we were in N-API are gone.
     napi_clear_last_error(env);
 
@@ -640,24 +678,39 @@ class Function {
     cbinfo.argv = ToNapi(arguments);
     cbinfo.data = func_data->_cb_data;
 
-    napi_value result;
+    napi_value result = nullptr;
     env->ctx->CallIntoModule(
         [&](napi_env env) { result = func_data->_cb(env, &cbinfo); },
         [&](napi_env, JSValueRef exception_value) {
           *exception = exception_value;
         });
 
-    return ToJSValue(result);
+    JSValueRef js_result = ToJSValue(result);
+    if (env->ctx && env->ctx->CanDrainFinalizers()) {
+      if (js_result) JSValueProtect(ctx, js_result);
+      if (exception && *exception) JSValueProtect(ctx, *exception);
+      env->ctx->DrainFinalizers();
+      if (exception && *exception) JSValueUnprotect(ctx, *exception);
+      if (js_result) JSValueUnprotect(ctx, js_result);
+    }
+    return js_result;
   }
 
   // JSObjectFinalizeCallback
   static void Finalize(JSObjectRef object) {
     NativeInfo* info{static_cast<NativeInfo*>(JSObjectGetPrivate(object))};
     JSObjectSetPrivate(object, nullptr);
-    delete info;
+    if (info != nullptr) {
+      if (Function* fun = static_cast<Function*>(info->Data())) {
+        fun->_info = nullptr;
+        info->Data(nullptr);
+      }
+      delete info;
+    }
   }
 
   napi_context _ctx;
+  NativeInfo* _info;
   napi_callback _cb;
   void* _cb_data;
   JSString _name;
@@ -723,6 +776,9 @@ NativeInfo* NativeInfo::EnsureNativeInfo(napi_env env, JSObjectRef obj) {
 }
 
 inline void Persistent::SetWeak(void* data, std::function<void(void*)> cb) {
+  if (IsEmpty()) {
+    return;
+  }
   assert(_value);
   if (_weak_info) {
     _weak_info->cb_arg = data;
@@ -736,6 +792,9 @@ inline void Persistent::SetWeak(void* data, std::function<void(void*)> cb) {
 }
 
 inline void Persistent::ClearWeak() {
+  if (IsEmpty()) {
+    return;
+  }
   JSValueProtect(_env->ctx->context, _value);
   ResetWeakInfo();
 }
@@ -822,8 +881,8 @@ class Constructor {
     }
 
     NativeInfo* info = new NativeInfo(env, NativeType::Constructor);
-    Constructor* ctor_data = new Constructor(env, utf8name, length, cb, data,
-                                             prototype, spec_compliant);
+    Constructor* ctor_data = new Constructor(env, info, utf8name, length, cb,
+                                             data, prototype, spec_compliant);
     info->Data(ctor_data);
 
     // function A() {}
@@ -836,10 +895,13 @@ class Constructor {
     Reference::New(
         env, constructor, info, 0, true,
         [](napi_env env, void* data, void* hint) {
-          delete static_cast<Constructor*>(data);
-          static_cast<NativeInfo*>(hint)->Data(nullptr);
+          Constructor* ctor = static_cast<Constructor*>(data);
+          if (ctor->_info != nullptr) {
+            ctor->_info->Data(nullptr);
+          }
+          delete ctor;
         },
-        ctor_data, info);
+        ctor_data, nullptr);
 
     // A.name = "A"
     // Function.prototype.name is not writable, so we need to set name field
@@ -882,9 +944,11 @@ class Constructor {
   }
 
  private:
-  Constructor(napi_env env, const char* name, size_t length, napi_callback cb,
-              void* cb_data, JSObjectRef proto, bool spec_compliant)
+  Constructor(napi_env env, NativeInfo* info, const char* name, size_t length,
+              napi_callback cb, void* cb_data, JSObjectRef proto,
+              bool spec_compliant)
       : _ctx{env->ctx->context},
+        _info{info},
         _name{name, (length == NAPI_AUTO_LENGTH ? std::strlen(name) : length)},
         _cb{cb},
         _cb_data{cb_data},
@@ -930,6 +994,9 @@ class Constructor {
     // Make sure any errors encountered last time we were in N-API are
     // gone.
     napi_env env = info->Env();
+    if (!env || !env->ctx || env->ctx->is_tearing_down) {
+      return nullptr;
+    }
     napi_clear_last_error(env);
 
     JSObjectRef instance = CustomClass::Create(env);
@@ -943,21 +1010,30 @@ class Constructor {
     cbinfo.argv = ToNapi(arguments);
     cbinfo.data = cons_data->_cb_data;
 
-    napi_value result;
+    napi_value result = nullptr;
     env->ctx->CallIntoModule(
         [&](napi_env env) { result = cons_data->_cb(env, &cbinfo); },
         [&](napi_env, JSValueRef exception_value) {
           *exception = exception_value;
         });
 
+    JSObjectRef ret_obj = nullptr;
     if (cons_data->_spec_compliant && (!exception || !*exception) &&
         (!result || !JSValueIsObject(ctx, ToJSValue(result)))) {
       // Standard constructors keep the instance when the callback returns no
       // value or a primitive. Legacy constructors retain their return behavior.
-      return instance;
+      ret_obj = instance;
+    } else {
+      ret_obj = ToJSObject(result);
     }
-
-    return ToJSObject(result);
+    if (env->ctx && env->ctx->CanDrainFinalizers()) {
+      if (ret_obj) JSValueProtect(ctx, ret_obj);
+      if (exception && *exception) JSValueProtect(ctx, *exception);
+      env->ctx->DrainFinalizers();
+      if (exception && *exception) JSValueUnprotect(ctx, *exception);
+      if (ret_obj) JSValueUnprotect(ctx, ret_obj);
+    }
+    return ret_obj;
   }
 
   // JSObjectHasInstanceCallback
@@ -966,7 +1042,9 @@ class Constructor {
     NativeInfo* info{static_cast<NativeInfo*>(JSObjectGetPrivate(constructor))};
     assert(info->Type() == NativeType::Constructor);
     Constructor* cons_data = static_cast<Constructor*>(info->Data());
-    assert(cons_data);
+    if (!cons_data) {
+      return false;
+    }
 
     JSObjectRef constructor_prototype = cons_data->_proto;
 
@@ -998,11 +1076,18 @@ class Constructor {
   static void Finalize(JSObjectRef object) {
     NativeInfo* info{static_cast<NativeInfo*>(JSObjectGetPrivate(object))};
     JSObjectSetPrivate(object, nullptr);
-    delete info;
+    if (info != nullptr) {
+      if (Constructor* ctor = static_cast<Constructor*>(info->Data())) {
+        ctor->_info = nullptr;
+        info->Data(nullptr);
+      }
+      delete info;
+    }
   }
 
  private:
   JSGlobalContextRef _ctx;
+  NativeInfo* _info;
   JSString _name;
   napi_callback _cb;
   void* _cb_data;
@@ -2426,15 +2511,21 @@ napi_status napi_get_reference_value(napi_env env, napi_ref ref,
   return napi_clear_last_error(env);
 }
 
-// Stub implementation of handle scope apis for JSC.
+// Context scope APIs for JSC: track nesting depth and drain deferred
+// finalizers when the outermost scope closes.
 napi_status napi_open_context_scope(napi_env env, napi_context_scope* result) {
+  if (env && env->ctx) {
+    ++env->ctx->context_scope_depth;
+  }
   *result = reinterpret_cast<napi_context_scope>(1);
   return napi_clear_last_error(env);
 }
 
-// Stub implementation of handle scope apis for JSC.
 napi_status_legacy napi_close_context_scope(napi_env env,
                                             napi_context_scope scope) {
+  if (env && env->ctx && env->ctx->context_scope_depth > 0) {
+    --env->ctx->context_scope_depth;
+  }
   napi_clear_last_error(env);
   return napi_ok_legacy;
 }
@@ -2928,7 +3019,10 @@ napi_status napi_release_deferred(napi_env env, napi_deferred deferred,
     case napi_deferred_delete:
       break;
     case napi_deferred_resolve:
-    case napi_deferred_reject:
+    case napi_deferred_reject: {
+      if (env->ctx->is_tearing_down) {
+        return napi_set_last_error(env, napi_closing);
+      }
       JSObjectRef resolve_fn = mode == napi_deferred_resolve
                                    ? deferred->resolve.Value()
                                    : deferred->reject.Value();
@@ -2937,6 +3031,7 @@ napi_status napi_release_deferred(napi_env env, napi_deferred deferred,
                              ToJSValues(&resolution), &exc);
       CHECK_JSC(env, exc);
       break;
+    }
   }
 
   return napi_clear_last_error(env);
@@ -3057,8 +3152,100 @@ napi_status napi_get_instance_data(napi_env env, uint64_t key, void** data) {
   return napi_clear_last_error(env);
 }
 
+namespace {
+
+template <auto A, auto B>
+constexpr bool SameJscFn() {
+  if constexpr (std::is_same_v<decltype(A), decltype(B)>) {
+    return A == B;
+  } else {
+    return false;
+  }
+}
+
+template <auto Fn>
+constexpr bool IsAllowedDuringJscTeardown() {
+  return SameJscFn<Fn, &napi_delete_reference>() ||
+         SameJscFn<Fn, &napi_reference_ref>() ||
+         SameJscFn<Fn, &napi_reference_unref>() ||
+         SameJscFn<Fn, &napi_get_reference_value>() ||
+         SameJscFn<Fn, &napi_release_class>() ||
+         SameJscFn<Fn, &napi_release_deferred>() ||
+         SameJscFn<Fn, &napi_get_instance_data>() ||
+         SameJscFn<Fn, &napi_adjust_external_memory>() ||
+         SameJscFn<Fn, &napi_open_handle_scope>() ||
+         SameJscFn<Fn, &napi_close_handle_scope>() ||
+         SameJscFn<Fn, &napi_open_escapable_handle_scope>() ||
+         SameJscFn<Fn, &napi_close_escapable_handle_scope>() ||
+         SameJscFn<Fn, &napi_open_context_scope>() ||
+         SameJscFn<Fn, &napi_close_context_scope>() ||
+         SameJscFn<Fn, &napi_is_exception_pending>() ||
+         SameJscFn<Fn, &napi_get_and_clear_last_exception>();
+}
+
+template <auto Fn, typename T = decltype(Fn)>
+struct JscEngineCallWrapper;
+
+template <auto Fn, typename Ret, typename... Args>
+struct JscEngineCallWrapper<Fn, Ret (*)(napi_env, Args...)> {
+  static Ret Invoke(napi_env env, Args... args) {
+    if (!env || !env->ctx) {
+      if constexpr (std::is_same_v<Ret, napi_status_legacy>) {
+        return napi_ok_legacy;
+      } else {
+        return env ? napi_set_last_error(env, napi_closing) : napi_closing;
+      }
+    }
+    napi_context__jsc* ctx = env->ctx;
+    if (ctx->is_tearing_down && !IsAllowedDuringJscTeardown<Fn>()) {
+      if constexpr (std::is_same_v<Ret, napi_status_legacy>) {
+        return napi_ok_legacy;
+      } else {
+        return napi_set_last_error(env, napi_closing);
+      }
+    }
+
+    ++ctx->engine_call_depth;
+    Ret status = Fn(env, args...);
+    if (env->ctx == ctx) {
+      --ctx->engine_call_depth;
+      if (ctx->CanDrainFinalizers()) {
+        JSValueRef protected_values[sizeof...(Args) + 1]{};
+        size_t protected_count = 0;
+        bool call_succeeded = false;
+        if constexpr (std::is_same_v<Ret, napi_status_legacy>) {
+          call_succeeded = (status == napi_ok_legacy);
+        } else {
+          call_succeeded = (status == napi_ok);
+        }
+        if (call_succeeded) {
+          auto maybe_protect = [&](auto arg) {
+            using ArgT = std::decay_t<decltype(arg)>;
+            if constexpr (std::is_same_v<ArgT, napi_value*>) {
+              if (arg != nullptr && *arg != nullptr) {
+                JSValueRef v = ToJSValue(*arg);
+                JSValueProtect(ctx->context, v);
+                protected_values[protected_count++] = v;
+              }
+            }
+          };
+          (maybe_protect(args), ...);
+        }
+        ctx->DrainFinalizers();
+        for (size_t i = 0; i < protected_count; ++i) {
+          JSValueUnprotect(ctx->context, protected_values[i]);
+        }
+      }
+    }
+    return status;
+  }
+};
+
+}  // namespace
+
 void napi_attach_jsc(napi_env env, JSGlobalContextRef global_ctx) {
-#define SET_METHOD(API) env->napi_##API = napi_##API;
+#define SET_METHOD(API) \
+  env->napi_##API = &JscEngineCallWrapper<&napi_##API>::Invoke;
 
   FOR_EACH_NAPI_ENGINE_CALL(SET_METHOD)
 
@@ -3068,7 +3255,14 @@ void napi_attach_jsc(napi_env env, JSGlobalContextRef global_ctx) {
 }
 
 void napi_detach_jsc(napi_env env) {
+  if (env && env->ctx) {
+    env->ctx->context_scope_depth = 0;
+    env->ctx->DrainFinalizers();
+  }
   if (!napi_run_adapter_cleanup_hooks(env) || env->ctx == nullptr) return;
+  env->ctx->context_scope_depth = 0;
+  env->ctx->DrainFinalizers();
+  env->ctx->is_tearing_down = true;
   delete env->ctx;
   env->ctx = nullptr;
 }
