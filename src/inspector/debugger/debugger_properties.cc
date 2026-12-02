@@ -292,9 +292,17 @@ QJS_HIDE LEPUSValue GetGeneratorFuncName(LEPUSContext* ctx, LEPUSValue obj) {
 //   3. running_state: running without group — fallback, never explicitly freed.
 LEPUSValue GenerateUniqueObjId(LEPUSContext* ctx, LEPUSValue obj) {
   LEPUSObject* p = LEPUS_VALUE_GET_OBJ(obj);
-  auto obj_id = (uint64_t)p;
-  std::string obj_id_str = std::to_string(obj_id);
   auto* info = ctx->debugger_info;
+  uint64_t obj_id = 0;
+  auto existing = info->object_ptr_to_id.find(p);
+  if (existing != info->object_ptr_to_id.end()) {
+    obj_id = existing->second;
+  } else {
+    obj_id = info->next_object_id++;
+    info->object_ptr_to_id.emplace(p, obj_id);
+    info->id_to_object_ptr.emplace(obj_id, p);
+  }
+  std::string obj_id_str = std::to_string(obj_id);
   auto& state = info->pause_state;
   // dup obj
   if (LEPUS_IsArray(ctx, state.get_properties_array)) {
@@ -302,6 +310,7 @@ LEPUSValue GenerateUniqueObjId(LEPUSContext* ctx, LEPUSValue obj) {
     LEPUS_SetPropertyUint32(ctx, state.get_properties_array,
                             state.get_properties_array_len++,
                             LEPUS_DupValue(ctx, obj));
+    info->pause_state_object_ids.insert(obj_id);
   } else if (!info->current_object_groups.empty()) {
     // Running with active objectGroup(s): store in each group's array
     for (const std::string& group : info->current_object_groups) {
@@ -328,6 +337,7 @@ LEPUSValue GenerateUniqueObjId(LEPUSContext* ctx, LEPUSValue obj) {
     LEPUS_SetPropertyUint32(ctx, running_state.get_properties_array,
                             running_state.get_properties_array_len++,
                             LEPUS_DupValue(ctx, obj));
+    info->running_state_object_ids.insert(obj_id);
   }
   return LEPUS_NewString(ctx, obj_id_str.c_str());
 }
@@ -1722,7 +1732,8 @@ static LEPUSValue GetInternalProperties(LEPUSContext* ctx, LEPUSValue& val) {
 static void GetPropertiesparams(LEPUSContext* ctx, LEPUSValue params,
                                 uint64_t* obj_id, LEPUSValue* obj,
                                 uint8_t* own_properties,
-                                ConsoleObjectIdInfo* console_object_id) {
+                                ConsoleObjectIdInfo* console_object_id,
+                                bool* is_scope_id) {
   LEPUSValue params_object_id = LEPUS_GetPropertyStr(ctx, params, "objectId");
   const char* object_id = LEPUS_ToCString(ctx, params_object_id);
   HandleScope func_scope(ctx, reinterpret_cast<void*>(&object_id),
@@ -1732,7 +1743,8 @@ static void GetPropertiesparams(LEPUSContext* ctx, LEPUSValue params,
     // call is expanding a console object subtree.
     ParseConsoleObjectId(object_id, console_object_id);
   }
-  *obj = GetObjFromObjectId(ctx, object_id, obj_id);  // obj has been dupped
+  *obj = GetObjFromObjectId(ctx, object_id, obj_id,
+                            is_scope_id);  // obj has been dupped
   LEPUSValue params_own_properties =
       LEPUS_GetPropertyStr(ctx, params, "ownProperties");
   if (!LEPUS_IsUndefined(params_own_properties)) {
@@ -1931,9 +1943,10 @@ void HandleGetProperties(DebuggerParams* runtime_options) {
   uint64_t obj_id = 0;
   ConsoleObjectIdInfo console_object_id;
   bool is_console_object_id = false;
+  bool is_scope_object_id = false;
   LEPUSValue obj = LEPUS_UNDEFINED;  // get property of this obj
   GetPropertiesparams(ctx, params, &obj_id, &obj, &own_properties,
-                      &console_object_id);
+                      &console_object_id, &is_scope_object_id);
   is_console_object_id =
       console_object_id.type != ConsoleObjectIdType::kInvalid;
   HandleScope func_scope(ctx, &obj, HANDLE_TYPE_LEPUS_VALUE);
@@ -1941,7 +1954,8 @@ void HandleGetProperties(DebuggerParams* runtime_options) {
   // Inherit ALL parent object's groups so sub-properties are released together.
   auto* info = ctx->debugger_info;
   std::unique_ptr<ScopedObjectGroup> obj_group_scope;
-  if (obj_id != 0 && !is_console_object_id) {
+  if (obj_id != 0 && !is_console_object_id && !is_scope_object_id &&
+      !LEPUS_IsUndefined(obj)) {
     auto it = info->object_id_to_groups.find(obj_id);
     if (it != info->object_id_to_groups.end() && !it->second.empty()) {
       std::vector<std::string> groups(it->second.begin(), it->second.end());
@@ -1959,14 +1973,13 @@ void HandleGetProperties(DebuggerParams* runtime_options) {
   LEPUSValue internal_properties = LEPUS_UNDEFINED;
   LEPUSValue result = LEPUS_UNDEFINED;
   func_scope.PushHandle(&result, HANDLE_TYPE_LEPUS_VALUE);
-  if (LEPUS_IsUndefined(obj)) {  // this means that obj must be a frame local ,
-                                 // frame closure or global scope
-    if (is_console_object_id) {
-      // Expired console objectIds must fail closed instead of accidentally
-      // falling back to the global/scope object path.
-      result = LEPUS_NewArray(ctx);
-    } else {
+  if (LEPUS_IsUndefined(obj)) {
+    if (is_scope_object_id) {
       result = GetProperties(ctx, obj, obj_id);
+    } else {
+      // Stale/released/invalid or expired console objectIds must fail closed
+      // instead of falling back to the global/scope object path.
+      result = LEPUS_NewArray(ctx);
     }
   } else {
     // Iterate the object and call pfunc for processing
@@ -2030,7 +2043,9 @@ const char* GetConsoleObject(LEPUSContext* ctx, const char* object_id) {
   ConsoleObjectIdInfo console_object_id;
   bool is_console_object_id =
       ParseConsoleObjectId(object_id, &console_object_id);
-  auto obj = GetObjFromObjectId(ctx, object_id, &object_id_num);
+  bool is_scope_object_id = false;
+  auto obj =
+      GetObjFromObjectId(ctx, object_id, &object_id_num, &is_scope_object_id);
   LEPUSValue result = LEPUS_UNDEFINED;
 
   HandleScope func_scope{ctx, &result, HANDLE_TYPE_LEPUS_VALUE};
@@ -2043,7 +2058,7 @@ const char* GetConsoleObject(LEPUSContext* ctx, const char* object_id) {
   }
 
   if (LEPUS_IsUndefined(obj)) {
-    if (is_console_object_id) {
+    if (!is_scope_object_id) {
       return nullptr;
     }
     result = GetProperties(ctx, obj, object_id_num);

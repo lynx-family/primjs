@@ -57,6 +57,7 @@ extern "C" {
 #define pid_t int
 #endif
 
+#include <atomic>
 #include <cstring>
 
 // RC slot accounting requires a usable-size API. Android also defines
@@ -561,6 +562,42 @@ struct LEPUSRuntime {
   // Appended to keep existing field offsets. primjs::kSkipWrappedExpression
   // etc., read once when the runtime is created.
   uint8_t parser_lookahead_flags;
+#ifdef ENABLE_QUICKJS_DEBUGGER
+  // Non-zero while atom_array or an object's shape or property array has been
+  // reallocated but the new pointer is not yet stored. The CPU profiler's
+  // SIGPROF handler runs on this thread and skips reading those tables then.
+  // Appended to keep existing field offsets.
+  volatile int32_t profiler_unsafe_depth;
+#endif
+};
+
+// Marks a region where tables read by the CPU profiler's signal handler may
+// briefly point to freed memory. Same-thread only: a signal fence orders the
+// counter against the table updates without any atomic read-modify-write.
+class ProfilerUnsafeScope {
+ public:
+  explicit ProfilerUnsafeScope(LEPUSRuntime *rt) {
+#ifdef ENABLE_QUICKJS_DEBUGGER
+    rt_ = rt;
+    rt_->profiler_unsafe_depth = rt_->profiler_unsafe_depth + 1;
+    std::atomic_signal_fence(std::memory_order_seq_cst);
+#else
+    (void)rt;
+#endif
+  }
+  ~ProfilerUnsafeScope() {
+#ifdef ENABLE_QUICKJS_DEBUGGER
+    std::atomic_signal_fence(std::memory_order_seq_cst);
+    rt_->profiler_unsafe_depth = rt_->profiler_unsafe_depth - 1;
+#endif
+  }
+  ProfilerUnsafeScope(const ProfilerUnsafeScope &) = delete;
+  ProfilerUnsafeScope &operator=(const ProfilerUnsafeScope &) = delete;
+
+#ifdef ENABLE_QUICKJS_DEBUGGER
+ private:
+  LEPUSRuntime *rt_;
+#endif
 };
 
 // Temporarily attributes allocations to the Runtime-wide common memory slot.

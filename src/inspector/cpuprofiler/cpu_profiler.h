@@ -32,22 +32,14 @@ class ProfileGenerator;
 
 typedef struct CpuProfileMetaInfo {
   explicit CpuProfileMetaInfo() = default;
-  CpuProfileMetaInfo(CpuProfileMetaInfo& right)
-      : pc_{right.pc_},
-        script_{right.script_},
-        func_name_{right.func_name_},
-        file_name_{right.file_name_},
-        line_{right.line_},
-        col_{right.col_} {}
+  CpuProfileMetaInfo(const CpuProfileMetaInfo& right) = default;
 
   const uint8_t* pc_ = nullptr;
-  LEPUSScriptSource* script_ = nullptr;
-  JSString* func_name_{nullptr};
-  JSString* file_name_{nullptr};
-  GCPersistent func_name_handle_{};
-  GCPersistent file_name_handle_{};
+  int32_t script_id_ = -1;
   int32_t line_ = 0;
   int32_t col_ = 0;
+  char func_name_[128]{};
+  char url_[256]{};
 } CpuProfileMetaInfo;
 
 class TickSampleEventRecord {

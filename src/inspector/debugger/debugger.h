@@ -161,6 +161,22 @@ class ExceptionBreakpointScope {
   uint8_t exception_breakpoint_val_;
 };
 
+inline void PruneInspectorObjectId(LEPUSDebuggerInfo *info, uint64_t obj_id) {
+  if (!info) return;
+  auto groups_it = info->object_id_to_groups.find(obj_id);
+  bool in_group = (groups_it != info->object_id_to_groups.end() &&
+                   !groups_it->second.empty());
+  if (in_group || info->pause_state_object_ids.count(obj_id) > 0 ||
+      info->running_state_object_ids.count(obj_id) > 0) {
+    return;
+  }
+  auto ptr_it = info->id_to_object_ptr.find(obj_id);
+  if (ptr_it != info->id_to_object_ptr.end()) {
+    info->object_ptr_to_id.erase(ptr_it->second);
+    info->id_to_object_ptr.erase(ptr_it);
+  }
+}
+
 class PauseStateScope {
  public:
   explicit PauseStateScope(LEPUSDebuggerInfo *info) {
@@ -176,6 +192,12 @@ class PauseStateScope {
       LEPUS_FreeValue(info_->ctx, state.get_properties_array);
     state.get_properties_array = LEPUS_UNDEFINED;
     state.get_properties_array_len = 0;
+    std::vector<uint64_t> paused_ids(info_->pause_state_object_ids.begin(),
+                                     info_->pause_state_object_ids.end());
+    info_->pause_state_object_ids.clear();
+    for (uint64_t obj_id : paused_ids) {
+      PruneInspectorObjectId(info_, obj_id);
+    }
   }
 
  private:

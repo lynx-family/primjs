@@ -321,14 +321,21 @@ struct LEPUSDebuggerInfo {
   LEPUSValue object_group_registry{LEPUS_NULL};
   // Length of each group's array (avoids repeated LEPUS_GetLength calls).
   std::unordered_map<std::string, uint32_t> object_group_lengths;
-  // Reverse mapping: object pointer -> all groups it belongs to.
+  // Reverse mapping: monotonic object ID -> all groups it belongs to.
   std::unordered_map<uint64_t, std::unordered_set<std::string>>
       object_id_to_groups;
-  // Per-group set of object pointers (O(1) insert/erase on releaseObject).
+  // Per-group set of monotonic object IDs (O(1) insert/erase on releaseObject).
   std::unordered_map<std::string, std::unordered_set<uint64_t>>
       object_group_ids;
   // Currently active objectGroup names, set by ScopedObjectGroup RAII.
   std::vector<std::string> current_object_groups;
+  // Monotonic remote object ID table: maps live inspector-retained object IDs
+  // to their active LEPUSObject* (never exposes or trusts raw addresses).
+  uint64_t next_object_id{1};
+  std::unordered_map<uint64_t, LEPUSObject *> id_to_object_ptr;
+  std::unordered_map<LEPUSObject *, uint64_t> object_ptr_to_id;
+  std::unordered_set<uint64_t> pause_state_object_ids;
+  std::unordered_set<uint64_t> running_state_object_ids;
   struct DebuggerLiteralPool literal_pool;
   struct DebuggerFixeShapeObj debugger_obj;
   JSDebuggerConsole console;  // use for console.xxx
