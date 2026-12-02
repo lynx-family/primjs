@@ -90,5 +90,5 @@ void HandleReleaseObjectGroup(DebuggerParams*);
 
 // given object id, return the real obj
 LEPUSValue GetObjFromObjectId(LEPUSContext* ctx, const char* object_id_str,
-                              uint64_t*);
+                              uint64_t*, bool* is_scope_id = nullptr);
 #endif  // SRC_INSPECTOR_RUNTIME_RUNTIME_H_

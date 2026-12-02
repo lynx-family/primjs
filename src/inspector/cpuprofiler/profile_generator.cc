@@ -48,34 +48,6 @@ uint64_t HashString(const char* s) {
   return h;
 }
 
-static std::string GetLEPUSString(const JSString* str) {
-  int32_t c;
-  bool is_wide_char = str->is_wide_char;
-  if (!is_wide_char) {
-    c = 0;
-    for (int32_t i = 0; i < str->len; ++i) {
-      c |= str->u.str8[i];
-    }
-    if (c < 0x80)
-      return std::string{reinterpret_cast<const char*>(str->u.str8), str->len};
-  }
-
-  static constexpr size_t buffer_size = 64;
-  static char buffer[buffer_size]{};
-  char* q = buffer;
-  for (int32_t i = 0; i < str->len; ++i) {
-    c = is_wide_char ? str->u.str16[i] : str->u.str8[i];
-    if ((q - buffer) >= (buffer_size - UTF8_CHAR_LEN_MAX)) break;
-    if (c < 128) {
-      *q++ = c;
-    } else {
-      q += unicode_to_utf8(reinterpret_cast<uint8_t*>(q), c);
-    }
-  }
-  *q = '\0';
-  return std::string(buffer, q - buffer);
-}
-
 CpuProfile::CpuProfile(CpuProfiler* profiler, std::string title)
     : title_(std::move(title)),
       profiler_(profiler),
@@ -87,14 +59,9 @@ CpuProfile::CpuProfile(CpuProfiler* profiler, std::string title)
 
 static std::unique_ptr<CodeEntry> GetCodeEntry(
     LEPUSContext* ctx, const CpuProfileMetaInfo& each_sample) {
-  auto* script = each_sample.script_;
-  std::string func_name =
-      each_sample.func_name_ ? GetLEPUSString(each_sample.func_name_) : "";
-  std::string filename =
-      each_sample.file_name_ ? GetLEPUSString(each_sample.file_name_) : "";
   return std::make_unique<CodeEntry>(
-      std::move(func_name), script ? script->url : std::move(filename),
-      each_sample.line_, each_sample.col_, script ? script->id : -1);
+      std::string(each_sample.func_name_), std::string(each_sample.url_),
+      each_sample.line_, each_sample.col_, each_sample.script_id_);
 }
 
 void CpuProfile::AddPath(const TickSampleEventRecord& sample) {

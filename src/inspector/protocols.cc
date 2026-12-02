@@ -392,6 +392,35 @@ void ProcessProtocolMessages(LEPUSDebuggerInfo *info) {
   process_messages(-1);
 }
 
+// Serializes `response` (an object owned by the caller) and sends it to the
+// frontend, routing by the request's view_id when it has one.
+static void SendResponseObject(LEPUSContext *ctx, LEPUSValue message,
+                               int32_t message_id, LEPUSValue response) {
+  HandleScope func_scope{ctx, &message, HANDLE_TYPE_LEPUS_VALUE};
+  func_scope.PushHandle(&response, HANDLE_TYPE_LEPUS_VALUE);
+  LEPUSValue js_response = LEPUS_ToJSON(ctx, response, 0);
+  func_scope.PushHandle(&js_response, HANDLE_TYPE_LEPUS_VALUE);
+  const char *response_message = LEPUS_ToCString(ctx, js_response);
+  func_scope.PushHandle(reinterpret_cast<void *>(&response_message),
+                        HANDLE_TYPE_CSTRING);
+  if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, js_response);
+  LEPUSValue view_id_val = LEPUS_GetPropertyStr(ctx, message, "view_id");
+  int32_t view_id = -1;
+  if (!LEPUS_IsUndefined(view_id_val)) {
+    LEPUS_ToInt32(ctx, &view_id, view_id_val);
+    if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, view_id_val);
+  }
+  if (!response_message) {
+    return;
+  }
+  if (view_id != -1) {
+    SendProtocolResponseWithViewID(ctx, message_id, response_message, view_id);
+  } else {
+    SendProtocolResponse(ctx, message_id, response_message);
+  }
+  if (!ctx->rt->gc_enable) LEPUS_FreeCString(ctx, response_message);
+}
+
 /**
  * @brief given result, send response protocols
  * @param message use this message to get message id.
@@ -410,31 +439,39 @@ void SendResponse(LEPUSContext *ctx, LEPUSValue message, LEPUSValue result) {
                                  sizeof(props) / sizeof(LEPUSValue), props);
   func_scope.PushHandle(p, HANDLE_TYPE_DIR_HEAP_OBJ);
   LEPUSValue response = LEPUS_MKPTR(LEPUS_TAG_OBJECT, p);
-  LEPUSValue js_response = LEPUS_ToJSON(ctx, response, 0);
-  func_scope.PushHandle(&js_response, HANDLE_TYPE_LEPUS_VALUE);
-  const char *response_message = LEPUS_ToCString(ctx, js_response);
-  func_scope.PushHandle(reinterpret_cast<void *>(&response_message),
-                        HANDLE_TYPE_CSTRING);
-  if (!ctx->rt->gc_enable) {
-    LEPUS_FreeValue(ctx, js_response);
-    LEPUS_FreeValue(ctx, response);
-  }
-  LEPUSValue view_id_val = LEPUS_GetPropertyStr(ctx, message, "view_id");
-  int32_t view_id = -1;
-  if (!LEPUS_IsUndefined(view_id_val)) {
-    LEPUS_ToInt32(ctx, &view_id, view_id_val);
-    if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, view_id_val);
-  }
-  if (!response_message) {
+  SendResponseObject(ctx, message, message_id, response);
+  if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, response);
+  return;
+}
+
+void SendErrorResponse(LEPUSContext *ctx, LEPUSValue message, int32_t code,
+                       const char *error_message) {
+  HandleScope func_scope{ctx, &message, HANDLE_TYPE_LEPUS_VALUE};
+  LEPUSValue id = LEPUS_GetPropertyStr(ctx, message, "id");
+  func_scope.PushHandle(&id, HANDLE_TYPE_LEPUS_VALUE);
+  int32_t message_id = 0;
+  LEPUS_ToInt32(ctx, &message_id, id);
+
+  LEPUSValue error = LEPUS_NewObject(ctx);
+  func_scope.PushHandle(&error, HANDLE_TYPE_LEPUS_VALUE);
+  LEPUSValue response = LEPUS_NewObject(ctx);
+  func_scope.PushHandle(&response, HANDLE_TYPE_LEPUS_VALUE);
+  if (LEPUS_IsException(error) || LEPUS_IsException(response)) {
+    if (!ctx->rt->gc_enable) {
+      LEPUS_FreeValue(ctx, id);
+      LEPUS_FreeValue(ctx, error);
+      LEPUS_FreeValue(ctx, response);
+    }
     return;
   }
-  if (view_id != -1) {
-    SendProtocolResponseWithViewID(ctx, message_id, response_message, view_id);
-  } else {
-    SendProtocolResponse(ctx, message_id, response_message);
-  }
-  if (!ctx->rt->gc_enable) LEPUS_FreeCString(ctx, response_message);
-  return;
+  DebuggerSetPropertyStr(ctx, error, "code", LEPUS_NewInt32(ctx, code));
+  DebuggerSetPropertyStr(ctx, error, "message",
+                         LEPUS_NewString(ctx, error_message));
+  // Both calls below take ownership of the value they store.
+  DebuggerSetPropertyStr(ctx, response, "id", id);
+  DebuggerSetPropertyStr(ctx, response, "error", error);
+  SendResponseObject(ctx, message, message_id, response);
+  if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, response);
 }
 
 /**

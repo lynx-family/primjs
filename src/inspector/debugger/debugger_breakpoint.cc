@@ -700,6 +700,45 @@ void HandleSetBreakpointActive(DebuggerParams *debugger_options) {
   SendResponse(ctx, message, result);
 }
 
+QJS_HIDE void DebuggerCleanupFunctionBytecode(LEPUSRuntime *rt,
+                                              LEPUSFunctionBytecode *b) {
+  if (!b) return;
+  if (rt) {
+    const uint8_t *bc_start = b->byte_code_buf;
+    const uint8_t *bc_end = bc_start ? (bc_start + b->byte_code_len) : nullptr;
+    struct list_head *el, *el1;
+    list_for_each_safe(el, el1, &rt->context_list) {
+      LEPUSContext *ctx = list_entry(el, LEPUSContext, link);
+      LEPUSDebuggerInfo *info = ctx ? ctx->debugger_info : nullptr;
+      if (!info) continue;
+      if (bc_start && bc_end > bc_start && !info->break_bytecode_map.empty()) {
+        auto it = info->break_bytecode_map.lower_bound(bc_start);
+        while (it != info->break_bytecode_map.end() && it->first < bc_end) {
+          it = info->break_bytecode_map.erase(it);
+        }
+      }
+      if (info->bps) {
+        for (int32_t i = 0; i < info->breakpoints_num; ++i) {
+          LEPUSBreakpoint *bp = info->bps + i;
+          bool pc_in_range =
+              (bc_start && bp->pc >= bc_start && bp->pc < bc_end);
+          if (bp->b == b || pc_in_range) {
+            if (bp->pc) {
+              info->break_bytecode_map.erase(bp->pc);
+              bp->pc = nullptr;
+            }
+            bp->b = nullptr;
+          }
+        }
+      }
+    }
+  }
+  b->bp_num = 0;
+  if (b->func_level_state != NO_DEBUGGER && b->link.next && b->link.prev) {
+    list_del(&b->link);
+  }
+}
+
 // delete breakpoint of index bp_index from breakpoint list
 void DeleteBreakpoint(LEPUSDebuggerInfo *info, uint32_t bp_index) {
   LEPUSContext *ctx = info->ctx;
@@ -737,7 +776,8 @@ static void DeleteBreakpointById(LEPUSDebuggerInfo *info,
   LEPUSContext *ctx = info->ctx;
   if (ctx && deleted_breakpoint_id) {
     int32_t bp_num = info->breakpoints_num;
-    for (int32_t i = 0, cur_index = 0; i < bp_num; i++) {
+    int32_t cur_index = 0;
+    for (int32_t i = 0; i < bp_num; i++) {
       LEPUSBreakpoint *bp = info->bps + i;
       LEPUSValue id_str = bp->breakpoint_id;
       const char *current_breakpoint_id = LEPUS_ToCString(ctx, id_str);
@@ -745,13 +785,27 @@ static void DeleteBreakpointById(LEPUSDebuggerInfo *info,
         if (strcmp(current_breakpoint_id, deleted_breakpoint_id) == 0) {
           DeleteBreakpoint(info, i);
         } else {
-          info->bps[cur_index] = *bp;
+          if (cur_index != i) {
+            info->bps[cur_index] = *bp;
+          }
           cur_index++;
         }
         if (!ctx->rt->gc_enable) {
           LEPUS_FreeCString(ctx, current_breakpoint_id);
         }
+      } else {
+        if (cur_index != i) {
+          info->bps[cur_index] = *bp;
+        }
+        cur_index++;
       }
+    }
+    for (int32_t j = cur_index; j < bp_num; ++j) {
+      info->bps[j].breakpoint_id = LEPUS_UNDEFINED;
+      info->bps[j].condition = LEPUS_UNDEFINED;
+      info->bps[j].script_url = nullptr;
+      info->bps[j].pc = nullptr;
+      info->bps[j].b = nullptr;
     }
   }
   return;
