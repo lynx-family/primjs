@@ -384,6 +384,9 @@ class Reference : public RefBase {
   }
 
   inline uint32_t Ref() {
+    if (_persistent.IsEmpty()) {
+      return 0;
+    }
     uint32_t refcount = RefBase::Ref();
     if (refcount == 1) {
       _persistent.ClearWeak();
@@ -394,6 +397,9 @@ class Reference : public RefBase {
   virtual ~Reference() { _persistent.Reset(true); }
 
   inline uint32_t Unref() {
+    if (_persistent.IsEmpty()) {
+      return 0;
+    }
     uint32_t old_refcount = RefCount();
     uint32_t refcount = RefBase::Unref();
     if (old_refcount == 1 && refcount == 0) {
@@ -612,6 +618,9 @@ void NAPIPersistent::Reset(napi_env env, LEPUSContext* ctx, JSAtom atom) {
   }
 }
 void NAPIPersistent::SetWeak(void* data, void (*cb)(void*)) {
+  if (IsEmpty()) {
+    return;
+  }
   if (_ctx != nullptr && LEPUS_IsGCMode(_ctx)) {
     SetGlobalWeak(LEPUS_GetRuntime(_ctx), this->val_, data, cb);
   } else {
@@ -627,6 +636,9 @@ void NAPIPersistent::SetWeak(void* data, void (*cb)(void*)) {
   }
 }
 void NAPIPersistent::ClearWeak() {
+  if (IsEmpty()) {
+    return;
+  }
   if (_ctx != nullptr && LEPUS_IsGCMode(_ctx)) {
     ClearGlobalWeak(LEPUS_GetRuntime(_ctx), this->val_);
   } else {
@@ -2644,13 +2656,20 @@ napi_status napi_compile_code_cache(napi_env env, const char* script,
   CHECK_QJS(env, !LEPUS_IsException(top_func) && !LEPUS_IsUndefined(top_func));
   env->ctx->CreateHandle(top_func);
 
-  size_t obj_len;
+  size_t obj_len = 0;
   uint8_t* cache = LEPUS_WriteObject(env->ctx->ctx, &obj_len, top_func,
                                      LEPUS_WRITE_OBJ_BYTECODE);
-  *data = static_cast<uint8_t*>(std::malloc(obj_len));
+  CHECK_QJS(env, cache != nullptr);
+  *data = static_cast<uint8_t*>(std::malloc(obj_len ? obj_len : 1));
+  if (*data == nullptr) {
+    js_free_comp(env->ctx->ctx, reinterpret_cast<void*>(cache));
+    return napi_set_last_error(env, napi_generic_failure);
+  }
   *length = static_cast<int32_t>(obj_len);
-  memcpy(static_cast<void*>(const_cast<uint8_t*>(*data)),
-         static_cast<void*>(cache), obj_len);
+  if (obj_len > 0) {
+    memcpy(static_cast<void*>(const_cast<uint8_t*>(*data)),
+           static_cast<void*>(cache), obj_len);
+  }
   js_free_comp(env->ctx->ctx, reinterpret_cast<void*>(cache));
 
   return napi_clear_last_error(env);

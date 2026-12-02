@@ -189,6 +189,8 @@ class AutoCloseable {
   virtual void onClose() { delete this; }
 
  protected:
+  void DetachFromRuntime();
+
   napi_runtime rt_;
 };
 }  // namespace
@@ -397,11 +399,29 @@ AutoCloseable::AutoCloseable(napi_runtime rt) : rt_(rt) {
   rt_->RegisterCloseable(this);
 }
 
-AutoCloseable::~AutoCloseable() { rt_->RemoveCloseable(this); }
+void AutoCloseable::DetachFromRuntime() {
+  if (rt_) {
+    rt_->RemoveCloseable(this);
+    rt_ = nullptr;
+  }
+}
+
+AutoCloseable::~AutoCloseable() { DetachFromRuntime(); }
 }  // namespace
 
 namespace {
-class Work : AutoCloseable {
+
+class Work;
+
+std::mutex work_registry_mutex;
+std::unordered_map<uintptr_t, std::shared_ptr<Work>> work_registry;
+uintptr_t next_work_id = 0;
+
+std::mutex work_dispatch_mutex;
+std::unordered_map<uintptr_t, std::weak_ptr<Work>> work_dispatches;
+uintptr_t next_work_dispatch_id = 0;
+
+class Work : public AutoCloseable, public std::enable_shared_from_this<Work> {
  public:
   enum class State {
     kCreated,
@@ -412,94 +432,234 @@ class Work : AutoCloseable {
   };
 
   void onClose() override {
-    // no need to lock, since the worker thread is stopped
-    State state = state_.load();
-    if (state == State::kCreated || state == State::kQueued) {
-      state_.store(State::kCancelled);
+    std::shared_ptr<Work> keep_alive = weak_from_this().lock();
+    uintptr_t id = id_;
+    napi_runtime rt = rt_;
+    DetachFromRuntime();
+    CancelPendingDispatch();
+    if (!deleted_.load(std::memory_order_acquire) &&
+        !complete_called_.exchange(true, std::memory_order_acq_rel)) {
+      State state = state_.load(std::memory_order_acquire);
+      if (state == State::kCreated || state == State::kQueued) {
+        state_.store(State::kCancelled, std::memory_order_release);
+      }
+      RunComplete(rt);
     }
-    Complete(this);
+    std::shared_ptr<Work> removed;
+    {
+      std::lock_guard<std::mutex> lock(work_registry_mutex);
+      auto it = work_registry.find(id);
+      if (it != work_registry.end()) {
+        removed = std::move(it->second);
+        work_registry.erase(it);
+      }
+    }
   }
 
-  static Work* New(napi_runtime rt, napi_async_execute_callback execute,
-                   napi_async_complete_callback complete, void* data) {
-    return new Work(rt, execute, complete, data);
+  static uintptr_t CreateAndRegister(napi_runtime rt,
+                                     napi_async_execute_callback execute,
+                                     napi_async_complete_callback complete,
+                                     void* data) {
+    std::shared_ptr<Work> work(new Work(rt, execute, complete, data),
+                               [](Work* p) { delete p; });
+    uintptr_t id;
+    {
+      std::lock_guard<std::mutex> lock(work_registry_mutex);
+      do {
+        id = ++next_work_id;
+      } while (id == 0 || !work_registry.emplace(id, work).second);
+      work->id_ = id;
+    }
+    return id;
   }
 
-  static void Delete(Work* w) { delete w; }
+  static std::shared_ptr<Work> Lookup(napi_runtime rt, napi_async_work handle) {
+    uintptr_t id = reinterpret_cast<uintptr_t>(handle);
+    if (id == 0 || !rt) return nullptr;
+    std::lock_guard<std::mutex> lock(work_registry_mutex);
+    auto it = work_registry.find(id);
+    if (it == work_registry.end() || it->second->owner_rt_ != rt) {
+      return nullptr;
+    }
+    return it->second;
+  }
 
-  void ScheduleWork() {
-    State expected = State::kCreated;
-    bool queued = state_.compare_exchange_strong(expected, State::kQueued);
-    (void)queued;
-    assert(queued);
+  static bool UnregisterAndDelete(napi_runtime rt, napi_async_work handle) {
+    uintptr_t id = reinterpret_cast<uintptr_t>(handle);
+    if (id == 0 || !rt) return false;
+    std::shared_ptr<Work> work;
+    {
+      std::lock_guard<std::mutex> lock(work_registry_mutex);
+      auto it = work_registry.find(id);
+      if (it == work_registry.end() || it->second->owner_rt_ != rt) {
+        return false;
+      }
+      work = std::move(it->second);
+      work_registry.erase(it);
+    }
+    work->MarkDeleted();
+    return true;
+  }
 
-    rt_->PostWorkerTask([this] {
+  bool ScheduleWork() {
+    if (deleted_.load(std::memory_order_acquire) || !rt_) return false;
+    State state = state_.load(std::memory_order_acquire);
+    while (true) {
+      if (state == State::kQueued || state == State::kRunning) {
+        return false;
+      }
+      if (state_.compare_exchange_weak(state, State::kQueued,
+                                       std::memory_order_acq_rel)) {
+        break;
+      }
+    }
+    complete_called_.store(false, std::memory_order_release);
+
+    napi_runtime rt = rt_;
+    napi_env worker_env = rt->Env();
+    auto self = shared_from_this();
+    rt->PostWorkerTask([self, rt, worker_env] {
       State expected = State::kQueued;
-      if (state_.compare_exchange_strong(expected, State::kRunning)) {
-        execute_(rt_->Env(), data_);
-        state_.store(State::kCompleted);
+      if (self->state_.compare_exchange_strong(expected, State::kRunning,
+                                               std::memory_order_acq_rel)) {
+        if (self->execute_) {
+          self->execute_(worker_env, self->data_);
+        }
+        self->state_.store(State::kCompleted, std::memory_order_release);
       } else {
         assert(expected == State::kCancelled);
       }
-      rt_->PostJSTask<Work>(this, Complete);
+      if (self->deleted_.load(std::memory_order_acquire)) {
+        return;
+      }
+      uintptr_t dispatch_id = 0;
+      {
+        std::lock_guard<std::mutex> lock(work_dispatch_mutex);
+        if (self->deleted_.load(std::memory_order_acquire)) {
+          return;
+        }
+        do {
+          dispatch_id = ++next_work_dispatch_id;
+        } while (dispatch_id == 0 ||
+                 !work_dispatches.emplace(dispatch_id, self).second);
+        self->pending_dispatch_id_ = dispatch_id;
+      }
+      rt->PostJSTask<void>(reinterpret_cast<void*>(dispatch_id), [](void* arg) {
+        uintptr_t id = reinterpret_cast<uintptr_t>(arg);
+        std::shared_ptr<Work> work;
+        {
+          std::lock_guard<std::mutex> lock(work_dispatch_mutex);
+          auto it = work_dispatches.find(id);
+          if (it == work_dispatches.end()) return;
+          work = it->second.lock();
+          work_dispatches.erase(it);
+          if (work && work->pending_dispatch_id_ == id) {
+            work->pending_dispatch_id_ = 0;
+          }
+        }
+        if (!work || work->deleted_.load(std::memory_order_acquire) ||
+            !work->rt_) {
+          return;
+        }
+        if (!work->complete_called_.exchange(true, std::memory_order_acq_rel)) {
+          work->RunComplete(work->rt_);
+        }
+      });
     });
+    return true;
   }
 
   bool CancelWork() {
     State expected = State::kQueued;
-    return state_.compare_exchange_strong(expected, State::kCancelled);
+    return state_.compare_exchange_strong(expected, State::kCancelled,
+                                          std::memory_order_acq_rel);
   }
 
  private:
   Work(napi_runtime rt, napi_async_execute_callback execute,
        napi_async_complete_callback complete, void* data)
       : AutoCloseable(rt),
+        owner_rt_(rt),
         execute_(execute),
         complete_(complete),
         data_(data) {}
 
   ~Work() override = default;
 
-  static void Complete(Work* work) {
-    work->rt_->CallIntoModule([&](Napi::Env env) {
+  void CancelPendingDispatch() {
+    std::lock_guard<std::mutex> lock(work_dispatch_mutex);
+    if (pending_dispatch_id_ != 0) {
+      work_dispatches.erase(pending_dispatch_id_);
+      pending_dispatch_id_ = 0;
+    }
+  }
+
+  void MarkDeleted() {
+    deleted_.store(true, std::memory_order_release);
+    CancelWork();
+    CancelPendingDispatch();
+    DetachFromRuntime();
+  }
+
+  void RunComplete(napi_runtime rt) {
+    if (!rt || !complete_) return;
+    rt->CallIntoModule([&](Napi::Env env) {
       napi_status status =
-          work->state_.load() == State::kCompleted ? napi_ok : napi_cancelled;
-      work->complete_(env, status,
-                      work->data_);  // deleted during complete
+          state_.load(std::memory_order_acquire) == State::kCompleted
+              ? napi_ok
+              : napi_cancelled;
+      complete_(env, status, data_);
     });
   }
 
+  napi_runtime owner_rt_;
+  uintptr_t id_ = 0;
+  uintptr_t pending_dispatch_id_ = 0;
   napi_async_execute_callback execute_;
   napi_async_complete_callback complete_;
   void* data_;
   std::atomic<State> state_{State::kCreated};
+  std::atomic<bool> deleted_{false};
+  std::atomic<bool> complete_called_{false};
 };
 
 napi_status napi_runtime_create_async_work(
     napi_env env, napi_value async_resource, napi_value async_resource_name,
     napi_async_execute_callback execute, napi_async_complete_callback complete,
     void* data, napi_async_work* result) {
+  if (!env || !env->rt || !execute || !result) {
+    return env ? napi_set_last_error(env, napi_invalid_arg) : napi_invalid_arg;
+  }
   *result = reinterpret_cast<napi_async_work>(
-      Work::New(env->rt, execute, complete, data));
+      Work::CreateAndRegister(env->rt, execute, complete, data));
   return napi_clear_last_error(env);
 }
 
 napi_status napi_runtime_delete_async_work(napi_env env, napi_async_work work) {
-  Work::Delete(reinterpret_cast<Work*>(work));
+  if (!env || !env->rt || !Work::UnregisterAndDelete(env->rt, work)) {
+    return env ? napi_set_last_error(env, napi_invalid_arg) : napi_invalid_arg;
+  }
 
   return napi_clear_last_error(env);
 }
 
 napi_status napi_runtime_queue_async_work(napi_env env, napi_async_work work) {
-  Work* w = reinterpret_cast<Work*>(work);
-
-  w->ScheduleWork();
+  auto w = (env && env->rt) ? Work::Lookup(env->rt, work) : nullptr;
+  if (!w) {
+    return env ? napi_set_last_error(env, napi_invalid_arg) : napi_invalid_arg;
+  }
+  if (!w->ScheduleWork()) {
+    return napi_set_last_error(env, napi_generic_failure);
+  }
 
   return napi_clear_last_error(env);
 }
 
 napi_status napi_runtime_cancel_async_work(napi_env env, napi_async_work work) {
-  Work* w = reinterpret_cast<Work*>(work);
+  auto w = (env && env->rt) ? Work::Lookup(env->rt, work) : nullptr;
+  if (!w) {
+    return env ? napi_set_last_error(env, napi_invalid_arg) : napi_invalid_arg;
+  }
 
   if (!w->CancelWork()) {
     return napi_set_last_error(env, napi_generic_failure);
@@ -569,6 +729,8 @@ struct SharedState {
   std::queue<PendingTask> queue;
   ThreadSafeJSRunner* runner = nullptr;
   ThreadSafeFunction* function = nullptr;
+  void* context = nullptr;
+  size_t max_queue_size = 0;
   std::condition_variable_any condition;
   size_t thread_count = 0;
   bool spec_compliant = false;
@@ -577,6 +739,19 @@ struct SharedState {
   bool close_requested = false;
   bool finalized = false;
 };
+
+std::mutex tsfn_registry_mutex;
+std::unordered_map<const ThreadSafeFunction*,
+                   std::shared_ptr<Mutex<SharedState>>>
+    live_tsfns;
+
+std::shared_ptr<Mutex<SharedState>> LookupThreadSafeFunctionState(
+    napi_threadsafe_function func) {
+  if (!func) return nullptr;
+  std::lock_guard<std::mutex> lock(tsfn_registry_mutex);
+  auto it = live_tsfns.find(reinterpret_cast<const ThreadSafeFunction*>(func));
+  return it == live_tsfns.end() ? nullptr : it->second;
+}
 
 void MaybeDeleteThreadSafeFunction(
     const std::shared_ptr<Mutex<SharedState>>& state);
@@ -595,13 +770,14 @@ class ThreadSafeJSRunner : public AutoCloseable {
  public:
   ThreadSafeJSRunner(napi_runtime rt, napi_finalize finalize,
                      void* finalize_data,
-                     napi_threadsafe_function_call_js call_js, void* context,
+                     napi_threadsafe_function_call_js call_js,
+                     void* runner_context,
                      std::shared_ptr<Mutex<SharedState>> state)
       : AutoCloseable(rt),
         thread_finalize_cb_(finalize),
         thread_finalize_data_(finalize_data),
         call_js_cb_(call_js),
-        context_(context),
+        runner_context_(runner_context),
         state_(std::move(state)) {}
 
   void DispatchWork() {
@@ -688,10 +864,10 @@ class ThreadSafeJSRunner : public AutoCloseable {
       aborted = state->aborted;
     }
     if (aborted) {
-      call_js_cb_(nullptr, context_, task.data);
+      call_js_cb_(nullptr, runner_context_, task.data);
     } else {
       rt_->CallIntoModule(
-          [&](Napi::Env env) { call_js_cb_(env, context_, task.data); });
+          [&](Napi::Env env) { call_js_cb_(env, runner_context_, task.data); });
     }
 
     if (task.blocking_promise) {
@@ -729,7 +905,7 @@ class ThreadSafeJSRunner : public AutoCloseable {
 
     if (thread_finalize_cb_) {
       rt_->CallIntoModule([&](Napi::Env env) {
-        thread_finalize_cb_(env, thread_finalize_data_, context_);
+        thread_finalize_cb_(env, thread_finalize_data_, runner_context_);
       });
     }
 
@@ -738,6 +914,7 @@ class ThreadSafeJSRunner : public AutoCloseable {
       state->finalized = true;
     }
     MaybeDeleteThreadSafeFunction(state_);
+    DetachFromRuntime();
     delete this;
   }
 
@@ -746,7 +923,7 @@ class ThreadSafeJSRunner : public AutoCloseable {
   napi_finalize thread_finalize_cb_;
   void* thread_finalize_data_;
   napi_threadsafe_function_call_js call_js_cb_;
-  void* context_;
+  void* runner_context_;
   std::shared_ptr<Mutex<SharedState>> state_;
 };
 
@@ -759,31 +936,51 @@ class ThreadSafeFunction {
                      napi_threadsafe_function_call_js call_js,
                      size_t max_queue_size, size_t init_thread_count,
                      bool spec_compliant = false)
-      : context_(context),
-        state_(std::make_shared<Mutex<SharedState>>()),
-        max_queue_size_(max_queue_size) {
-    auto state = state_->Lock();
-    state->thread_count = init_thread_count;
-    state->spec_compliant = spec_compliant;
-    state->function = spec_compliant ? this : nullptr;
-    state->runner = new ThreadSafeJSRunner(rt, finalize, finalize_data, call_js,
-                                           context, state_);
+      : state_(std::make_shared<Mutex<SharedState>>()) {
+    {
+      auto state = state_->Lock();
+      state->context = context;
+      state->max_queue_size = max_queue_size;
+      state->thread_count = init_thread_count;
+      state->spec_compliant = spec_compliant;
+      state->function = spec_compliant ? this : nullptr;
+      state->runner = new ThreadSafeJSRunner(rt, finalize, finalize_data,
+                                             call_js, context, state_);
+    }
+    std::lock_guard<std::mutex> lock(tsfn_registry_mutex);
+    live_tsfns.emplace(this, state_);
   }
 
-  // can be called in any thread
-  inline void* Context() const { return context_; }
-  inline void SetContext(void* context) { context_ = context; }
+  static napi_status GetContext(napi_threadsafe_function func, void** result) {
+    if (!result) return napi_invalid_arg;
+    auto shared_state = LookupThreadSafeFunctionState(func);
+    if (!shared_state) return napi_invalid_arg;
+    auto state = shared_state->Lock();
+    *result = state->context;
+    return napi_ok;
+  }
 
-  // can be called in any thread
-  napi_status Call(void* data, napi_threadsafe_function_call_mode mode) {
+  static void SetContext(napi_threadsafe_function func, void* context) {
+    auto shared_state = LookupThreadSafeFunctionState(func);
+    if (!shared_state) return;
+    auto state = shared_state->Lock();
+    state->context = context;
+  }
+
+  // can be called in any thread without dereferencing 'func'
+  static napi_status Call(napi_threadsafe_function func, void* data,
+                          napi_threadsafe_function_call_mode mode) {
+    auto shared_state = LookupThreadSafeFunctionState(func);
+    if (!shared_state) return napi_closing;
+
     std::future<void> f;
-    auto shared_state = state_;
     bool closing = false;
 
     {
       auto state = shared_state->Lock();
+      size_t max_queue_size = state->max_queue_size;
       while (state->spec_compliant && mode == napi_tsfn_blocking &&
-             max_queue_size_ > 0 && state->queue.size() >= max_queue_size_ &&
+             max_queue_size > 0 && state->queue.size() >= max_queue_size &&
              !state->closing) {
         state->condition.wait(state);
       }
@@ -794,9 +991,9 @@ class ThreadSafeFunction {
         }
         closing = true;
       } else {
-        // max_queue_size_ is 0 means no limit
-        if (mode == napi_tsfn_nonblocking && max_queue_size_ > 0 &&
-            state->queue.size() >= max_queue_size_) {
+        // max_queue_size is 0 means no limit
+        if (mode == napi_tsfn_nonblocking && max_queue_size > 0 &&
+            state->queue.size() >= max_queue_size) {
           return napi_queue_full;
         }
 
@@ -806,7 +1003,7 @@ class ThreadSafeFunction {
           f = blocking_promise->get_future();
         }
         state->queue.emplace(std::move(blocking_promise), data);
-        if (state->queue.size() == 1) {
+        if (state->queue.size() == 1 && state->runner) {
           state->runner->DispatchWork();
         }
       }
@@ -824,8 +1021,19 @@ class ThreadSafeFunction {
     return napi_ok;
   }
 
-  static void Delete(ThreadSafeFunction* fun) {
-    auto shared_state = fun->state_;
+  static napi_status Delete(napi_threadsafe_function func) {
+    if (!func) return napi_invalid_arg;
+    ThreadSafeFunction* target = nullptr;
+    std::shared_ptr<Mutex<SharedState>> shared_state;
+    {
+      std::lock_guard<std::mutex> lock(tsfn_registry_mutex);
+      auto it =
+          live_tsfns.find(reinterpret_cast<const ThreadSafeFunction*>(func));
+      if (it == live_tsfns.end()) return napi_invalid_arg;
+      target = const_cast<ThreadSafeFunction*>(it->first);
+      shared_state = std::move(it->second);
+      live_tsfns.erase(it);
+    }
     {
       auto state = shared_state->Lock();
       state->function = nullptr;
@@ -836,19 +1044,23 @@ class ThreadSafeFunction {
         state->runner->DispatchClose();
       }
     }
-    delete fun;
+    delete target;
+    return napi_ok;
   }
 
-  static napi_status Acquire(ThreadSafeFunction* fun) {
-    auto state = fun->state_->Lock();
+  static napi_status Acquire(napi_threadsafe_function func) {
+    auto shared_state = LookupThreadSafeFunctionState(func);
+    if (!shared_state) return napi_closing;
+    auto state = shared_state->Lock();
     if (state->closing) return napi_closing;
     ++state->thread_count;
     return napi_ok;
   }
 
-  static napi_status Release(ThreadSafeFunction* fun,
+  static napi_status Release(napi_threadsafe_function func,
                              napi_threadsafe_function_release_mode mode) {
-    auto shared_state = fun->state_;
+    auto shared_state = LookupThreadSafeFunctionState(func);
+    if (!shared_state) return napi_invalid_arg;
     {
       auto state = shared_state->Lock();
       if (!state->spec_compliant && state->closing) return napi_invalid_arg;
@@ -871,10 +1083,7 @@ class ThreadSafeFunction {
   }
 
  private:
-  void* context_;
   std::shared_ptr<Mutex<SharedState>> state_;
-  // max_queue_size_ is 0 means no limit
-  size_t max_queue_size_{0};
 };
 
 namespace {
@@ -888,7 +1097,15 @@ void MaybeDeleteThreadSafeFunction(
       state->function = nullptr;
     }
   }
-  delete function;
+  if (!function) return;
+  bool was_registered = false;
+  {
+    std::lock_guard<std::mutex> lock(tsfn_registry_mutex);
+    was_registered = (live_tsfns.erase(function) > 0);
+  }
+  if (was_registered) {
+    delete function;
+  }
 }
 }  // namespace
 
@@ -1036,37 +1253,33 @@ napi_status napi_dump_code_cache_status(napi_env env, void* dump_vec) {
 
 napi_status napi_runtime_get_threadsafe_function_context(
     napi_threadsafe_function func, void** result) {
-  *result = reinterpret_cast<ThreadSafeFunction*>(func)->Context();
-  return napi_ok;
+  return ThreadSafeFunction::GetContext(func, result);
 }
 
 void napi_runtime_set_threadsafe_function_context(napi_threadsafe_function func,
                                                   void* context) {
-  reinterpret_cast<ThreadSafeFunction*>(func)->SetContext(context);
+  ThreadSafeFunction::SetContext(func, context);
 }
 
 napi_status napi_runtime_call_threadsafe_function(
     napi_threadsafe_function func, void* data,
     napi_threadsafe_function_call_mode is_blocking) {
-  return reinterpret_cast<ThreadSafeFunction*>(func)->Call(data, is_blocking);
+  return ThreadSafeFunction::Call(func, data, is_blocking);
 }
 
 napi_status napi_runtime_delete_threadsafe_function(
     napi_threadsafe_function func) {
-  ThreadSafeFunction::Delete(reinterpret_cast<ThreadSafeFunction*>(func));
-  return napi_ok;
+  return ThreadSafeFunction::Delete(func);
 }
 
 napi_status napi_runtime_acquire_threadsafe_function(
     napi_threadsafe_function func) {
-  return ThreadSafeFunction::Acquire(
-      reinterpret_cast<ThreadSafeFunction*>(func));
+  return ThreadSafeFunction::Acquire(func);
 }
 
 napi_status napi_runtime_release_threadsafe_function(
     napi_threadsafe_function func, napi_threadsafe_function_release_mode mode) {
-  return ThreadSafeFunction::Release(
-      reinterpret_cast<ThreadSafeFunction*>(func), mode);
+  return ThreadSafeFunction::Release(func, mode);
 }
 
 napi_runtime_configuration napi_create_runtime_configuration() {

@@ -105,6 +105,7 @@ struct napi_context__jsc {
   }
 
   ~napi_context__jsc() {
+    is_tearing_down = true;
 #ifdef NAPI_ENABLE_WASM
     ctx_invalid = true;
 #endif  // NAPI_ENABLE_WASM
@@ -112,6 +113,11 @@ struct napi_context__jsc {
       JSValueUnprotect(context, func_proto);
       func_proto = nullptr;
     }
+    // Every pending entry belongs to a ref that FinalizeAll() below will
+    // finalize anyway; drop the queue first so ~RefBase does not need to
+    // cancel anything.
+    pending_finalizers.clear();
+    pending_finalizer_index.clear();
     jscimpl::RefTracker::FinalizeAll(&finalizing_reflist);
     jscimpl::RefTracker::FinalizeAll(&reflist);
     JSGlobalContextRelease(context);
@@ -122,14 +128,81 @@ struct napi_context__jsc {
     if (--refs == 0) delete this;
   }
 
+  struct PendingFinalizer {
+    std::function<void(void*)> cb;
+    void* cb_arg = nullptr;
+  };
+
+  void QueueFinalizer(std::function<void(void*)> cb, void* cb_arg) {
+    if (is_tearing_down) return;
+    // A cb_arg is queued at most once: NativeInfo resets the Persistent before
+    // queueing, so the same Reference can never become weak again.
+    pending_finalizer_index[cb_arg] = pending_finalizers.size();
+    pending_finalizers.push_back(PendingFinalizer{std::move(cb), cb_arg});
+  }
+
+  // O(1). Called from every ~RefBase, including the ones triggered by the
+  // finalizers being drained, so it must not scan the queue.
+  void CancelPendingFinalizer(void* cb_arg) {
+    if (pending_finalizer_index.empty()) return;
+    auto it = pending_finalizer_index.find(cb_arg);
+    if (it == pending_finalizer_index.end()) return;
+    PendingFinalizer& item = pending_finalizers[it->second];
+    item.cb = nullptr;
+    item.cb_arg = nullptr;
+    pending_finalizer_index.erase(it);
+  }
+
+  bool CanDrainFinalizers() const {
+    return !is_tearing_down && !draining_finalizers && engine_call_depth == 0 &&
+           context_scope_depth == 0 && module_call_depth == 0 &&
+           !pending_finalizers.empty();
+  }
+
+  void DrainFinalizers() {
+    if (is_tearing_down || draining_finalizers || pending_finalizers.empty()) {
+      return;
+    }
+    draining_finalizers = true;
+    napi_extended_error_info saved_error = env->state->last_error;
+    JSValueRef saved_exception = last_exception;
+    if (saved_exception) {
+      JSValueProtect(context, saved_exception);
+      last_exception = nullptr;
+    }
+    size_t idx = 0;
+    while (idx < pending_finalizers.size()) {
+      PendingFinalizer item = std::move(pending_finalizers[idx++]);
+      if (item.cb_arg) {
+        pending_finalizer_index.erase(item.cb_arg);
+      }
+      if (item.cb) {
+        item.cb(item.cb_arg);
+      }
+      if (is_tearing_down) break;
+    }
+    pending_finalizers.clear();
+    pending_finalizer_index.clear();
+    if (saved_exception) {
+      last_exception = saved_exception;
+      JSValueUnprotect(context, saved_exception);
+      env->state->last_error = saved_error;
+    } else if (!last_exception) {
+      env->state->last_error = saved_error;
+    }
+    draining_finalizers = false;
+  }
+
   template <typename T, typename U = std::function<void(napi_env, JSValueRef)>>
   inline void CallIntoModule(T&& call, U&& handle_exception) {
+    ++module_call_depth;
     napi_clear_last_error(this->env);
     call(this->env);
     if (last_exception) {
       handle_exception(this->env, last_exception);
       last_exception = nullptr;
     }
+    --module_call_depth;
   }
 
   void CallFinalizer(napi_finalize cb, void* data, void* hint) {
@@ -138,6 +211,14 @@ struct napi_context__jsc {
 
   jscimpl::RefTracker::RefList reflist;
   jscimpl::RefTracker::RefList finalizing_reflist;
+  std::vector<PendingFinalizer> pending_finalizers;
+  // cb_arg -> slot in pending_finalizers, only for entries not yet run.
+  std::unordered_map<void*, size_t> pending_finalizer_index;
+  int engine_call_depth = 0;
+  int context_scope_depth = 0;
+  int module_call_depth = 0;
+  bool draining_finalizers = false;
+  bool is_tearing_down = false;
 
   JSValueRef last_exception{};
 
