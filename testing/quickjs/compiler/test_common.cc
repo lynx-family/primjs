@@ -8,6 +8,11 @@
 #include <iostream>
 #include <thread>
 #include <utility>
+#include <vector>
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 #include "gtest/gtest.h"
 #ifdef __cplusplus
@@ -6136,6 +6141,421 @@ TEST_F(CommonQjsTest, ExportDestructuringBindings) {
     Assert(exportedNames === "a,b,c,e,g,h,others,rest");
     Assert(exportedValues === "1,2,5,6,8,9,[object Object],3,4");
   )");
+}
+
+TEST_F(CommonQjsTest, IterateObjectCallbackShapeResizeAndGC) {
+  const char* setup = R"(
+    globalThis.iterTarget = {};
+    for (let i = 0; i < 40; ++i) {
+      globalThis.iterTarget['k' + i] = i * 10;
+    }
+    globalThis.mutateIterTarget = function() {
+      for (let i = 0; i < 200; ++i) globalThis.iterTarget['x' + i] = i;
+      for (let i = 0; i < 40; ++i) delete globalThis.iterTarget['k' + i];
+      for (let i = 0; i < 300; ++i) globalThis.iterTarget['y' + i] = i;
+    };
+  )";
+  EvalOrFail(ctx_, setup);
+
+  LEPUSValue target =
+      LEPUS_GetPropertyStr(ctx_, ctx_->global_obj, "iterTarget");
+  HandleScope scope(ctx_, &target, HANDLE_TYPE_LEPUS_VALUE);
+
+  struct IterState {
+    std::vector<std::pair<std::string, int32_t>> visited;
+    bool mutated = false;
+  } state;
+
+  LEPUS_IterateObject(
+      ctx_, target,
+      [](LEPUSContext* ctx, LEPUSValue key, LEPUSValue value, void*,
+         void* raw_data) {
+        auto* st = static_cast<IterState*>(raw_data);
+        const char* kstr = LEPUS_ToCString(ctx, key);
+        int32_t v = -1;
+        LEPUS_ToInt32(ctx, &v, value);
+        st->visited.emplace_back(kstr ? kstr : "", v);
+        if (!ctx->rt->gc_enable && kstr) LEPUS_FreeCString(ctx, kstr);
+        if (!st->mutated) {
+          st->mutated = true;
+          const char* mut = "globalThis.mutateIterTarget();";
+          LEPUSValue r = LEPUS_Eval(ctx, mut, strlen(mut), "mut.js",
+                                    LEPUS_EVAL_TYPE_GLOBAL);
+          if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, r);
+          LEPUS_RunGC(LEPUS_GetRuntime(ctx));
+        }
+      },
+      nullptr, &state);
+
+  ASSERT_EQ(state.visited.size(), 40u);
+  for (size_t i = 0; i < 40; ++i) {
+    EXPECT_EQ(state.visited[i].first, "k" + std::to_string(i));
+    EXPECT_EQ(state.visited[i].second, static_cast<int32_t>(i * 10));
+  }
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, target);
+}
+
+TEST_F(CommonQjsTest, DeepEqualGetterShapeResizeAndGC) {
+  auto collect = LEPUS_NewCFunction(
+      ctx_,
+      [](LEPUSContext* ctx, LEPUSValue, int32_t, LEPUSValue*) {
+        LEPUS_RunGC(LEPUS_GetRuntime(ctx));
+        return LEPUS_UNDEFINED;
+      },
+      "collect", 0);
+  ASSERT_GE(LEPUS_SetPropertyStr(ctx_, ctx_->global_obj, "collect", collect),
+            0);
+
+  EvalOrFail(ctx_, R"(
+    globalThis.leftObj = {};
+    globalThis.rightObj = {};
+    for (let i = 0; i < 40; ++i) {
+      globalThis.leftObj['k' + i] = i;
+      if (i === 0) {
+        Object.defineProperty(globalThis.rightObj, 'k0', {
+          enumerable: true,
+          configurable: true,
+          get() {
+            for (let j = 0; j < 300; ++j) globalThis.leftObj['x' + j] = j;
+            for (let j = 1; j < 40; ++j) delete globalThis.leftObj['k' + j];
+            collect();
+            return 0;
+          }
+        });
+      } else {
+        globalThis.rightObj['k' + i] = i;
+      }
+    }
+  )");
+
+  LEPUSValue left = LEPUS_GetPropertyStr(ctx_, ctx_->global_obj, "leftObj");
+  LEPUSValue right = LEPUS_GetPropertyStr(ctx_, ctx_->global_obj, "rightObj");
+  HandleScope scope(ctx_, &left, HANDLE_TYPE_LEPUS_VALUE);
+  scope.PushHandle(&right, HANDLE_TYPE_LEPUS_VALUE);
+
+  LEPUSValue eq = LEPUS_DeepEqual(ctx_, left, right);
+  ASSERT_TRUE(LEPUS_IsBool(eq));
+  EXPECT_TRUE(LEPUS_VALUE_GET_BOOL(eq));
+  if (!ctx_->rt->gc_enable) {
+    LEPUS_FreeValue(ctx_, left);
+    LEPUS_FreeValue(ctx_, right);
+  }
+}
+
+TEST_F(CommonQjsTest, ApplyAndConstructArgListGCAndReentry) {
+  auto collect = LEPUS_NewCFunction(
+      ctx_,
+      [](LEPUSContext* ctx, LEPUSValue, int32_t, LEPUSValue*) {
+        LEPUS_RunGC(LEPUS_GetRuntime(ctx));
+        return LEPUS_UNDEFINED;
+      },
+      "collect", 0);
+  ASSERT_GE(LEPUS_SetPropertyStr(ctx_, ctx_->global_obj, "collect", collect),
+            0);
+
+  EvalOrFail(ctx_, R"(
+    let holder = {
+      fn: function(a, b) { return this.tag + ':' + a + ':' + b; },
+      recv: { tag: 'ok' },
+      ctor: function(a) { this.val = a; },
+      target: function() {}
+    };
+    holder.target.prototype = { protoTag: 't' };
+    const argsProxy = new Proxy({}, {
+      get(_, prop) {
+        if (prop === 'length') {
+          holder = null;
+          collect();
+          return 2;
+        }
+        collect();
+        return prop === '0' ? 'x' : 'y';
+      }
+    });
+    const res = Function.prototype.apply.call(holder.fn, holder.recv, argsProxy);
+    if (res !== 'ok:x:y') throw new Error('unexpected apply result: ' + res);
+
+    holder = {
+      ctor: function(a) { this.val = a; },
+      target: function() {}
+    };
+    holder.target.prototype = { protoTag: 't' };
+    const ctorArgs = new Proxy({}, {
+      get(_, prop) {
+        if (prop === 'length') {
+          holder = null;
+          collect();
+          return 1;
+        }
+        collect();
+        return 99;
+      }
+    });
+    const inst = Reflect.construct(holder.ctor, ctorArgs, holder.target);
+    if (inst.val !== 99 || inst.protoTag !== 't') {
+      throw new Error('unexpected construct result');
+    }
+  )");
+}
+
+TEST_F(CommonQjsTest, ProxyRevokeAndGeneratorReleaseOrder) {
+  EvalOrFail(ctx_, R"(
+    const { proxy, revoke } = Proxy.revocable({ a: 1 }, { get() { return 2; } });
+    if (proxy.a !== 2) throw new Error('before revoke');
+    revoke();
+    revoke();
+    let threw = false;
+    try { void proxy.a; } catch (e) { threw = e instanceof TypeError; }
+    if (!threw) throw new Error('expected TypeError after revoke');
+
+    function* gen() {
+      try { yield 1; } finally {}
+    }
+    const g = gen();
+    if (g.return(42).value !== 42) throw new Error('gen return');
+    if (g.next().done !== true) throw new Error('gen completed');
+  )");
+
+  LEPUS_Throw(ctx_, LEPUS_NewInt32(ctx_, 1));
+  LEPUS_Throw(ctx_, LEPUS_NewInt32(ctx_, 2));
+  LEPUSValue exc = LEPUS_GetException(ctx_);
+  int32_t code = 0;
+  ASSERT_EQ(LEPUS_ToInt32(ctx_, &code, exc), 0);
+  EXPECT_EQ(code, 2);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, exc);
+}
+
+TEST_F(CommonQjsTest, DeepCopyPromiseSpeciesGetterMutatesParentAndFastArray) {
+  JS_AddStructuredClone(ctx_);
+  auto collect = LEPUS_NewCFunction(
+      ctx_,
+      [](LEPUSContext* ctx, LEPUSValue, int32_t, LEPUSValue*) {
+        LEPUS_RunGC(LEPUS_GetRuntime(ctx));
+        return LEPUS_UNDEFINED;
+      },
+      "collect", 0);
+  ASSERT_GE(LEPUS_SetPropertyStr(ctx_, ctx_->global_obj, "collect", collect),
+            0);
+
+  EvalOrFail(ctx_, R"(
+    const outer = {};
+    for (let i = 0; i < 40; ++i) outer['k' + i] = i;
+    const p = Promise.resolve(7);
+    Object.defineProperty(p, 'constructor', {
+      get() {
+        for (let i = 0; i < 300; ++i) outer['x' + i] = i;
+        for (let i = 0; i < 40; ++i) delete outer['k' + i];
+        collect();
+        return Promise;
+      }
+    });
+    outer.p = p;
+    outer.tail = 123;
+    const clonedObj = structuredClone(outer);
+    if (clonedObj.k0 !== 0 || clonedObj.k39 !== 39 || clonedObj.tail !== 123) {
+      throw new Error('object snapshot mismatch');
+    }
+
+    const arr = [10, Promise.resolve(8), 30, 40];
+    Object.defineProperty(arr[1], 'constructor', {
+      get() {
+        arr.length = 0;
+        for (let i = 0; i < 200; ++i) arr.push(i + 1000);
+        collect();
+        return Promise;
+      }
+    });
+    const clonedArr = structuredClone(arr);
+    if (clonedArr[0] !== 10 || clonedArr[2] !== 30 || clonedArr[3] !== 40) {
+      throw new Error('array snapshot mismatch');
+    }
+  )");
+}
+
+TEST_F(CommonQjsTest, SeparableRopeStrictEqAndWrapperUnderMemoryCap) {
+  EvalOrFail(ctx_, R"(
+    let s = 'abcd';
+    let t = 'abcd';
+    for (let i = 0; i < 16; ++i) {
+      s = s + s;
+      t = t + t;
+    }
+    // Depth > 60 rope as well
+    let deep1 = 'x';
+    let deep2 = 'x';
+    for (let i = 0; i < 80; ++i) {
+      deep1 = deep1 + 'a';
+      deep2 = deep2 + 'a';
+    }
+    globalThis.ropeA = s;
+    globalThis.ropeB = t;
+    globalThis.deepA = deep1;
+    globalThis.deepB = deep2;
+    globalThis.strWrap = new String(s);
+    globalThis.ropeMap = new Map([[deep1, 77]]);
+  )");
+
+  size_t current_heap = LEPUS_GetHeapSize(rt_);
+  // Cap heap tightly so flattening a 256KB rope fails with OOM, while leaf
+  // walking requires zero JS heap memory.
+  LEPUS_SetMemoryLimit(rt_, current_heap + 8 * 1024);
+
+  LEPUSValue rope_a = LEPUS_GetPropertyStr(ctx_, ctx_->global_obj, "ropeA");
+  LEPUSValue rope_b = LEPUS_GetPropertyStr(ctx_, ctx_->global_obj, "ropeB");
+  LEPUSValue deep_a = LEPUS_GetPropertyStr(ctx_, ctx_->global_obj, "deepA");
+  LEPUSValue deep_b = LEPUS_GetPropertyStr(ctx_, ctx_->global_obj, "deepB");
+  HandleScope scope(ctx_, &rope_a, HANDLE_TYPE_LEPUS_VALUE);
+  scope.PushHandle(&rope_b, HANDLE_TYPE_LEPUS_VALUE);
+  scope.PushHandle(&deep_a, HANDLE_TYPE_LEPUS_VALUE);
+  scope.PushHandle(&deep_b, HANDLE_TYPE_LEPUS_VALUE);
+
+  // LEPUS_StrictEq takes ownership of both operands in reference counting mode.
+  if (!ctx_->rt->gc_enable) {
+    LEPUS_DupValue(ctx_, rope_a);
+    LEPUS_DupValue(ctx_, rope_b);
+  }
+  EXPECT_EQ(LEPUS_StrictEq(ctx_, rope_a, rope_b), 1);
+  EXPECT_TRUE(LEPUS_IsNull(ctx_->rt->current_exception));
+  EXPECT_EQ(LEPUS_SameValue(ctx_, deep_a, deep_b), 1);
+  EXPECT_TRUE(LEPUS_IsNull(ctx_->rt->current_exception));
+
+  const char* check_expr =
+      "(globalThis.ropeA === globalThis.ropeB) && "
+      "!(globalThis.ropeA < globalThis.ropeB) && "
+      "(globalThis.ropeMap.get(globalThis.deepB) === 77)";
+  LEPUSValue cmp_res = LEPUS_Eval(ctx_, check_expr, strlen(check_expr),
+                                  "rope_eq.js", LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(cmp_res)) << js_get_exception_string(ctx_);
+  EXPECT_EQ(LEPUS_ToBool(ctx_, cmp_res), 1);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, cmp_res);
+
+  // Accessing indexed property on new String(rope) under OOM must throw cleanly
+  // without corrupting the String wrapper's internal data slot.
+  const char* wrap_idx = "globalThis.strWrap[0]";
+  LEPUSValue idx_res = LEPUS_Eval(ctx_, wrap_idx, strlen(wrap_idx), "wrap.js",
+                                  LEPUS_EVAL_TYPE_GLOBAL);
+  if (LEPUS_IsException(idx_res)) {
+    LEPUSValue exc = LEPUS_GetException(ctx_);
+    if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, exc);
+  } else if (!ctx_->rt->gc_enable) {
+    LEPUS_FreeValue(ctx_, idx_res);
+  }
+
+  // Restore generous limit and verify wrapper is still intact.
+  LEPUS_SetMemoryLimit(rt_, static_cast<size_t>(-1));
+  LEPUSValue idx_after = LEPUS_Eval(ctx_, wrap_idx, strlen(wrap_idx),
+                                    "wrap2.js", LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(idx_after)) << js_get_exception_string(ctx_);
+  const char* ch = LEPUS_ToCString(ctx_, idx_after);
+  ASSERT_NE(ch, nullptr);
+  EXPECT_STREQ(ch, "a");
+  if (!ctx_->rt->gc_enable) {
+    LEPUS_FreeCString(ctx_, ch);
+    LEPUS_FreeValue(ctx_, idx_after);
+    LEPUS_FreeValue(ctx_, rope_a);
+    LEPUS_FreeValue(ctx_, rope_b);
+    LEPUS_FreeValue(ctx_, deep_a);
+    LEPUS_FreeValue(ctx_, deep_b);
+  }
+}
+
+TEST_F(CommonQjsTest, ParserAndRegExpDeepRecursionThrowsStackOverflow) {
+  EvalOrFail(ctx_, R"(
+    let caught = 0;
+    try { eval('!'.repeat(250000) + '0'); } catch (e) {
+      if (e instanceof SyntaxError) caught++;
+    }
+    try { eval('{'.repeat(250000) + '}'.repeat(250000)); } catch (e) {
+      if (e instanceof SyntaxError) caught++;
+    }
+    try { new RegExp('(?:'.repeat(250000) + 'a' + ')'.repeat(250000)); } catch (e) {
+      if (e instanceof SyntaxError) caught++;
+    }
+    if (caught !== 3) {
+      throw new Error('expected 3 SyntaxErrors, got ' + caught);
+    }
+  )");
+}
+
+#if !defined(_WIN32)
+TEST_F(CommonQjsTest, EvalAndParseJsonOnGuardPageNonNulBuffer) {
+  const size_t page_size = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  void* mapping = mmap(nullptr, page_size * 2, PROT_READ | PROT_WRITE,
+                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  ASSERT_NE(mapping, MAP_FAILED);
+  ASSERT_EQ(mprotect(static_cast<uint8_t*>(mapping) + page_size, page_size,
+                     PROT_NONE),
+            0);
+
+  const char expr[] = "123+456";
+  const size_t expr_len = sizeof(expr) - 1;
+  char* expr_tail = static_cast<char*>(mapping) + page_size - expr_len;
+  memcpy(expr_tail, expr, expr_len);
+
+  LEPUSValue eval_res =
+      LEPUS_Eval(ctx_, expr_tail, expr_len, "guard.js", LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(eval_res)) << js_get_exception_string(ctx_);
+  int32_t sum = 0;
+  ASSERT_EQ(LEPUS_ToInt32(ctx_, &sum, eval_res), 0);
+  EXPECT_EQ(sum, 579);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, eval_res);
+
+  const char json_src[] = "{\"k\":789}";
+  const size_t json_len = sizeof(json_src) - 1;
+  char* json_tail = static_cast<char*>(mapping) + page_size - json_len;
+  memcpy(json_tail, json_src, json_len);
+
+  LEPUSValue parsed = LEPUS_ParseJSON(ctx_, json_tail, json_len, "guard.json");
+  ASSERT_FALSE(LEPUS_IsException(parsed)) << js_get_exception_string(ctx_);
+  HandleScope scope(ctx_, &parsed, HANDLE_TYPE_LEPUS_VALUE);
+  LEPUSValue k_val = LEPUS_GetPropertyStr(ctx_, parsed, "k");
+  int32_t k_num = 0;
+  ASSERT_EQ(LEPUS_ToInt32(ctx_, &k_num, k_val), 0);
+  EXPECT_EQ(k_num, 789);
+  if (!ctx_->rt->gc_enable) {
+    LEPUS_FreeValue(ctx_, k_val);
+    LEPUS_FreeValue(ctx_, parsed);
+  }
+
+  munmap(mapping, page_size * 2);
+}
+#endif
+
+TEST_F(CommonQjsTest, WriteObjectLepusDebugInfoOutsideOldTargetSdkDoesNotUAF) {
+  ctx_->debuginfo_outside = 1;
+  SetLynxTargetSdkVersion(ctx_, "2.0");
+
+  const char* src = R"(
+    function outer(x) {
+      function inner(y) { return x + y; }
+      return inner(20);
+    }
+    outer(22);
+  )";
+  LEPUSValue top_func =
+      LEPUS_Eval(ctx_, src, strlen(src), "lepus_old_sdk.js",
+                 LEPUS_EVAL_TYPE_GLOBAL | LEPUS_EVAL_FLAG_COMPILE_ONLY);
+  ASSERT_FALSE(LEPUS_IsException(top_func)) << js_get_exception_string(ctx_);
+  HandleScope scope(ctx_, &top_func, HANDLE_TYPE_LEPUS_VALUE);
+
+  size_t out_len = 0;
+  uint8_t* out_buf =
+      LEPUS_WriteObject(ctx_, &out_len, top_func, LEPUS_WRITE_OBJ_BYTECODE);
+  ASSERT_NE(out_buf, nullptr) << js_get_exception_string(ctx_);
+  ASSERT_GT(out_len, 0u);
+  scope.PushHandle(out_buf, HANDLE_TYPE_DIR_HEAP_OBJ);
+
+  LEPUSValue res = LEPUS_EvalBinary(ctx_, out_buf, out_len, 0);
+  ASSERT_FALSE(LEPUS_IsException(res)) << js_get_exception_string(ctx_);
+  int32_t num = 0;
+  ASSERT_EQ(LEPUS_ToInt32(ctx_, &num, res), 0);
+  EXPECT_EQ(num, 42);
+
+  if (!ctx_->rt->gc_enable) {
+    LEPUS_FreeValue(ctx_, res);
+    lepus_free(ctx_, out_buf);
+    LEPUS_FreeValue(ctx_, top_func);
+  }
 }
 
 }  // namespace common_qjs_test

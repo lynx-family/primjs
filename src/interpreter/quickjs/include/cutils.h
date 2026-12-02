@@ -273,7 +273,10 @@ int __attribute__((format(printf, 2, 3))) QJS_HIDE dbuf_printf(DynBuf *s,
                                                                ...);
 QJS_HIDE void dbuf_free(DynBuf *s);
 static inline BOOL dbuf_error(DynBuf *s) { return s->error; }
-static inline void dbuf_set_error(DynBuf *s) { s->error = TRUE; }
+static inline void dbuf_set_error(DynBuf *s) {
+  s->error = TRUE;
+  s->allocated_size = s->size;
+}
 
 #define UTF8_CHAR_LEN_MAX 6
 
