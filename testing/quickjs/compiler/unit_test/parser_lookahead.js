@@ -72,5 +72,29 @@ check("(function*(){ yield /[)]/.test(')'); })().next().value", true);
 check("(() => { let n = 0; for (const a of [3]) n += a; return n; })()", 3);
 syntaxError("({name: 'unterminated, match: /plain/})");
 
+// A literal followed by '=' is a destructuring assignment only where an
+// AssignmentExpression starts, not in an operand.
+check("(() => { let x, y; x = [y] = [3]; return y; })()", 3);
+check("(() => { let x; return ((a) => a)([x] = [3]) && x; })()", 3);
+check("(() => { let x; 0, [x] = [3]; return x; })()", 3);
+check("(() => { let x; true ? [x] = [3] : 0; return x; })()", 3);
+check("(() => { let x; false ? 0 : {x} = {x: 3}; return x; })()", 3);
+check("(() => { let x; ({k: [x] = [3]}); return x; })()", 3);
+check("(() => { let x; [...[x] = [3]]; return x; })()", 3);
+check("(() => { let x; return (() => [x] = [3])() && x; })()", 3);
+check("(() => { let a; [{a} = {a: 3}] = []; return a; })()", 3);
+check("(() => { let x; (function* () { yield [x] = [3]; })().next(); " +
+      "return x; })()", 3);
+check("(() => { let x; ({x} = {x: 3}).x; return x; })()", 3);
+syntaxError("1 in {} = 0");
+syntaxError("1 + [] = 0");
+syntaxError("1 * {} = 0");
+syntaxError("!{} = 0");
+syntaxError("typeof [] = 0");
+syntaxError("void {} = 0");
+syntaxError("a || {} = 0");
+syntaxError("a ?? [] = 0");
+syntaxError("({} = 0) = 1");
+
 // Source columns with the setting on and off are checked per runtime in
 // test_parser_lookahead.cc.

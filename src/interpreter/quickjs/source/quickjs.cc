@@ -23047,22 +23047,14 @@ QJS_STATIC __exception int js_parse_postfix_expr(JSParseState *s,
       }
     } break;
     case '{':
-    case '[': {
-      int skip_bits;
-      if (!((s->experimental_lookahead & primjs::kSkipAssignmentScan) &&
-            primjs::CanSkipAssignmentLookahead(s->token.ptr, s->buf_end)) &&
-          js_parse_skip_parens_token(s, &skip_bits, FALSE) == '=') {
-        if (js_parse_destructing_element(
-                s, 0, 0, FALSE, skip_bits & SKIP_HAS_ELLIPSIS, TRUE) < 0)
-          return -1;
+    case '[':
+      /* a destructuring assignment is detected in js_parse_assign_expr() */
+      if (s->token.val == '{') {
+        if (js_parse_object_literal(s)) return -1;
       } else {
-        if (s->token.val == '{') {
-          if (js_parse_object_literal(s)) return -1;
-        } else {
-          if (js_parse_array_literal(s)) return -1;
-        }
+        if (js_parse_array_literal(s)) return -1;
       }
-    } break;
+      break;
     case TOK_NEW:
       if (next_token(s)) return -1;
       if (s->token.val == '.') {
@@ -24091,6 +24083,19 @@ __exception int js_parse_assign_expr(JSParseState *s, int parse_flags) {
       emit_coverage_token_slot(s);
     }
     return 0;
+  }
+  /* only an AssignmentExpression can be a destructuring assignment: in an
+     operand such as '1 in {} = 0', the literal is not an assignment target */
+  if ((s->token.val == '{' || s->token.val == '[') &&
+      !((s->experimental_lookahead & primjs::kSkipAssignmentScan) &&
+        primjs::CanSkipAssignmentLookahead(s->token.ptr, s->buf_end))) {
+    int skip_bits;
+    if (js_parse_skip_parens_token(s, &skip_bits, FALSE) == '=') {
+      if (js_parse_destructing_element(s, 0, 0, FALSE,
+                                       skip_bits & SKIP_HAS_ELLIPSIS, TRUE) < 0)
+        return -1;
+      return 0;
+    }
   }
   if (s->token.val == TOK_IDENT) {
     /* name0 is used to check for OP_set_name pattern, not duplicated */
