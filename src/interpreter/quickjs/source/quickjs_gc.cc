@@ -12955,6 +12955,7 @@ JSFunctionDef *js_new_function_def_GC(LEPUSContext *ctx, JSFunctionDef *parent,
   fd->arguments_arg_idx = -1;
   fd->func_var_idx = -1;
   fd->eval_ret_idx = -1;
+  fd->private_in_var_idx = -1;
   fd->this_var_idx = -1;
   fd->new_target_var_idx = -1;
   fd->this_active_func_var_idx = -1;

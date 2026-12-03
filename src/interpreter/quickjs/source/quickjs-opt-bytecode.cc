@@ -447,6 +447,7 @@ void opt_reorder_local_vars(BytecodeOptCtx *opt_ctx, const uint8_t *bc_buf,
   REMAP_VAR_IDX(s->var_object_idx);
   REMAP_VAR_IDX(s->arg_var_object_idx);
   REMAP_VAR_IDX(s->eval_ret_idx);
+  REMAP_VAR_IDX(s->private_in_var_idx);
 #undef REMAP_VAR_IDX
 
   /* Rewrite bc_buf operands in-place */

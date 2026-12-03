@@ -23716,6 +23716,87 @@ QJS_STATIC __exception int js_parse_unary(JSParseState *s, int parse_flags) {
   return 0;
 }
 
+/* Emit '#name in obj' with 'obj' on the stack. The bytecode format has no
+   opcode that tests a private element without throwing, so the throwing check
+   runs inside a catch region: true if it passes, false if it throws for an
+   object. Whether 'obj' is an object is decided by typeof, which also counts
+   LepusNG tables and arrays as objects without converting them. Anything else
+   throws through OP_in with null as the operand, because OP_in searches the
+   name in a Lepus reference instead of throwing. The catch offset must stay at
+   the top of the stack, so 'obj' is kept in a hidden variable, cleared on
+   every path. No code of the program runs between storing and reading that
+   variable, so one variable serves the whole function. */
+QJS_STATIC __exception int js_emit_private_in(JSParseState *s, JSAtom name) {
+  JSFunctionDef *fd = s->cur_func;
+  int idx, label_absent, label_throw, label_false, label_end;
+
+  idx = fd->private_in_var_idx;
+  if (idx < 0) {
+    idx = add_var(s->ctx, fd, JS_ATOM__ret_);
+    if (idx < 0) return -1;
+    fd->private_in_var_idx = idx;
+  }
+  label_absent = new_label(s);
+  label_throw = new_label(s);
+  label_false = new_label(s);
+  label_end = new_label(s);
+  if (label_absent < 0 || label_throw < 0 || label_false < 0 || label_end < 0)
+    return -1;
+
+  emit_op(s, OP_put_loc);
+  emit_u16(s, idx);
+  emit_goto(s, OP_catch, label_absent);
+  emit_op(s, OP_get_loc);
+  emit_u16(s, idx);
+  emit_op(s, OP_scope_check_private_field);
+  emit_atom(s, name);
+  emit_u16(s, fd->scope_level);
+  emit_op(s, OP_drop); /* catch offset */
+  emit_op(s, OP_undefined);
+  emit_op(s, OP_put_loc);
+  emit_u16(s, idx);
+  emit_op(s, OP_push_true);
+  emit_goto(s, OP_goto, label_end);
+
+  emit_label(s, label_absent);
+  emit_op(s, OP_drop); /* exception */
+  emit_op(s, OP_get_loc);
+  emit_u16(s, idx);
+  emit_op(s, OP_undefined);
+  emit_op(s, OP_put_loc);
+  emit_u16(s, idx);
+  /* null and undefined first, because typeof null is "object" */
+  emit_op(s, OP_dup);
+  emit_op(s, OP_null);
+  emit_op(s, OP_eq);
+  emit_goto(s, OP_if_true, label_throw);
+  emit_op(s, OP_typeof);
+  emit_op(s, OP_dup);
+  emit_op(s, OP_push_atom_value);
+  emit_atom(s, JS_ATOM_object);
+  emit_op(s, OP_strict_eq);
+  emit_goto(s, OP_if_true, label_false);
+  emit_op(s, OP_dup);
+  emit_op(s, OP_push_atom_value);
+  emit_atom(s, JS_ATOM_function);
+  emit_op(s, OP_strict_eq);
+  emit_goto(s, OP_if_true, label_false);
+  emit_label(s, label_throw);
+  emit_op(s, OP_drop);
+  emit_op(s, OP_push_atom_value);
+  emit_atom(s, name);
+  emit_op(s, OP_null);
+  emit_op(s, OP_in); /* throws */
+  emit_goto(s, OP_goto, label_end);
+
+  emit_label(s, label_false);
+  emit_op(s, OP_drop);
+  emit_op(s, OP_push_false);
+
+  emit_label(s, label_end);
+  return 0;
+}
+
 /* allowed parse_flags: PF_ARROW_FUNC, PF_IN_ACCEPTED */
 QJS_STATIC __exception int js_parse_expr_binary(JSParseState *s, int level,
                                                 int parse_flags) {
@@ -23724,7 +23805,26 @@ QJS_STATIC __exception int js_parse_expr_binary(JSParseState *s, int level,
   if (level == 0) {
     return js_parse_unary(s, (parse_flags & PF_ARROW_FUNC) | PF_POW_ALLOWED);
   }
-  if (js_parse_expr_binary(s, level - 1, parse_flags)) return -1;
+  if (level == 4 && s->token.val == TOK_PRIVATE_NAME &&
+      (parse_flags & PF_IN_ACCEPTED)) {
+    /* RelationalExpression : PrivateIdentifier in ShiftExpression. A private
+       name starts no other expression, so 'in' is required; the lexer checks
+       it, because peek_token() does not handle escapes or Unicode spaces. */
+    JSAtom atom = s->token.u.ident.atom;
+    int ret;
+
+    if (!s->ctx->gc_enable) LEPUS_DupAtom(s->ctx, atom);
+    HandleScope func_scope(s->ctx);
+    func_scope.PushLEPUSAtom(atom);
+    ret = -1;
+    if (!next_token(s) && !js_parse_expect(s, TOK_IN) &&
+        !js_parse_expr_binary(s, level - 1, parse_flags & ~PF_ARROW_FUNC))
+      ret = js_emit_private_in(s, atom);
+    if (!s->ctx->gc_enable) LEPUS_FreeAtom(s->ctx, atom);
+    if (ret) return -1;
+  } else {
+    if (js_parse_expr_binary(s, level - 1, parse_flags)) return -1;
+  }
   for (;;) {
     op = s->token.val;
     switch (level) {
@@ -27019,6 +27119,7 @@ QJS_STATIC JSFunctionDef *js_new_function_def(LEPUSContext *ctx,
   fd->arguments_arg_idx = -1;
   fd->func_var_idx = -1;
   fd->eval_ret_idx = -1;
+  fd->private_in_var_idx = -1;
   fd->this_var_idx = -1;
   fd->new_target_var_idx = -1;
   fd->this_active_func_var_idx = -1;
@@ -28475,6 +28576,41 @@ QJS_STATIC int resolve_scope_private_field(LEPUSContext *ctx, JSFunctionDef *s,
           abort();
       }
       break;
+    case OP_scope_check_private_field:
+      /* obj -> : throws if obj does not have the private element */
+      switch (var_kind) {
+        case JS_VAR_PRIVATE_FIELD:
+          get_loc_or_ref(bc, is_ref, idx);
+          dbuf_putc(bc, OP_get_private_field);
+          dbuf_putc(bc, OP_drop);
+          break;
+        case JS_VAR_PRIVATE_SETTER: {
+          /* the variable of a setter without getter holds no function: use
+             the setter, which has the same home object */
+          JSAtom setter_name = get_private_setter_name(ctx, var_name);
+          if (setter_name == JS_ATOM_NULL) return -1;
+          HandleScope func_scope(ctx->rt);
+          func_scope.PushLEPUSAtom(setter_name);
+          idx = resolve_scope_private_field1(ctx, &is_ref, &var_kind, s,
+                                             setter_name, scope_level);
+          if (!ctx->gc_enable) LEPUS_FreeAtom(ctx, setter_name);
+          if (idx < 0) return -1;
+          assert(var_kind == JS_VAR_PRIVATE_SETTER);
+        }
+          /* fall through */
+        case JS_VAR_PRIVATE_METHOD:
+        case JS_VAR_PRIVATE_GETTER:
+        case JS_VAR_PRIVATE_GETTER_SETTER:
+          /* throws too if no instance has the brand yet */
+          get_loc_or_ref(bc, is_ref, idx);
+          dbuf_putc(bc, OP_check_brand);
+          dbuf_putc(bc, OP_drop);
+          dbuf_putc(bc, OP_drop);
+          break;
+        default:
+          abort();
+      }
+      break;
     default:
       abort();
   }
@@ -29179,7 +29315,8 @@ __exception int resolve_variables(LEPUSContext *ctx, JSFunctionDef *s) {
       } break;
       case OP_scope_get_private_field:
       case OP_scope_get_private_field2:
-      case OP_scope_put_private_field: {
+      case OP_scope_put_private_field:
+      case OP_scope_check_private_field: {
         int ret;
         var_name = get_u32(bc_buf + pos + 1);
         scope = get_u16(bc_buf + pos + 5);
