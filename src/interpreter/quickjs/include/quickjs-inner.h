@@ -3850,6 +3850,7 @@ class TraceManager {
 #endif /* ENABLE_COMPATIBLE_MM */
 
 int64_t date_now();
+QJS_HIDE double js_date_parse_string(const JSString *sp);
 
 inline bool js_is_bytecode_function(LEPUSValue obj) {
   return (LEPUS_VALUE_IS_OBJECT(obj)) &&
