@@ -3246,6 +3246,8 @@ JSAtom __JS_NewAtom(LEPUSRuntime *rt, JSString *str, int atom_type) {
 #ifdef ENABLE_COMPATIBLE_MM
     HandleScope block_scope(rt);
 #endif
+    // realloc may free the old array before rt->atom_array is updated.
+    ProfilerUnsafeScope profiler_unsafe(rt);
 
     /* alloc new with size progression 3/2:
        4 6 9 13 19 28 42 63 94 141 211 316 474 711 1066 1599 2398 3597 5395 8092
@@ -5172,6 +5174,9 @@ no_inline int resize_properties(LEPUSContext *ctx, JSShape **psh,
   JSShapeProperty *pr;
   intptr_t h;
 
+  // The prop array and the shape are reallocated before p->prop / *psh are
+  // updated, so the old ones may already be freed in between.
+  ProfilerUnsafeScope profiler_unsafe(ctx->rt);
   sh = *psh;
   new_size = max_int(count, sh->prop_size * 3 / 2);
   /* Reallocate prop array first to avoid crash or size inconsistency
@@ -9402,6 +9407,8 @@ JSProperty *add_property(LEPUSContext *ctx, LEPUSObject *p, JSAtom prop,
       /*  the property array may need to be resized */
       if (new_sh->prop_size != sh->prop_size) {
         JSProperty *new_prop;
+        // realloc may free the old array before p->prop is updated.
+        ProfilerUnsafeScope profiler_unsafe(ctx->rt);
         new_prop = static_cast<JSProperty *>(lepus_realloc(
             ctx, p->prop, sizeof(p->prop[0]) * new_sh->prop_size));
         if (!new_prop) return NULL;
@@ -31661,9 +31668,7 @@ QJS_STATIC void free_function_bytecode(LEPUSRuntime *rt,
   LEPUS_FreeAtomRT(rt, b->func_name);
 
 #ifdef ENABLE_QUICKJS_DEBUGGER
-  if (b->func_level_state != NO_DEBUGGER && b->link.next && b->link.prev) {
-    list_del(&b->link);
-  }
+  DebuggerCleanupFunctionBytecode(rt, b);
 #endif
 
   if (b->has_debug) {

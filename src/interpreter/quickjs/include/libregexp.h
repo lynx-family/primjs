@@ -54,7 +54,15 @@ int lre_exec(uint8_t **capture, const uint8_t *bc_buf, const uint8_t *cbuf,
              int cindex, int clen, int cbuf_type, void *opaque);
 
 QJS_HIDE int lre_parse_escape(const uint8_t **pp, int allow_utf16);
+// The inline identifier helpers below call this, so C++ files that include
+// this header without an extern "C" block must still see C linkage.
+#ifdef __cplusplus
+extern "C" {
+#endif
 QJS_HIDE LRE_BOOL lre_is_space(int c);
+#ifdef __cplusplus
+}
+#endif
 
 /* must be provided by the user */
 QJS_HIDE LRE_BOOL lre_check_stack_overflow(void *opaque, size_t alloca_size);

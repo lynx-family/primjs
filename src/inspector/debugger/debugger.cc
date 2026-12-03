@@ -41,6 +41,11 @@
 #include "inspector/debugger_inner.h"
 #include "inspector/interface.h"
 #include "inspector/protocols.h"
+#include "inspector/runtime/runtime.h"
+extern "C" {
+#include "quickjs/include/libunicode.h"
+}
+#include "quickjs/include/libregexp.h"
 
 typedef struct DebuggerParams DebuggerParams;
 char *FindDebuggerMagicContent(LEPUSContext *ctx, char *content1, char *name1,
@@ -461,11 +466,15 @@ LEPUSScriptSource *AddDebuggerScript(LEPUSContext *ctx, char *script_source,
     LEPUS_HeapObjStore(ctx, &script->url,
                        static_cast<char *>(
                            lepus_strdup(ctx, filename, ALLOC_TAG_WITHOUT_PTR)));
-    LEPUS_HeapObjStore(ctx, &script->source,
-                       static_cast<char *>(lepus_malloc(
-                           ctx, source_len + 1, ALLOC_TAG_WITHOUT_PTR)));
+    LEPUS_HeapObjStore(
+        ctx, &script->source,
+        static_cast<char *>(lepus_malloc(
+            ctx, static_cast<size_t>(source_len) + 1, ALLOC_TAG_WITHOUT_PTR)));
     if (script->source) {
-      memcpy(script->source, script_source, source_len + 1);
+      if (source_len > 0 && script_source) {
+        memcpy(script->source, script_source, static_cast<size_t>(source_len));
+      }
+      script->source[source_len > 0 ? source_len : 0] = '\0';
     }
     script->source_map_url = NULL;
     ctx->debugger_info->script_num++;
@@ -801,7 +810,10 @@ QJS_HIDE void DebuggerParseScript(LEPUSContext *ctx, const char *input,
                          static_cast<char *>(lepus_malloc(
                              ctx, input_len + 1, ALLOC_TAG_WITHOUT_PTR)));
       if (script->source) {
-        memcpy(script->source, input, input_len + 1);
+        if (input_len > 0 && input) {
+          memcpy(script->source, input, input_len);
+        }
+        script->source[input_len] = '\0';
       }
       script->end_line = end_line_num + start_line_number;
       SetScriptUrl(ctx, filename, script);
@@ -2240,108 +2252,288 @@ LEPUSValue GetLocation(LEPUSContext *ctx, int32_t line, int64_t column,
   return ret;
 }
 
-static void GetExpression(char *expression, LEPUSValue new_value,
-                          const char *variable_name, const char *value) {
-  *expression = '\0';
-  strcat(expression, variable_name);
-  strcat(expression, "=");
-  if (LEPUS_IsString(new_value)) {
-    // string, add ""
-    strcat(expression, "\"");
+static bool IsValidDebuggerIdentifier(const char *s) {
+  if (!s || s[0] == '\0') return false;
+  uint32_t first_cp = 0;
+  const uint8_t *p = reinterpret_cast<const uint8_t *>(s);
+  if (*p < 0x80) {
+    first_cp = *p++;
+    if (!((first_cp >= 'a' && first_cp <= 'z') ||
+          (first_cp >= 'A' && first_cp <= 'Z') || first_cp == '_' ||
+          first_cp == '$')) {
+      return false;
+    }
+  } else {
+    first_cp = unicode_from_utf8(p, UTF8_CHAR_LEN_MAX, &p);
+    if (!lre_js_is_ident_first(first_cp)) return false;
   }
-  strcat(expression, value);
-  if (LEPUS_IsString(new_value)) {
-    strcat(expression, "\"");
+  while (*p != '\0') {
+    if (*p < 0x80) {
+      uint8_t ch = *p++;
+      if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+            (ch >= '0' && ch <= '9') || ch == '_' || ch == '$')) {
+        return false;
+      }
+    } else {
+      uint32_t cp = unicode_from_utf8(p, UTF8_CHAR_LEN_MAX, &p);
+      if (!lre_js_is_ident_next(cp)) return false;
+    }
+  }
+  return true;
+}
+
+static bool ParseNonNegativeInt(const char *s, int32_t *out) {
+  if (!s || s[0] < '0' || s[0] > '9') return false;
+  char *end_ptr = nullptr;
+  unsigned long val = strtoul(s, &end_ptr, 10);
+  if (!end_ptr || *end_ptr != '\0' || val > INT32_MAX) return false;
+  *out = static_cast<int32_t>(val);
+  return true;
+}
+
+static void SetDebuggerSlotValue(LEPUSContext *ctx, LEPUSValue *slot,
+                                 LEPUSValue new_val) {
+  if (!slot) return;
+  if (ctx->rt->gc_enable) {
+    LEPUS_HeapObjStore(ctx, slot, new_val);
+  } else {
+    LEPUSValue old_val = *slot;
+    *slot = LEPUS_DupValue(ctx, new_val);
+    LEPUS_FreeValue(ctx, old_val);
   }
 }
 
-static void GetSetVariableValueParams(LEPUSContext *ctx, LEPUSValue params,
-                                      int32_t *scope_num,
-                                      const char **variable_name,
-                                      LEPUSValue *new_value,
-                                      const char **new_value_str,
-                                      const char **frame_id) {
-  LEPUSValue param_scope_num = LEPUS_GetPropertyStr(ctx, params, "scopeNumber");
-  LEPUS_ToInt32(ctx, scope_num, param_scope_num);
-
-  LEPUSValue param_variable_name =
-      LEPUS_GetPropertyStr(ctx, params, "variableName");
-  *variable_name = LEPUS_ToCString(ctx, param_variable_name);
-
-  LEPUSValue param_new_value = LEPUS_GetPropertyStr(ctx, params, "newValue");
-  *new_value = LEPUS_GetPropertyStr(ctx, param_new_value, "value");
-
-  LEPUSValue param_call_frame_id =
-      LEPUS_GetPropertyStr(ctx, params, "callFrameId");
-  *frame_id = LEPUS_ToCString(ctx, param_call_frame_id);
-
-  LEPUSValue value_str = LEPUS_ToString(ctx, *new_value);
-  HandleScope func_scope(ctx, &value_str, HANDLE_TYPE_LEPUS_VALUE);
-  *new_value_str = LEPUS_ToCString(ctx, value_str);
-  if (!ctx->rt->gc_enable) {
-    LEPUS_FreeValue(ctx, param_scope_num);
-    LEPUS_FreeValue(ctx, param_variable_name);
-    LEPUS_FreeValue(ctx, param_new_value);
-    LEPUS_FreeValue(ctx, param_call_frame_id);
-    LEPUS_FreeValue(ctx, value_str);
-    LEPUS_FreeValue(ctx, params);
+static bool ExtractCallArgumentValue(LEPUSContext *ctx,
+                                     LEPUSValue param_new_value,
+                                     LEPUSValue *out_value) {
+  if (!LEPUS_IsObject(param_new_value)) return false;
+  LEPUSValue param_obj_id =
+      LEPUS_GetPropertyStr(ctx, param_new_value, "objectId");
+  if (!LEPUS_IsUndefined(param_obj_id)) {
+    bool ok = false;
+    if (LEPUS_IsString(param_obj_id)) {
+      const char *oid_str = LEPUS_ToCString(ctx, param_obj_id);
+      if (oid_str) {
+        uint64_t oid = 0;
+        bool is_scope = false;
+        LEPUSValue resolved = GetObjFromObjectId(ctx, oid_str, &oid, &is_scope);
+        if (!is_scope && !LEPUS_IsUndefined(resolved)) {
+          *out_value = resolved;
+          ok = true;
+        } else if (!ctx->rt->gc_enable) {
+          LEPUS_FreeValue(ctx, resolved);
+        }
+        if (!ctx->rt->gc_enable) LEPUS_FreeCString(ctx, oid_str);
+      }
+    }
+    if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, param_obj_id);
+    return ok;
   }
-  return;
+
+  LEPUSValue param_unser =
+      LEPUS_GetPropertyStr(ctx, param_new_value, "unserializableValue");
+  if (!LEPUS_IsUndefined(param_unser)) {
+    bool ok = false;
+    if (LEPUS_IsString(param_unser)) {
+      const char *u_str = LEPUS_ToCString(ctx, param_unser);
+      if (u_str) {
+        if (strcmp(u_str, "NaN") == 0) {
+          *out_value = LEPUS_NAN;
+          ok = true;
+        } else if (strcmp(u_str, "Infinity") == 0) {
+          *out_value = LEPUS_NewFloat64(ctx, INFINITY);
+          ok = true;
+        } else if (strcmp(u_str, "-Infinity") == 0) {
+          *out_value = LEPUS_NewFloat64(ctx, -INFINITY);
+          ok = true;
+        } else if (strcmp(u_str, "-0") == 0) {
+          *out_value = LEPUS_NewFloat64(ctx, -0.0);
+          ok = true;
+        }
+        if (!ctx->rt->gc_enable) LEPUS_FreeCString(ctx, u_str);
+      }
+    }
+    if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, param_unser);
+    return ok;
+  }
+
+  JSAtom value_atom = LEPUS_NewAtom(ctx, "value");
+  int has_val = (value_atom != JS_ATOM_NULL)
+                    ? LEPUS_HasProperty(ctx, param_new_value, value_atom)
+                    : -1;
+  if (!ctx->rt->gc_enable && value_atom != JS_ATOM_NULL) {
+    LEPUS_FreeAtom(ctx, value_atom);
+  }
+  if (has_val < 0) {
+    LEPUS_FreeValue(ctx, LEPUS_GetException(ctx));
+    return false;
+  }
+  if (has_val == 0) {
+    *out_value = LEPUS_UNDEFINED;
+    return true;
+  }
+  LEPUSValue raw_val = LEPUS_GetPropertyStr(ctx, param_new_value, "value");
+  if (LEPUS_IsException(raw_val)) {
+    LEPUS_FreeValue(ctx, LEPUS_GetException(ctx));
+    return false;
+  }
+  HandleScope block_scope(ctx, &raw_val, HANDLE_TYPE_LEPUS_VALUE);
+  LEPUSValue copied = LEPUS_DeepCopy(ctx, raw_val);
+  if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, raw_val);
+  if (LEPUS_IsException(copied)) {
+    LEPUS_FreeValue(ctx, LEPUS_GetException(ctx));
+    return false;
+  }
+  *out_value = copied;
+  return true;
 }
 
 // ref:
 // https://chromedevtools.github.io/devtools-protocol/tot/Debugger/#method-setVariableValue
 void HandleSetVariableValue(DebuggerParams *debugger_options) {
   LEPUSContext *ctx = debugger_options->ctx;
-  if (ctx) {
-    LEPUSValue message = debugger_options->message;
-    if (!CheckEnable(ctx, message, DEBUGGER_ENABLE)) return;
-    LEPUSValue params = LEPUS_GetPropertyStr(ctx, message, "params");
-    int32_t scope_num = 0;
-    const char *variable_name = NULL;
-    LEPUSValue new_value = LEPUS_UNDEFINED;
-    const char *new_value_str = NULL;
-    const char *frame_id = NULL;
-    HandleScope func_scope(ctx, reinterpret_cast<void *>(&variable_name),
-                           HANDLE_TYPE_CSTRING);
-    func_scope.PushHandle(&new_value, HANDLE_TYPE_LEPUS_VALUE);
-    func_scope.PushHandle(reinterpret_cast<void *>(&new_value_str),
-                          HANDLE_TYPE_CSTRING);
-    func_scope.PushHandle(reinterpret_cast<void *>(&frame_id),
-                          HANDLE_TYPE_CSTRING);
-    GetSetVariableValueParams(ctx, params, &scope_num, &variable_name,
-                              &new_value, &new_value_str, &frame_id);
+  if (!ctx) return;
+  LEPUSValue message = debugger_options->message;
+  if (!CheckEnable(ctx, message, DEBUGGER_ENABLE)) return;
 
-    int32_t expression_len = strlen(variable_name) + strlen(new_value_str) + 6;
-    char *expression = static_cast<char *>(lepus_malloc(
-        ctx, (sizeof(char) * expression_len), ALLOC_TAG_WITHOUT_PTR));
-    LEPUSValue expression_val;
-    if (expression) {
-      func_scope.PushHandle(reinterpret_cast<void *>(expression),
-                            HANDLE_TYPE_DIR_HEAP_OBJ);
-      GetExpression(expression, new_value, variable_name, new_value_str);
-      expression_val = LEPUS_NewString(ctx, expression);
-      func_scope.PushHandle(&expression_val, HANDLE_TYPE_LEPUS_VALUE);
-      {
-        PCScope ps(ctx);
-        LEPUSValue ret = DebuggerEvaluate(ctx, frame_id, expression_val);
-        if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, ret);
-      }
-      if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, expression_val);
-    }
-    if (!ctx->rt->gc_enable) {
-      lepus_free(ctx, expression);
-
-      LEPUS_FreeCString(ctx, new_value_str);
-      LEPUS_FreeCString(ctx, frame_id);
-      LEPUS_FreeCString(ctx, variable_name);
-      LEPUS_FreeValue(ctx, new_value);
-    }
-
+  LEPUSValue params = LEPUS_GetPropertyStr(ctx, message, "params");
+  HandleScope func_scope(ctx, &params, HANDLE_TYPE_LEPUS_VALUE);
+  if (!LEPUS_IsObject(params)) {
+    if (!ctx->rt->gc_enable) LEPUS_FreeValue(ctx, params);
     LEPUSValue result = LEPUS_NewObject(ctx);
     func_scope.PushHandle(&result, HANDLE_TYPE_LEPUS_VALUE);
     SendResponse(ctx, message, result);
+    return;
   }
+
+  LEPUSValue param_scope_num = LEPUS_GetPropertyStr(ctx, params, "scopeNumber");
+  LEPUSValue param_var_name = LEPUS_GetPropertyStr(ctx, params, "variableName");
+  LEPUSValue param_new_value = LEPUS_GetPropertyStr(ctx, params, "newValue");
+  LEPUSValue param_frame_id = LEPUS_GetPropertyStr(ctx, params, "callFrameId");
+  func_scope.PushHandle(&param_scope_num, HANDLE_TYPE_LEPUS_VALUE);
+  func_scope.PushHandle(&param_var_name, HANDLE_TYPE_LEPUS_VALUE);
+  func_scope.PushHandle(&param_new_value, HANDLE_TYPE_LEPUS_VALUE);
+  func_scope.PushHandle(&param_frame_id, HANDLE_TYPE_LEPUS_VALUE);
+
+  int32_t scope_num = -1;
+  bool scope_ok = LEPUS_IsNumber(param_scope_num) &&
+                  (LEPUS_ToInt32(ctx, &scope_num, param_scope_num) == 0) &&
+                  scope_num >= 0;
+  const char *variable_name = LEPUS_IsString(param_var_name)
+                                  ? LEPUS_ToCString(ctx, param_var_name)
+                                  : nullptr;
+  const char *frame_id_str = LEPUS_IsString(param_frame_id)
+                                 ? LEPUS_ToCString(ctx, param_frame_id)
+                                 : nullptr;
+  func_scope.PushHandle(reinterpret_cast<void *>(&variable_name),
+                        HANDLE_TYPE_CSTRING);
+  func_scope.PushHandle(reinterpret_cast<void *>(&frame_id_str),
+                        HANDLE_TYPE_CSTRING);
+
+  int32_t frame_index = -1;
+  LEPUSValue new_val = LEPUS_UNDEFINED;
+  func_scope.PushHandle(&new_val, HANDLE_TYPE_LEPUS_VALUE);
+
+  if (scope_ok && IsValidDebuggerIdentifier(variable_name) &&
+      ParseNonNegativeInt(frame_id_str, &frame_index) &&
+      ExtractCallArgumentValue(ctx, param_new_value, &new_val)) {
+    JSAtom var_atom = LEPUS_NewAtom(ctx, variable_name);
+    if (var_atom != JS_ATOM_NULL) {
+      func_scope.PushLEPUSAtom(var_atom);
+      LEPUSStackFrame *sf = ctx->rt->current_stack_frame;
+      for (int32_t cur = 0; sf && cur < frame_index; ++cur) {
+        sf = sf->prev_frame;
+      }
+      if (sf) {
+        int32_t closure_size = GetClosureSize(ctx, frame_index);
+        if (scope_num == 0) {
+          LEPUSObject *f = LEPUS_VALUE_IS_OBJECT(sf->cur_func)
+                               ? LEPUS_VALUE_GET_OBJ(sf->cur_func)
+                               : nullptr;
+          if (f && lepus_class_has_bytecode(f->class_id)) {
+            LEPUSFunctionBytecode *b = f->u.func.function_bytecode;
+            if (b && b->vardefs) {
+              LEPUSValue *matched_slot = nullptr;
+              bool is_const = false;
+              for (uint32_t i = 0; i < b->arg_count + b->var_count; ++i) {
+                JSBytecodeVarDef *vd = b->vardefs + i;
+                if (vd->var_name != var_atom) continue;
+                LEPUSValue *slot =
+                    (i < b->arg_count)
+                        ? (sf->arg_buf ? &sf->arg_buf[i] : nullptr)
+                        : (sf->var_buf ? &sf->var_buf[i - b->arg_count]
+                                       : nullptr);
+                if (!slot) continue;
+                if (!matched_slot || !LEPUS_IsUninitialized(*slot)) {
+                  matched_slot = slot;
+                  is_const = vd->is_const;
+                }
+              }
+              if (matched_slot && !is_const &&
+                  !LEPUS_IsUninitialized(*matched_slot)) {
+                SetDebuggerSlotValue(ctx, matched_slot, new_val);
+              }
+            }
+          }
+        } else if (scope_num >= 1 && scope_num <= closure_size) {
+          int32_t closure_level = scope_num - 1;
+          LEPUSStackFrame *target_sf = sf;
+          for (int32_t c = 0; target_sf && c < closure_level; ++c) {
+            target_sf = target_sf->prev_frame;
+          }
+          if (target_sf) {
+            LEPUSObject *f = LEPUS_VALUE_IS_OBJECT(target_sf->cur_func)
+                                 ? LEPUS_VALUE_GET_OBJ(target_sf->cur_func)
+                                 : nullptr;
+            if (f && lepus_class_has_bytecode(f->class_id)) {
+              LEPUSFunctionBytecode *b = f->u.func.function_bytecode;
+              for (int32_t i = 0; b && i < b->closure_var_count; ++i) {
+                LEPUSClosureVar *cvar = b->closure_var + i;
+                if (cvar->var_name != var_atom) continue;
+                if (!cvar->is_const && f->u.func.var_refs &&
+                    f->u.func.var_refs[i]) {
+                  JSVarRef *var_ref = f->u.func.var_refs[i];
+#ifdef ENABLE_COMPATIBLE_MM
+                  LEPUSValue *slot =
+                      ctx->rt->gc_enable
+                          ? js_var_ref_gc_pvalue(js_var_ref_gc(var_ref))
+                          : var_ref->pvalue;
+#else
+                  LEPUSValue *slot = var_ref->pvalue;
+#endif
+                  if (slot && !LEPUS_IsUninitialized(*slot)) {
+                    SetDebuggerSlotValue(ctx, slot, new_val);
+                  }
+                }
+                break;
+              }
+            }
+          }
+        } else if (scope_num == 1 + closure_size) {
+          if (LEPUS_SetGlobalVar(ctx, var_atom, LEPUS_DupValue(ctx, new_val),
+                                 0) < 0) {
+            LEPUS_FreeValue(ctx, LEPUS_GetException(ctx));
+          }
+        }
+      }
+      if (!ctx->rt->gc_enable) LEPUS_FreeAtom(ctx, var_atom);
+    }
+  }
+
+  if (!ctx->rt->gc_enable) {
+    LEPUS_FreeValue(ctx, new_val);
+    if (frame_id_str) LEPUS_FreeCString(ctx, frame_id_str);
+    if (variable_name) LEPUS_FreeCString(ctx, variable_name);
+    LEPUS_FreeValue(ctx, param_frame_id);
+    LEPUS_FreeValue(ctx, param_new_value);
+    LEPUS_FreeValue(ctx, param_var_name);
+    LEPUS_FreeValue(ctx, param_scope_num);
+    LEPUS_FreeValue(ctx, params);
+  }
+
+  LEPUSValue result = LEPUS_NewObject(ctx);
+  func_scope.PushHandle(&result, HANDLE_TYPE_LEPUS_VALUE);
+  SendResponse(ctx, message, result);
 }
 
 QJS_HIDE void GetConsoleMessages(LEPUSContext *ctx) {
