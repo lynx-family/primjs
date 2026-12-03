@@ -105,6 +105,7 @@ struct napi_context__jsc {
   }
 
   ~napi_context__jsc() {
+    is_tearing_down = true;
 #ifdef NAPI_ENABLE_WASM
     ctx_invalid = true;
 #endif  // NAPI_ENABLE_WASM
@@ -114,6 +115,7 @@ struct napi_context__jsc {
     }
     jscimpl::RefTracker::FinalizeAll(&finalizing_reflist);
     jscimpl::RefTracker::FinalizeAll(&reflist);
+    pending_finalizers.clear();
     JSGlobalContextRelease(context);
   }
 
@@ -122,14 +124,71 @@ struct napi_context__jsc {
     if (--refs == 0) delete this;
   }
 
+  struct PendingFinalizer {
+    std::function<void(void*)> cb;
+    void* cb_arg = nullptr;
+  };
+
+  void QueueFinalizer(std::function<void(void*)> cb, void* cb_arg) {
+    if (is_tearing_down) return;
+    pending_finalizers.push_back(PendingFinalizer{std::move(cb), cb_arg});
+  }
+
+  void CancelPendingFinalizer(void* cb_arg) {
+    for (auto& item : pending_finalizers) {
+      if (item.cb_arg == cb_arg) {
+        item.cb = nullptr;
+        item.cb_arg = nullptr;
+      }
+    }
+  }
+
+  bool CanDrainFinalizers() const {
+    return !is_tearing_down && !draining_finalizers && engine_call_depth == 0 &&
+           context_scope_depth == 0 && module_call_depth == 0 &&
+           !pending_finalizers.empty();
+  }
+
+  void DrainFinalizers() {
+    if (is_tearing_down || draining_finalizers || pending_finalizers.empty()) {
+      return;
+    }
+    draining_finalizers = true;
+    napi_extended_error_info saved_error = env->state->last_error;
+    JSValueRef saved_exception = last_exception;
+    if (saved_exception) {
+      JSValueProtect(context, saved_exception);
+      last_exception = nullptr;
+    }
+    size_t idx = 0;
+    while (idx < pending_finalizers.size()) {
+      PendingFinalizer item = std::move(pending_finalizers[idx++]);
+      if (item.cb) {
+        item.cb(item.cb_arg);
+      }
+      if (is_tearing_down) break;
+    }
+    pending_finalizers.clear();
+    if (saved_exception) {
+      last_exception = saved_exception;
+      JSValueUnprotect(context, saved_exception);
+      env->state->last_error = saved_error;
+    } else if (!last_exception) {
+      env->state->last_error = saved_error;
+    }
+    draining_finalizers = false;
+  }
+
   template <typename T, typename U = std::function<void(napi_env, JSValueRef)>>
   inline void CallIntoModule(T&& call, U&& handle_exception) {
+    ++module_call_depth;
     napi_clear_last_error(this->env);
     call(this->env);
     if (last_exception) {
       handle_exception(this->env, last_exception);
       last_exception = nullptr;
     }
+    --module_call_depth;
   }
 
   void CallFinalizer(napi_finalize cb, void* data, void* hint) {
@@ -138,6 +197,12 @@ struct napi_context__jsc {
 
   jscimpl::RefTracker::RefList reflist;
   jscimpl::RefTracker::RefList finalizing_reflist;
+  std::vector<PendingFinalizer> pending_finalizers;
+  int engine_call_depth = 0;
+  int context_scope_depth = 0;
+  int module_call_depth = 0;
+  bool draining_finalizers = false;
+  bool is_tearing_down = false;
 
   JSValueRef last_exception{};
 
