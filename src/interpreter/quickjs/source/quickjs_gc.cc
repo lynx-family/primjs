@@ -26226,7 +26226,7 @@ static LEPUSValue set_date_field(LEPUSContext *ctx, LEPUSValueConst this_val,
                                  int argc, LEPUSValueConst *argv, int magic) {
   // _field(obj, first_field, end_field, args, is_local)
   double fields[9];
-  int res, first_field, end_field, is_local, i, n;
+  int res, first_field, end_field, is_local, i, n, res1;
   double d, a;
 
   d = LEPUS_FLOAT64_NAN;
@@ -26236,17 +26236,21 @@ static LEPUSValue set_date_field(LEPUSContext *ctx, LEPUSValueConst this_val,
 
   res = get_date_fields(ctx, this_val, fields, is_local, first_field == 0);
   if (res < 0) return LEPUS_EXCEPTION;
+  res1 = res;
+
+  // Argument coercion is observable and must be done unconditionally.
+  n = min_int(argc, end_field - first_field);
+  for (i = 0; i < n; i++) {
+    if (JS_ToFloat64_GC(ctx, &a, argv[i])) return LEPUS_EXCEPTION;
+    if (!isfinite(a)) res = FALSE;
+    fields[first_field + i] = trunc(a);
+  }
+
+  if (!res1) return LEPUS_NAN; /* thisTimeValue is NaN */
+
   if (res && argc > 0) {
-    n = end_field - first_field;
-    if (argc < n) n = argc;
-    for (i = 0; i < n; i++) {
-      if (JS_ToFloat64_GC(ctx, &a, argv[i])) return LEPUS_EXCEPTION;
-      if (!isfinite(a)) goto done;
-      fields[first_field + i] = trunc(a);
-    }
     d = set_date_fields(fields, is_local);
   }
-done:
   return JS_SetThisTimeValue(ctx, this_val, d);
 }
 
