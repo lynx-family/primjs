@@ -36865,11 +36865,55 @@ exception:
   return LEPUS_EXCEPTION;
 }
 
+// Whether `s` starts with the ASCII string `prefix`.
+QJS_STATIC BOOL string_starts_with(const JSString *s, const char *prefix) {
+  int len = strlen(prefix);
+  if (s->len < len) return FALSE;
+  for (int i = 0; i < len; i++) {
+    if (string_get(s, i) != prefix[i]) return FALSE;
+  }
+  return TRUE;
+}
+
+// Whether the characters of `s` from `start` to `end` form an IdentifierName.
+QJS_STATIC BOOL is_identifier_name(const JSString *s, int start, int end) {
+  if (start >= end || !lre_js_is_ident_first(string_getc(s, &start)))
+    return FALSE;
+  while (start < end) {
+    if (!lre_js_is_ident_next(string_getc(s, &start))) return FALSE;
+  }
+  return TRUE;
+}
+
+// Whether toString can print a function name as it is after 'function'.
+// NativeFunction takes an optional "get " or "set ", then a PropertyName. This
+// accepts an IdentifierName or a computed key such as [Symbol.iterator], and
+// toString leaves any other name out.
+QJS_STATIC BOOL is_native_function_name(const JSString *name) {
+  int start = 0, end = name->len;
+
+  if (string_starts_with(name, "get ") || string_starts_with(name, "set "))
+    start = 4;
+  if (end - start >= 2 && string_get(name, start) == '[' &&
+      string_get(name, end - 1) == ']') {
+    // A computed key: IdentifierNames joined by dots, such as Symbol.iterator.
+    start++;
+    end--;
+    for (int i = start; i < end; i++) {
+      if (string_get(name, i) == '.') {
+        if (!is_identifier_name(name, start, i)) return FALSE;
+        start = i + 1;
+      }
+    }
+  }
+  return is_identifier_name(name, start, end);
+}
+
 QJS_HIDE LEPUSValue js_function_toString(LEPUSContext *ctx,
                                          LEPUSValueConst this_val, int argc,
                                          LEPUSValueConst *argv) {
   LEPUSObject *p;
-  JSFunctionKindEnum func_kind = JS_FUNC_NORMAL;
+  LEPUSValue name;
 
   if (check_function(ctx, this_val)) return LEPUS_EXCEPTION;
 
@@ -36879,35 +36923,17 @@ QJS_HIDE LEPUSValue js_function_toString(LEPUSContext *ctx,
     if (b->has_debug && b->debug.source) {
       return LEPUS_NewStringLen(ctx, b->debug.source, b->debug.source_len);
     }
-    func_kind = static_cast<JSFunctionKindEnum>(b->func_kind);
   }
-  {
-    LEPUSValue name;
-    const char *pref, *suff;
-
-    {
-      switch (func_kind) {
-        default:
-        case JS_FUNC_NORMAL:
-          pref = "function ";
-          break;
-        case JS_FUNC_GENERATOR:
-          pref = "function *";
-          break;
-        case JS_FUNC_ASYNC:
-          pref = "async function ";
-          break;
-        case JS_FUNC_ASYNC_GENERATOR:
-          pref = "async function *";
-          break;
-      }
-      suff = "() {\n    [native code]\n}";
-    }
-    name = JS_GetPropertyInternal_RC(ctx, this_val, JS_ATOM_name, this_val, 0);
-    if (LEPUS_IsUndefined(name))
-      name = LEPUS_AtomToString(ctx, JS_ATOM_empty_string);
-    return JS_ConcatString3(ctx, pref, name, suff);
+  // Without the source text, the result must have the syntax of a
+  // NativeFunction, which has no async or generator form.
+  name = JS_GetPropertyInternal_RC(ctx, this_val, JS_ATOM_name, this_val, 0);
+  if (LEPUS_IsException(name)) return name;
+  if (!LEPUS_VALUE_IS_STRING(name) ||
+      !is_native_function_name(LEPUS_VALUE_GET_STRING(name))) {
+    LEPUS_FreeValue(ctx, name);
+    name = LEPUS_AtomToString(ctx, JS_ATOM_empty_string);
   }
+  return JS_ConcatString3(ctx, "function ", name, "() {\n    [native code]\n}");
 }
 
 QJS_STATIC LEPUSValue js_function_hasInstance(LEPUSContext *ctx,
