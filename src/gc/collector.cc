@@ -268,6 +268,10 @@ void Visitor::ScanContext(GCWorkStack &workStack, bool isFinalRemark) noexcept {
 }
 void Visitor::DoFinalizer(void *ptr) {}
 void Visitor::VisitLEPUSLepusRef(void *ptr, GCWorkStack &workStack) noexcept {}
+bool Visitor::PushEphemeronValues(GCWorkStack &workStack) noexcept {
+  return false;
+}
+void Visitor::RemoveEphemeronsOfUnmarkedKeys() noexcept {}
 
 void Finalizer::DoGlobalFinalizer() noexcept {}
 void Finalizer::DoFinalizer2(void *ptr) noexcept {}
