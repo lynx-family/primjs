@@ -24229,6 +24229,12 @@ static void linked_hash_map_remove_dead_weak_entry(JSLinkedHashMap *table,
   JSLinkedHashMapWeakRecords(table)[entry_index] = nullptr;
   JSLinkedHashMapEntry &entry = JSLinkedHashMapEntries(table)[entry_index];
   if (!JSLinkedHashMapEntryIsLive(&entry)) return;
+  // Clear the entry even if the unlinking below fails: its value is not
+  // marked, and lookups skip and unlink dead entries themselves.
+  entry.key = LEPUS_UNINITIALIZED;
+  entry.value = LEPUS_UNDEFINED;
+  table->live_count--;
+  table->deleted_count++;
   uint32_t bucket = JSLinkedHashMapWeakBuckets(table)[entry_index];
   if (bucket >= table->bucket_count) return;
   uint32_t *hash_next = JSLinkedHashMapHashNext(table);
@@ -24246,10 +24252,6 @@ static void linked_hash_map_remove_dead_weak_entry(JSLinkedHashMap *table,
     hash_next[previous] = hash_next[entry_index];
   }
   hash_next[entry_index] = kInvalidMapEntry;
-  entry.key = LEPUS_UNINITIALIZED;
-  entry.value = LEPUS_UNDEFINED;
-  table->live_count--;
-  table->deleted_count++;
 }
 
 static LEPUSValue js_map_constructor(LEPUSContext *ctx,
@@ -31658,6 +31660,37 @@ void Visitor::VisitJSTypedArray(void *ptr, GCWorkStack &workStack) noexcept {
   workStack.push_back((address_t)ta->buffer);
 }
 
+static bool IsMarkedHeapObject(void *ptr) {
+  address_t header = reinterpret_cast<address_t>(ptr) - ROS_GC::kHeaderSize;
+  return ROS_GC::PageGroups::GetBitMapFromAddr(header)->IsObjectMarked(header);
+}
+
+/* Pushes the unmarked values of weak table entries whose keys are marked and
+   sets 'pushed' if it pushed any. Returns whether an entry waits for a key. */
+static bool PushValuesOfMarkedKeys(JSLinkedHashMap *table,
+                                   GCWorkStack &workStack, bool &pushed) {
+  if (table->deleted_count == kJSLinkedHashMapClearedCount) return false;
+  bool waits_for_key = false;
+  JSLinkedHashMapEntry *entries = JSLinkedHashMapEntries(table);
+  WeakRefRecord **records = JSLinkedHashMapWeakRecords(table);
+  for (uint32_t i = 0; i < table->entry_used; i++) {
+    JSLinkedHashMapEntry &entry = entries[i];
+    // Without a record, the entry has moved to a rebuilt table. A marker can
+    // see an entry the mutator is still adding; the write barrier marks its
+    // key and value.
+    if (!records[i] || !LEPUS_VALUE_IS_OBJECT(entry.key)) continue;
+    if (!IsMarkedHeapObject(LEPUS_VALUE_GET_PTR(entry.key))) {
+      waits_for_key = true;
+      continue;
+    }
+    void *value = Visitor::StaticVisitRootLEPUSValue(entry.value);
+    if (!value || IsMarkedHeapObject(value)) continue;
+    workStack.push_back(reinterpret_cast<address_t>(value));
+    pushed = true;
+  }
+  return waits_for_key;
+}
+
 void Visitor::VisitJSLinkedHashMap(void *ptr, GCWorkStack &workStack) noexcept {
   JSLinkedHashMap *table = static_cast<JSLinkedHashMap *>(ptr);
   if (table->next_table) {
@@ -31665,12 +31698,58 @@ void Visitor::VisitJSLinkedHashMap(void *ptr, GCWorkStack &workStack) noexcept {
   }
   if (table->deleted_count == kJSLinkedHashMapClearedCount) return;
   bool is_weak = table->is_weak;
+  if (is_weak) {
+    Visitor *visitor = workStack.GetRuntime()->collector_->GetVisitor();
+    if (visitor->IsEphemeronMarking()) {
+      // The markers push what they already can, so only the entries still
+      // waiting for a key are left to the single-threaded rounds.
+      bool pushed = false;
+      if (PushValuesOfMarkedKeys(table, workStack, pushed)) {
+        visitor->RecordEphemeronTable(table);
+      }
+      return;
+    }
+  }
   JSLinkedHashMapEntry *entries = JSLinkedHashMapEntries(table);
   for (uint32_t i = 0; i < table->entry_used; i++) {
     JSLinkedHashMapEntry &entry = entries[i];
     if (!JSLinkedHashMapEntryIsLive(&entry)) continue;
     if (!is_weak) PushObjLEPUSValue(entry.key, workStack);
     PushObjLEPUSValue(entry.value, workStack);
+  }
+}
+
+void Visitor::RecordEphemeronTable(JSLinkedHashMap *table) {
+  std::lock_guard<std::mutex> lock(ephemeronTablesMutex_);
+  ephemeronTables_.push_back(table);
+}
+
+bool Visitor::PushEphemeronValues(GCWorkStack &workStack) noexcept {
+  bool pushed = false;
+  size_t waiting = 0;
+  // A table whose keys are all marked is done and leaves the list, which
+  // shortens the next round.
+  for (JSLinkedHashMap *table : ephemeronTables_) {
+    if (PushValuesOfMarkedKeys(table, workStack, pushed)) {
+      ephemeronTables_[waiting++] = table;
+    }
+  }
+  ephemeronTables_.resize(waiting);
+  return pushed;
+}
+
+void Visitor::RemoveEphemeronsOfUnmarkedKeys() noexcept {
+  for (JSLinkedHashMap *table : ephemeronTables_) {
+    JSLinkedHashMapEntry *entries = JSLinkedHashMapEntries(table);
+    WeakRefRecord **records = JSLinkedHashMapWeakRecords(table);
+    for (uint32_t i = 0; i < table->entry_used; i++) {
+      JSLinkedHashMapEntry &entry = entries[i];
+      if (!records[i] || !LEPUS_VALUE_IS_OBJECT(entry.key)) continue;
+      LEPUSObject *key = LEPUS_VALUE_GET_OBJ(entry.key);
+      if (IsMarkedHeapObject(key)) continue;
+      delete_weak_map_entry_record(key, table, i);
+      linked_hash_map_remove_dead_weak_entry(table, i);
+    }
   }
 }
 
@@ -31768,10 +31847,27 @@ void Visitor::VisitJSAsyncGeneratorRequest(void *ptr,
   }
 }
 
+// Records are reached only from their marked key. Pushing the value of each
+// entry in an already marked table resolves chained entries in one drain.
+static void PushValueOfMarkedKey(WeakRefRecord *wr, GCWorkStack &workStack) {
+  JSLinkedHashMap *table = wr->u.map_entry.table;
+  uint32_t index = wr->u.map_entry.entry_index;
+  // The mutator can rebind the record to a rebuilt table meanwhile, so the
+  // index is checked against this table. A stray value is only kept longer.
+  if (!table || !IsMarkedHeapObject(table) || index >= table->entry_used) {
+    return;
+  }
+  void *value = Visitor::StaticVisitRootLEPUSValue(
+      JSLinkedHashMapEntries(table)[index].value);
+  if (value) workStack.push_back(reinterpret_cast<address_t>(value));
+}
+
 void Visitor::VisitWeakRefRecord(void *ptr, GCWorkStack &workStack) noexcept {
   WeakRefRecord *wr = static_cast<WeakRefRecord *>(ptr);
-  if (wr->kind != WEAK_REF_KIND_WEAK_MAP &&
-      wr->kind != WEAK_REF_KIND_WEAK_REF) {
+  if (wr->kind == WEAK_REF_KIND_WEAK_MAP) {
+    Visitor *visitor = workStack.GetRuntime()->collector_->GetVisitor();
+    if (visitor->IsEphemeronMarking()) PushValueOfMarkedKey(wr, workStack);
+  } else if (wr->kind != WEAK_REF_KIND_WEAK_REF) {
     workStack.push_back(reinterpret_cast<address_t>(wr->u.ptr));
   }
   auto next_wr = wr->next_weak_ref;
