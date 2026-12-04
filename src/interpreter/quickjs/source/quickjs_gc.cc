@@ -15814,13 +15814,16 @@ LEPUSValue js_function_apply_gc(LEPUSContext *ctx, LEPUSValueConst this_val,
   if (check_function(ctx, this_val)) return LEPUS_EXCEPTION;
   this_arg = argv[0];
   array_arg = argv[1];
-  if (LEPUS_VALUE_IS_UNDEFINED(array_arg) || LEPUS_VALUE_IS_NULL(array_arg)) {
+  // magic: 0 = Function.prototype.apply, 1 = constructor call,
+  // 2 = Reflect.apply, which requires an array-like arguments list.
+  if ((LEPUS_VALUE_IS_UNDEFINED(array_arg) || LEPUS_VALUE_IS_NULL(array_arg)) &&
+      magic != 2) {
     return JS_Call_GC(ctx, this_val, this_arg, 0, NULL);
   }
   ScopedLEPUSValueArray arg_list(ctx);
   tab = build_arg_list(ctx, &len, array_arg, arg_list);
   if (!tab) return LEPUS_EXCEPTION;
-  if (magic) {
+  if (magic & 1) {
     ret = JS_CallConstructor2_GC(ctx, this_val, this_arg, len,
                                  reinterpret_cast<LEPUSValueConst *>(tab));
   } else {
@@ -18709,6 +18712,30 @@ fail:
   return LEPUS_EXCEPTION;
 }
 
+// String.prototype.matchAll: a regular expression argument must have the
+// global flag.
+static int check_regexp_g_flag(LEPUSContext *ctx, LEPUSValueConst regexp) {
+  int ret;
+  LEPUSValue flags;
+
+  ret = js_is_regexp_GC(ctx, regexp);
+  if (ret <= 0) return ret;
+  flags = JS_GetPropertyInternal_GC(ctx, regexp, JS_ATOM_flags, regexp, 0);
+  if (LEPUS_IsException(flags)) return -1;
+  if (LEPUS_IsUndefined(flags) || LEPUS_IsNull(flags)) {
+    LEPUS_ThrowTypeError(ctx, "cannot convert to object");
+    return -1;
+  }
+  HandleScope func_scope(ctx, &flags, HANDLE_TYPE_LEPUS_VALUE);
+  flags = JS_ToStringFree(ctx, flags);
+  if (LEPUS_IsException(flags)) return -1;
+  if (string_indexof_char(LEPUS_VALUE_GET_STRING(flags), 'g', 0) < 0) {
+    LEPUS_ThrowTypeError(ctx, "regexp must have the 'g' flag");
+    return -1;
+  }
+  return 0;
+}
+
 static LEPUSValue js_string_match(LEPUSContext *ctx, LEPUSValueConst this_val,
                                   int argc, LEPUSValueConst *argv, int atom) {
   // match(rx), search(rx), matchAll(rx)
@@ -18729,6 +18756,8 @@ static LEPUSValue js_string_match(LEPUSContext *ctx, LEPUSValueConst this_val,
     return LEPUS_ThrowTypeError(ctx, "cannot convert to object");
 
   if (LEPUS_IsObject(regexp)) {
+    if (atom == JS_ATOM_Symbol_matchAll && check_regexp_g_flag(ctx, regexp) < 0)
+      return LEPUS_EXCEPTION;
     matcher = JS_GetPropertyInternal_GC(ctx, regexp, atom, regexp, 0);
     if (LEPUS_IsException(matcher)) return LEPUS_EXCEPTION;
     if (!LEPUS_IsUndefined(matcher) && !LEPUS_IsNull(matcher)) {
@@ -22339,7 +22368,7 @@ void JS_AddIntrinsicJSON_GC(LEPUSContext *ctx) {
 
 static LEPUSValue js_reflect_apply(LEPUSContext *ctx, LEPUSValueConst this_val,
                                    int argc, LEPUSValueConst *argv) {
-  return js_function_apply_gc(ctx, argv[0], max_int(0, argc - 1), argv + 1, 0);
+  return js_function_apply_gc(ctx, argv[0], max_int(0, argc - 1), argv + 1, 2);
 }
 
 static LEPUSValue js_reflect_construct(LEPUSContext *ctx,
@@ -22392,6 +22421,8 @@ static const LEPUSCFunctionListEntry js_reflect_funcs[] = {
                           1),
     LEPUS_CFUNC_DEF("set", 3, js_reflect_set),
     LEPUS_CFUNC_DEF("setPrototypeOf", 2, js_reflect_setPrototypeOf),
+    LEPUS_PROP_STRING_DEF("[Symbol.toStringTag]", "Reflect",
+                          LEPUS_PROP_CONFIGURABLE),
 };
 
 static const LEPUSCFunctionListEntry js_reflect_obj[] = {

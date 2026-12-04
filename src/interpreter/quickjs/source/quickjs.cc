@@ -36753,14 +36753,17 @@ LEPUSValue js_function_apply(LEPUSContext *ctx, LEPUSValueConst this_val,
   if (check_function(ctx, this_val)) return LEPUS_EXCEPTION;
   this_arg = argv[0];
   array_arg = argv[1];
-  if (LEPUS_VALUE_IS_UNDEFINED(array_arg) || LEPUS_VALUE_IS_NULL(array_arg)) {
+  // magic: 0 = Function.prototype.apply, 1 = constructor call,
+  // 2 = Reflect.apply, which requires an array-like arguments list.
+  if ((LEPUS_VALUE_IS_UNDEFINED(array_arg) || LEPUS_VALUE_IS_NULL(array_arg)) &&
+      magic != 2) {
     return JS_Call_RC(ctx, this_val, this_arg, 0, NULL);
   }
   ObjectPin func_pin(ctx, this_val);
   ObjectPin this_pin(ctx, this_arg);
   tab = build_arg_list(ctx, &len, array_arg);
   if (!tab) return LEPUS_EXCEPTION;
-  if (magic) {
+  if (magic & 1) {
     ret = LEPUS_CallConstructor2(ctx, this_val, this_arg, len,
                                  (LEPUSValueConst *)tab);
   } else {
@@ -37006,6 +37009,34 @@ LEPUSValue js_error_constructor(LEPUSContext *ctx, LEPUSValueConst new_target,
             ctx, obj, JS_ATOM_message, msg,
             LEPUS_PROP_WRITABLE | LEPUS_PROP_CONFIGURABLE) < 0)
       goto exception;
+  }
+
+  {
+    // InstallErrorCause: Error(message, options) and
+    // AggregateError(errors, message, options).
+    int options_index = magic == JS_AGGREGATE_ERROR ? 2 : 1;
+    if (options_index < argc && LEPUS_IsObject(argv[options_index])) {
+      LEPUSValueConst options = argv[options_index];
+      LEPUSValue cause = LEPUS_UNDEFINED;
+      HandleScope block_scope(ctx, &options, HANDLE_TYPE_LEPUS_VALUE);
+      block_scope.PushHandle(&cause, HANDLE_TYPE_LEPUS_VALUE);
+      JSAtom atom_cause = LEPUS_NewAtom(ctx, "cause");
+      if (atom_cause == JS_ATOM_NULL) goto exception;
+      block_scope.PushLEPUSAtom(atom_cause);
+      int ret = LEPUS_HasProperty(ctx, options, atom_cause);
+      if (ret > 0) {
+        cause = LEPUS_GetPropertyInternal(ctx, options, atom_cause, options, 0);
+        if (LEPUS_IsException(cause)) {
+          ret = -1;
+        } else {
+          ret = LEPUS_DefinePropertyValue(
+              ctx, obj, atom_cause, cause,
+              LEPUS_PROP_WRITABLE | LEPUS_PROP_CONFIGURABLE);
+        }
+      }
+      if (!ctx->gc_enable) LEPUS_FreeAtom(ctx, atom_cause);
+      if (ret < 0) goto exception;
+    }
   }
 
   if (magic == JS_AGGREGATE_ERROR) {
@@ -39704,6 +39735,31 @@ fail:
   return LEPUS_EXCEPTION;
 }
 
+// String.prototype.matchAll: a regular expression argument must have the
+// global flag.
+QJS_STATIC int check_regexp_g_flag(LEPUSContext *ctx, LEPUSValueConst regexp) {
+  int ret;
+  LEPUSValue flags;
+
+  ret = js_is_regexp(ctx, regexp);
+  if (ret <= 0) return ret;
+  flags = JS_GetPropertyInternal_RC(ctx, regexp, JS_ATOM_flags, regexp, 0);
+  if (LEPUS_IsException(flags)) return -1;
+  if (LEPUS_IsUndefined(flags) || LEPUS_IsNull(flags)) {
+    LEPUS_ThrowTypeError(ctx, "cannot convert to object");
+    return -1;
+  }
+  flags = JS_ToStringFree(ctx, flags);
+  if (LEPUS_IsException(flags)) return -1;
+  ret = string_indexof_char(LEPUS_VALUE_GET_STRING(flags), 'g', 0);
+  LEPUS_FreeValue(ctx, flags);
+  if (ret < 0) {
+    LEPUS_ThrowTypeError(ctx, "regexp must have the 'g' flag");
+    return -1;
+  }
+  return 0;
+}
+
 QJS_STATIC LEPUSValue js_string_match(LEPUSContext *ctx,
                                       LEPUSValueConst this_val, int argc,
                                       LEPUSValueConst *argv, int atom) {
@@ -39718,6 +39774,8 @@ QJS_STATIC LEPUSValue js_string_match(LEPUSContext *ctx,
     return LEPUS_ThrowTypeError(ctx, "cannot convert to object");
 
   if (LEPUS_IsObject(regexp)) {
+    if (atom == JS_ATOM_Symbol_matchAll && check_regexp_g_flag(ctx, regexp) < 0)
+      return LEPUS_EXCEPTION;
     matcher = JS_GetPropertyInternal_RC(ctx, regexp, atom, regexp, 0);
     if (LEPUS_IsException(matcher)) return LEPUS_EXCEPTION;
     if (!LEPUS_IsUndefined(matcher) && !LEPUS_IsNull(matcher)) {
@@ -45331,7 +45389,7 @@ void LEPUS_AddIntrinsicJSON(LEPUSContext *ctx) {
 QJS_STATIC LEPUSValue js_reflect_apply(LEPUSContext *ctx,
                                        LEPUSValueConst this_val, int argc,
                                        LEPUSValueConst *argv) {
-  return js_function_apply(ctx, argv[0], max_int(0, argc - 1), argv + 1, 0);
+  return js_function_apply(ctx, argv[0], max_int(0, argc - 1), argv + 1, 2);
 }
 
 QJS_STATIC LEPUSValue js_reflect_construct(LEPUSContext *ctx,
@@ -45488,6 +45546,8 @@ static const LEPUSCFunctionListEntry js_reflect_funcs[] = {
                           1),
     LEPUS_CFUNC_DEF("set", 3, js_reflect_set),
     LEPUS_CFUNC_DEF("setPrototypeOf", 2, js_reflect_setPrototypeOf),
+    LEPUS_PROP_STRING_DEF("[Symbol.toStringTag]", "Reflect",
+                          LEPUS_PROP_CONFIGURABLE),
 };
 
 static const LEPUSCFunctionListEntry js_reflect_obj[] = {
