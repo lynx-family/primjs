@@ -1347,7 +1347,7 @@ static int re_parse_term(REParseState *s, BOOL is_backward_dir) {
               goto normal_char;
             }
             return re_parse_error(
-                s, "back reference out of range in reguar expression");
+                s, "back reference out of range in regular expression");
           }
         emit_back_reference:
           last_atom_start = s->byte_code.size;
