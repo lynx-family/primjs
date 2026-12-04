@@ -3099,7 +3099,8 @@ QJS_HIDE int js_parse_check_duplicate_parameter(JSParseState *s, JSAtom name);
 QJS_HIDE int js_parse_destructing_element_GC(JSParseState *s, int tok,
                                              int is_arg, int hasval,
                                              int has_ellipsis,
-                                             BOOL allow_initializer);
+                                             BOOL allow_initializer,
+                                             BOOL export_flag = FALSE);
 QJS_HIDE int js_parse_var(JSParseState *s, int parse_flags, int tok,
                           BOOL export_flag);
 QJS_HIDE LEPUSValue js_evaluate_module(LEPUSContext *ctx, LEPUSModuleDef *m);
