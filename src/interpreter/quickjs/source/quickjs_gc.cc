@@ -4098,6 +4098,11 @@ int JS_AddBrand_GC(LEPUSContext *ctx, LEPUSValueConst obj,
     return -1;
   }
   p1 = LEPUS_VALUE_GET_OBJ(obj);
+  /* a base constructor can return an object that already has the brand */
+  if (unlikely(find_own_property(&pr, p1, brand_atom))) {
+    LEPUS_ThrowTypeError(ctx, "private method is already present");
+    return -1;
+  }
   pr = add_property_gc(ctx, p1, brand_atom, LEPUS_PROP_C_W_E);
   if (!pr) return -1;
   pr->u.value = LEPUS_UNDEFINED;
@@ -22936,8 +22941,13 @@ QJS_STATIC int js_proxy_get_own_property(LEPUSContext *ctx,
     } else {
       if (!extensible_target) goto fail1;
     }
+    /* a non-configurable result requires a non-configurable target
+       property, and a non-writable one also a non-writable target
+       property */
     res = (!(desc.flags & LEPUS_PROP_CONFIGURABLE) &&
-           (!target_res || (target_desc.flags & LEPUS_PROP_CONFIGURABLE)));
+           (!target_res || (target_desc.flags & LEPUS_PROP_CONFIGURABLE) ||
+            (!(desc.flags & (LEPUS_PROP_GETSET | LEPUS_PROP_WRITABLE)) &&
+             (target_desc.flags & LEPUS_PROP_WRITABLE))));
     if (res) {
     fail1:
     fail:
@@ -23034,6 +23044,13 @@ static int js_proxy_define_own_property(LEPUSContext *ctx, LEPUSValueConst obj,
         return -1;
       }
     }
+    /* a writable non-configurable data property can't become non-writable */
+    if ((desc.flags & LEPUS_PROP_TMASK) != LEPUS_PROP_GETSET &&
+        (desc.flags & (LEPUS_PROP_CONFIGURABLE | LEPUS_PROP_WRITABLE)) ==
+            LEPUS_PROP_WRITABLE &&
+        (flags & (LEPUS_PROP_HAS_WRITABLE | LEPUS_PROP_WRITABLE)) ==
+            LEPUS_PROP_HAS_WRITABLE)
+      goto fail1;
   }
   return 1;
 }
@@ -23069,6 +23086,13 @@ QJS_STATIC int js_proxy_delete_property(LEPUSContext *ctx, LEPUSValueConst obj,
     if (res2 < 0) return -1;
     if (res2) {
       res2 = !(desc.flags & LEPUS_PROP_CONFIGURABLE);
+      if (!res2) {
+        /* a property of a non-extensible target can't be reported as
+           deleted */
+        res2 = LEPUS_IsExtensible(ctx, s->target);
+        if (res2 < 0) return -1;
+        res2 = !res2;
+      }
       if (res2) {
         LEPUS_ThrowTypeError(ctx, "proxy: inconsistent deleteProperty");
         return -1;
@@ -23300,13 +23324,8 @@ static LEPUSValue js_proxy_constructor(LEPUSContext *ctx,
   handler = argv[1];
   if (LEPUS_VALUE_IS_NOT_OBJECT(target) || LEPUS_VALUE_IS_NOT_OBJECT(handler))
     return JS_ThrowTypeErrorNotAnObject(ctx);
-  s = static_cast<JSProxyData *>(LEPUS_GetOpaque(target, JS_CLASS_PROXY));
-  if (s && s->is_revoked) goto revoked_proxy;
-  s = static_cast<JSProxyData *>(LEPUS_GetOpaque(handler, JS_CLASS_PROXY));
-  if (s && s->is_revoked) {
-  revoked_proxy:
-    return JS_ThrowTypeErrorRevokedProxy(ctx);
-  }
+  /* a revoked proxy is a valid target or handler: an operation that reaches
+     it throws then */
 
   obj = JS_NewObjectProtoClass_GC(ctx, LEPUS_NULL, JS_CLASS_PROXY);
   if (LEPUS_IsException(obj)) return obj;

@@ -8767,6 +8767,12 @@ int JS_AddBrand(LEPUSContext *ctx, LEPUSValueConst obj,
     return -1;
   }
   p1 = LEPUS_VALUE_GET_OBJ(obj);
+  /* a base constructor can return an object that already has the brand */
+  if (unlikely(find_own_property(&pr, p1, brand_atom))) {
+    LEPUS_FreeAtom(ctx, brand_atom);
+    LEPUS_ThrowTypeError(ctx, "private method is already present");
+    return -1;
+  }
   pr = add_property(ctx, p1, brand_atom, LEPUS_PROP_C_W_E);
   LEPUS_FreeAtom(ctx, brand_atom);
   if (!pr) return -1;
@@ -14972,6 +14978,17 @@ int js_op_define_class(LEPUSContext *ctx, LEPUSValue *sp, JSAtom class_name,
                             LEPUS_NewInt32(ctx, b->defined_arg_count),
                             LEPUS_PROP_CONFIGURABLE);
 
+  /* the name is defined before 'prototype' */
+  if (class_name != JS_ATOM_NULL) {
+    if (JS_DefineObjectName(ctx, ctor, class_name, LEPUS_PROP_CONFIGURABLE) < 0)
+      goto fail;
+#ifdef ENABLE_QUICKJS_DEBUGGER
+    if (ctx->debugger_mode && class_name != JS_ATOM_empty_string)
+      js_bytecode_function_set_name(ctx, JS_GetFunctionBytecode(ctor),
+                                    LEPUS_AtomToString(ctx, class_name));
+#endif
+  }
+
   /* the constructor property must be first. It can be overriden by
      computed property names */
   if (LEPUS_DefinePropertyValue(
@@ -14985,16 +15002,6 @@ int js_op_define_class(LEPUSContext *ctx, LEPUSValue *sp, JSAtom class_name,
     goto fail;
   set_cycle_flag(ctx, ctor);
   set_cycle_flag(ctx, proto);
-
-  if (class_name != JS_ATOM_NULL) {
-    if (JS_DefineObjectName(ctx, ctor, class_name, LEPUS_PROP_CONFIGURABLE) < 0)
-      goto fail;
-#ifdef ENABLE_QUICKJS_DEBUGGER
-    if (ctx->debugger_mode)
-      js_bytecode_function_set_name(ctx, JS_GetFunctionBytecode(ctor),
-                                    LEPUS_AtomToString(ctx, class_name));
-#endif
-  }
 
   if (!ctx->gc_enable) {
     LEPUS_FreeValue(ctx, parent_proto);
@@ -21169,13 +21176,28 @@ done:
 
 BOOL set_object_name(JSParseState *s, JSAtom name) {
   JSFunctionDef *fd = s->cur_func;
+  int opcode = get_prev_opcode(fd);
 
-  if (get_prev_opcode(fd) == OP_set_name) {
+  if (opcode == OP_set_name) {
     /* XXX: should free atom after OP_set_name? */
     fd->byte_code.size = fd->last_opcode_pos;
     fd->last_opcode_pos = -1;
     emit_op(s, OP_set_name);
     emit_atom(s, name);
+    return TRUE;
+  } else if (opcode == OP_set_class_name) {
+    /* the class constructor gets its name in OP_define_class, before its
+       'prototype' property and its static elements are defined */
+    int define_class_pos;
+    define_class_pos = fd->last_opcode_pos + 1 -
+                       get_u32(fd->byte_code.buf + fd->last_opcode_pos + 1);
+    assert(fd->byte_code.buf[define_class_pos] == OP_define_class);
+    if (!s->ctx->gc_enable) {
+      LEPUS_FreeAtom(s->ctx, get_u32(fd->byte_code.buf + define_class_pos + 1));
+      LEPUS_DupAtom(s->ctx, name);
+    }
+    put_u32(fd->byte_code.buf + define_class_pos + 1, name);
+    fd->last_opcode_pos = -1;
     return TRUE;
   }
   return FALSE;
@@ -21183,9 +21205,12 @@ BOOL set_object_name(JSParseState *s, JSAtom name) {
 
 void set_object_name_computed(JSParseState *s) {
   JSFunctionDef *fd = s->cur_func;
+  int opcode = get_prev_opcode(fd);
 
-  if (get_prev_opcode(fd) == OP_set_name) {
+  if (opcode == OP_set_name || opcode == OP_set_class_name) {
     /* XXX: should free atom after OP_set_name? */
+    /* for a class, OP_set_name_computed replaces the empty name that
+       OP_define_class defined, so 'name' stays before 'prototype' */
     fd->byte_code.size = fd->last_opcode_pos;
     fd->last_opcode_pos = -1;
     emit_op(s, OP_set_name_computed);
@@ -21509,6 +21534,7 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
   JSAtom class_var_name = JS_ATOM_NULL;
   JSFunctionDef *method_fd, *ctor_fd;
   int saved_js_mode, class_name_var_idx, prop_type, ctor_cpool_offset;
+  int define_class_offset;
   int class_flags = 0, i;
   BOOL is_static, is_private;
   const uint8_t *class_start_ptr = s->token.ptr;
@@ -21573,14 +21599,21 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
   ctor_cpool_offset = fd->byte_code.size;
   emit_u32(s, 0); /* will be patched at the end of the class parsing */
 
-  if (class_var_name != JS_ATOM_NULL && class_name == JS_ATOM_NULL)
-    class_name1 = JS_ATOM_default;
-  else
+  if (class_name == JS_ATOM_NULL) {
+    /* an anonymous class expression gets the empty name, which
+       set_object_name() can replace */
+    if (class_var_name != JS_ATOM_NULL)
+      class_name1 = JS_ATOM_default;
+    else
+      class_name1 = JS_ATOM_empty_string;
+  } else {
     class_name1 = class_name;
+  }
 
   emit_op(s, OP_define_class);
   emit_atom(s, class_name1);
   emit_u8(s, class_flags);
+  define_class_offset = fd->last_opcode_pos;
 
   for (i = 0; i < 2; i++) {
     ClassFieldsDef *cf = &class_fields[i];
@@ -21922,11 +21955,10 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
     emit_u16(s, fd->scope_level);
   } else {
     if (class_name == JS_ATOM_NULL) {
-      /* XXX: should be done before calling the initializers. It
-         could be done with a specific opcode to patch the code
-         before */
-      emit_op(s, OP_set_name);
-      emit_atom(s, class_name); /* will be patched by assignment */
+      /* cannot use OP_set_name because the name of the class must be
+         defined before the static initializers are executed */
+      emit_op(s, OP_set_class_name);
+      emit_u32(s, fd->last_opcode_pos + 1 - define_class_offset);
     }
   }
 
@@ -29543,6 +29575,9 @@ __exception int resolve_variables(LEPUSContext *ctx, JSFunctionDef *s) {
 
       case OP_nop:
         /* remove erased code */
+        break;
+      case OP_set_class_name:
+        /* only used during parsing */
         break;
 
       case OP_get_field_opt_chain: /* equivalent to OP_get_field */
@@ -46100,8 +46135,13 @@ QJS_STATIC int js_proxy_get_own_property(LEPUSContext *ctx,
     } else {
       if (!extensible_target) goto fail1;
     }
+    /* a non-configurable result requires a non-configurable target
+       property, and a non-writable one also a non-writable target
+       property */
     res = (!(desc.flags & LEPUS_PROP_CONFIGURABLE) &&
-           (!target_res || (target_desc.flags & LEPUS_PROP_CONFIGURABLE)));
+           (!target_res || (target_desc.flags & LEPUS_PROP_CONFIGURABLE) ||
+            (!(desc.flags & (LEPUS_PROP_GETSET | LEPUS_PROP_WRITABLE)) &&
+             (target_desc.flags & LEPUS_PROP_WRITABLE))));
     if (res) {
     fail1:
       js_free_desc(ctx, &desc);
@@ -46209,6 +46249,13 @@ QJS_STATIC int js_proxy_define_own_property(LEPUSContext *ctx,
         return -1;
       }
     }
+    /* a writable non-configurable data property can't become non-writable */
+    if ((desc.flags & LEPUS_PROP_TMASK) != LEPUS_PROP_GETSET &&
+        (desc.flags & (LEPUS_PROP_CONFIGURABLE | LEPUS_PROP_WRITABLE)) ==
+            LEPUS_PROP_WRITABLE &&
+        (flags & (LEPUS_PROP_HAS_WRITABLE | LEPUS_PROP_WRITABLE)) ==
+            LEPUS_PROP_HAS_WRITABLE)
+      goto fail1;
     js_free_desc(ctx, &desc);
   }
   return 1;
@@ -46247,6 +46294,13 @@ QJS_STATIC int js_proxy_delete_property(LEPUSContext *ctx, LEPUSValueConst obj,
     if (res2) {
       res2 = !(desc.flags & LEPUS_PROP_CONFIGURABLE);
       js_free_desc(ctx, &desc);
+      if (!res2) {
+        /* a property of a non-extensible target can't be reported as
+           deleted */
+        res2 = LEPUS_IsExtensible(ctx, s->target);
+        if (res2 < 0) return -1;
+        res2 = !res2;
+      }
       if (res2) {
         LEPUS_ThrowTypeError(ctx, "proxy: inconsistent deleteProperty");
         return -1;
@@ -46488,13 +46542,8 @@ QJS_STATIC LEPUSValue js_proxy_constructor(LEPUSContext *ctx,
   handler = argv[1];
   if (LEPUS_VALUE_IS_NOT_OBJECT(target) || LEPUS_VALUE_IS_NOT_OBJECT(handler))
     return JS_ThrowTypeErrorNotAnObject(ctx);
-  s = static_cast<JSProxyData *>(LEPUS_GetOpaque(target, JS_CLASS_PROXY));
-  if (s && s->is_revoked) goto revoked_proxy;
-  s = static_cast<JSProxyData *>(LEPUS_GetOpaque(handler, JS_CLASS_PROXY));
-  if (s && s->is_revoked) {
-  revoked_proxy:
-    return JS_ThrowTypeErrorRevokedProxy(ctx);
-  }
+  /* a revoked proxy is a valid target or handler: an operation that reaches
+     it throws then */
 
   obj = JS_NewObjectProtoClass_RC(ctx, LEPUS_NULL, JS_CLASS_PROXY);
   if (LEPUS_IsException(obj)) return obj;
