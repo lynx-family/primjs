@@ -10646,7 +10646,7 @@ static void js_emit_spread_code(JSParseState *s, int depth) {
    present at the top level. */
 int js_parse_destructing_element_GC(JSParseState *s, int tok, int is_arg,
                                     int hasval, int has_ellipsis,
-                                    BOOL allow_initializer) {
+                                    BOOL allow_initializer, BOOL export_flag) {
   int label_parse, label_assign, label_done, label_lvalue, depth_lvalue;
   int start_addr, assign_addr;
   HandleScope func_scope(s->ctx->rt);
@@ -10758,8 +10758,8 @@ int js_parse_destructing_element_GC(JSParseState *s, int tok, int is_arg,
             emit_op(s, OP_get_field2);
             emit_u32(s, prop_name);
           }
-          if (js_parse_destructing_element_GC(s, tok, is_arg, TRUE, -1, TRUE) <
-              0)
+          if (js_parse_destructing_element_GC(s, tok, is_arg, TRUE, -1, TRUE,
+                                              export_flag) < 0)
             return -1;
           if (s->token.val == '}') break;
           /* accept a trailing comma before the '}' */
@@ -10881,6 +10881,9 @@ int js_parse_destructing_element_GC(JSParseState *s, int tok, int is_arg,
     set_val:
       if (tok) {
         if (js_define_var(s, var_name, tok)) goto var_error;
+        if (export_flag && !add_export_entry(s, s->cur_func->module, var_name,
+                                             var_name, JS_EXPORT_TYPE_LOCAL))
+          goto var_error;
         scope = s->cur_func->scope_level;
       }
       if (s->token.val == '=') { /* handle optional default value */
@@ -10955,8 +10958,9 @@ int js_parse_destructing_element_GC(JSParseState *s, int tok, int is_arg,
           emit_u8(s, 0);
           emit_op(s, OP_drop);
         }
-        if (js_parse_destructing_element_GC(
-                s, tok, is_arg, TRUE, skip_bits & SKIP_HAS_ELLIPSIS, TRUE) < 0)
+        if (js_parse_destructing_element_GC(s, tok, is_arg, TRUE,
+                                            skip_bits & SKIP_HAS_ELLIPSIS, TRUE,
+                                            export_flag) < 0)
           return -1;
       } else {
         var_name = JS_ATOM_NULL;
@@ -10966,6 +10970,9 @@ int js_parse_destructing_element_GC(JSParseState *s, int tok, int is_arg,
           if (var_name == JS_ATOM_NULL) goto var_error;
           func_scope.PushLEPUSAtom(var_name);
           if (js_define_var(s, var_name, tok)) goto var_error;
+          if (export_flag && !add_export_entry(s, s->cur_func->module, var_name,
+                                               var_name, JS_EXPORT_TYPE_LOCAL))
+            goto var_error;
           opcode = OP_scope_get_var;
           scope = s->cur_func->scope_level;
         } else {
@@ -13216,7 +13223,8 @@ __exception int js_parse_function_decl2_GC(
             s, fd->has_parameter_expressions ? TOK_LET : TOK_VAR, 1, TRUE, -1,
             TRUE);
         if (has_initializer < 0) goto fail;
-        if (has_initializer) has_opt_arg = TRUE;
+        /* ExpectedArgumentCount stops at the rest parameter. */
+        if (has_initializer || rest) has_opt_arg = TRUE;
         if (!has_opt_arg) fd->defined_arg_count++;
       } else if (s->token.val == TOK_IDENT) {
         if (s->token.u.ident.is_reserved) {
@@ -14286,11 +14294,26 @@ static LEPUSValue JS_ToObject_expect_lepusref(LEPUSContext *ctx,
   return JS_ToObject_GC(ctx, val);
 }
 
+/* Get a field of a property descriptor object. Return -1 on exception, FALSE
+   with *pval = LEPUS_UNDEFINED if the field is absent, TRUE otherwise. */
+static int js_obj_to_desc_get_field(LEPUSContext *ctx, LEPUSValueConst desc,
+                                    JSAtom prop, LEPUSValue *pval) {
+  int present = JS_HasProperty_GC(ctx, desc, prop);
+  *pval = LEPUS_UNDEFINED;
+  if (present <= 0) return present;
+  *pval = JS_GetPropertyInternal_GC(ctx, desc, prop, desc, 0);
+  if (LEPUS_IsException(*pval)) {
+    *pval = LEPUS_UNDEFINED;
+    return -1;
+  }
+  return TRUE;
+}
+
 static int js_obj_to_desc(LEPUSContext *ctx, LEPUSPropertyDescriptor *d,
                           LEPUSValueConst desc) {
   HandleScope func_scope(ctx);
-  LEPUSValue val, getter, setter;
-  int flags;
+  LEPUSValue val, getter, setter, prop;
+  int flags, present;
 
   if (!LEPUS_IsObject(desc)) {
     JS_ThrowTypeErrorNotAnObject(ctx);
@@ -14303,46 +14326,42 @@ static int js_obj_to_desc(LEPUSContext *ctx, LEPUSPropertyDescriptor *d,
   func_scope.PushHandle(&val, HANDLE_TYPE_LEPUS_VALUE);
   func_scope.PushHandle(&getter, HANDLE_TYPE_LEPUS_VALUE);
   func_scope.PushHandle(&setter, HANDLE_TYPE_LEPUS_VALUE);
-  if (JS_HasProperty_GC(ctx, desc, JS_ATOM_configurable)) {
-    LEPUSValue prop =
-        JS_GetPropertyInternal_GC(ctx, desc, JS_ATOM_configurable, desc, 0);
-    if (LEPUS_IsException(prop)) goto fail;
-    flags |= LEPUS_PROP_HAS_CONFIGURABLE;
-    if (JS_ToBoolFree_GC(ctx, prop)) flags |= LEPUS_PROP_CONFIGURABLE;
-  }
-  if (JS_HasProperty_GC(ctx, desc, JS_ATOM_writable)) {
-    LEPUSValue prop =
-        JS_GetPropertyInternal_GC(ctx, desc, JS_ATOM_writable, desc, 0);
-    if (LEPUS_IsException(prop)) goto fail;
-    flags |= LEPUS_PROP_HAS_WRITABLE;
-    if (JS_ToBoolFree_GC(ctx, prop)) flags |= LEPUS_PROP_WRITABLE;
-  }
-  if (JS_HasProperty_GC(ctx, desc, JS_ATOM_enumerable)) {
-    LEPUSValue prop =
-        JS_GetPropertyInternal_GC(ctx, desc, JS_ATOM_enumerable, desc, 0);
-    if (LEPUS_IsException(prop)) goto fail;
+  /* ToPropertyDescriptor reads the fields in this order. */
+  present = js_obj_to_desc_get_field(ctx, desc, JS_ATOM_enumerable, &prop);
+  if (present < 0) goto fail;
+  if (present) {
     flags |= LEPUS_PROP_HAS_ENUMERABLE;
     if (JS_ToBoolFree_GC(ctx, prop)) flags |= LEPUS_PROP_ENUMERABLE;
   }
-  if (JS_HasProperty_GC(ctx, desc, JS_ATOM_value)) {
-    flags |= LEPUS_PROP_HAS_VALUE;
-    val = JS_GetPropertyInternal_GC(ctx, desc, JS_ATOM_value, desc, 0);
-    if (LEPUS_IsException(val)) goto fail;
+  present = js_obj_to_desc_get_field(ctx, desc, JS_ATOM_configurable, &prop);
+  if (present < 0) goto fail;
+  if (present) {
+    flags |= LEPUS_PROP_HAS_CONFIGURABLE;
+    if (JS_ToBoolFree_GC(ctx, prop)) flags |= LEPUS_PROP_CONFIGURABLE;
   }
-  if (JS_HasProperty_GC(ctx, desc, JS_ATOM_get)) {
+  present = js_obj_to_desc_get_field(ctx, desc, JS_ATOM_value, &val);
+  if (present < 0) goto fail;
+  if (present) flags |= LEPUS_PROP_HAS_VALUE;
+  present = js_obj_to_desc_get_field(ctx, desc, JS_ATOM_writable, &prop);
+  if (present < 0) goto fail;
+  if (present) {
+    flags |= LEPUS_PROP_HAS_WRITABLE;
+    if (JS_ToBoolFree_GC(ctx, prop)) flags |= LEPUS_PROP_WRITABLE;
+  }
+  present = js_obj_to_desc_get_field(ctx, desc, JS_ATOM_get, &getter);
+  if (present < 0) goto fail;
+  if (present) {
     flags |= LEPUS_PROP_HAS_GET;
-    getter = JS_GetPropertyInternal_GC(ctx, desc, JS_ATOM_get, desc, 0);
-    if (LEPUS_IsException(getter) ||
-        !(LEPUS_IsUndefined(getter) || LEPUS_IsFunction(ctx, getter))) {
+    if (!(LEPUS_IsUndefined(getter) || LEPUS_IsFunction(ctx, getter))) {
       LEPUS_ThrowTypeError(ctx, "invalid getter");
       goto fail;
     }
   }
-  if (JS_HasProperty_GC(ctx, desc, JS_ATOM_set)) {
+  present = js_obj_to_desc_get_field(ctx, desc, JS_ATOM_set, &setter);
+  if (present < 0) goto fail;
+  if (present) {
     flags |= LEPUS_PROP_HAS_SET;
-    setter = JS_GetPropertyInternal_GC(ctx, desc, JS_ATOM_set, desc, 0);
-    if (LEPUS_IsException(setter) ||
-        !(LEPUS_IsUndefined(setter) || LEPUS_IsFunction(ctx, setter))) {
+    if (!(LEPUS_IsUndefined(setter) || LEPUS_IsFunction(ctx, setter))) {
       LEPUS_ThrowTypeError(ctx, "invalid setter");
       goto fail;
     }
@@ -15074,6 +15093,11 @@ static LEPUSValue js_object_isSealed(LEPUSContext *ctx,
 
   if (!LEPUS_IsObject(obj)) return LEPUS_TRUE;
 
+  /* TestIntegrityLevel checks IsExtensible before reading the own keys. */
+  res = JS_IsExtensible_GC(ctx, obj);
+  if (res < 0) return LEPUS_EXCEPTION;
+  if (res) return LEPUS_FALSE;
+
   p = LEPUS_VALUE_GET_OBJ(obj);
   flags = LEPUS_GPN_STRING_MASK | LEPUS_GPN_SYMBOL_MASK;
   if (JS_GetOwnPropertyNamesInternal(ctx, &props, &len, p, flags))
@@ -15093,9 +15117,7 @@ static LEPUSValue js_object_isSealed(LEPUSContext *ctx,
       }
     }
   }
-  res = JS_IsExtensible_GC(ctx, obj);
-  if (res < 0) return LEPUS_EXCEPTION;
-  res ^= 1;
+  res = TRUE;
 done:
   return LEPUS_NewBool(ctx, res);
 
@@ -16114,7 +16136,9 @@ static LEPUSValue js_array_constructor(LEPUSContext *ctx,
       goto fail;
   } else {
     for (i = 0; i < argc; i++) {
-      if (JS_SetPropertyUint32_GC(ctx, obj, i, argv[i]) < 0) goto fail;
+      if (JS_CreateDataPropertyUint32(ctx, obj, i, argv[i], LEPUS_PROP_THROW) <
+          0)
+        goto fail;
     }
   }
   return obj;
@@ -22625,7 +22649,12 @@ QJS_STATIC int js_proxy_has(LEPUSContext *ctx, LEPUSValueConst obj,
     if (res < 0) return -1;
     if (res) {
       res2 = !(desc.flags & LEPUS_PROP_CONFIGURABLE);
-      if (res2 || !p->extensible) {
+      if (res2) goto inconsistent;
+      /* the target may be a Proxy: call its [[IsExtensible]] */
+      res = JS_IsExtensible_GC(ctx, s->target);
+      if (res < 0) return -1;
+      if (!res) {
+      inconsistent:
         LEPUS_ThrowTypeError(ctx, "proxy: inconsistent has");
         return -1;
       }
@@ -22849,13 +22878,18 @@ QJS_STATIC int js_proxy_get_own_property(LEPUSContext *ctx,
   }
   if (LEPUS_IsUndefined(ret1)) {
     if (target_res) {
-      if (!(target_desc.flags & LEPUS_PROP_CONFIGURABLE) || !p->extensible)
-        goto fail;
+      if (!(target_desc.flags & LEPUS_PROP_CONFIGURABLE)) goto fail;
+      /* the target may be a Proxy: call its [[IsExtensible]] */
+      res = JS_IsExtensible_GC(ctx, s->target);
+      if (res < 0) return -1;
+      if (!res) goto fail;
     }
     ret = FALSE;
   } else {
-    int flags1;
+    int flags1, extensible_target;
 
+    extensible_target = JS_IsExtensible_GC(ctx, s->target);
+    if (extensible_target < 0) return -1;
     res = js_obj_to_desc(ctx, &desc, ret1);
     if (res < 0) return -1;
     /* convert the flags of the trap result to property flags */
@@ -22874,7 +22908,7 @@ QJS_STATIC int js_proxy_get_own_property(LEPUSContext *ctx,
                                     desc.setter, flags1))
         goto fail1;
     } else {
-      if (!p->extensible) goto fail1;
+      if (!extensible_target) goto fail1;
     }
     res = (!(desc.flags & LEPUS_PROP_CONFIGURABLE) &&
            (!target_res || (target_desc.flags & LEPUS_PROP_CONFIGURABLE)));
@@ -22906,6 +22940,7 @@ static int js_proxy_define_own_property(LEPUSContext *ctx, LEPUSValueConst obj,
   LEPUSPropertyDescriptor desc;
   func_scope.PushLEPUSPropertyDescriptor(&desc);
   BOOL setting_not_configurable;
+  int extensible_target;
 
   s = get_proxy_method(ctx, &method, obj, JS_ATOM_defineProperty);
   if (!s) return -1;
@@ -22940,11 +22975,13 @@ static int js_proxy_define_own_property(LEPUSContext *ctx, LEPUSValueConst obj,
   p = LEPUS_VALUE_GET_OBJ(s->target);
   res = JS_GetOwnPropertyInternal(ctx, &desc, p, prop);
   if (res < 0) return -1;
+  extensible_target = JS_IsExtensible_GC(ctx, s->target);
+  if (extensible_target < 0) return -1;
   setting_not_configurable =
       ((flags & (LEPUS_PROP_HAS_CONFIGURABLE | LEPUS_PROP_CONFIGURABLE)) ==
        LEPUS_PROP_HAS_CONFIGURABLE);
   if (!res) {
-    if (!p->extensible || setting_not_configurable) goto fail;
+    if (!extensible_target || setting_not_configurable) goto fail;
   } else {
     if (!check_define_prop_flags(desc.flags, flags) ||
         ((desc.flags & LEPUS_PROP_CONFIGURABLE) && setting_not_configurable)) {
