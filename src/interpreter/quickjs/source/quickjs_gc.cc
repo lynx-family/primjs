@@ -4275,7 +4275,7 @@ static int __exception JS_GetOwnPropertyNamesInternal(LEPUSContext *ctx,
   atom_count += exotic_keys_count;
   if (atom_count < exotic_keys_count || atom_count > JS_ATOM_MAX_INT) {
   add_overflow:
-    LEPUS_ThrowRangeError(ctx, "Too many properties is to enumerate");
+    LEPUS_ThrowRangeError(ctx, "Too many properties to enumerate");
     return -1;
   }
   /* avoid allocating 0 bytes */
@@ -15776,7 +15776,7 @@ static LEPUSValue *build_arg_list(LEPUSContext *ctx, uint32_t *plen,
   LEPUSObject *p;
 
   if (LEPUS_VALUE_IS_NOT_OBJECT(array_arg)) {
-    LEPUS_ThrowTypeError(ctx, "not a object");
+    LEPUS_ThrowTypeError(ctx, "not an object");
     return NULL;
   }
   if (js_get_length32_gc(ctx, &len, array_arg)) return NULL;
@@ -16329,7 +16329,7 @@ LEPUSValue js_array_concat_gc(LEPUSContext *ctx, LEPUSValueConst this_val,
     if (res) {
       if (js_get_length64(ctx, &len, e)) goto exception;
       if (n + len > MAX_SAFE_INTEGER) {
-        LEPUS_ThrowTypeError(ctx, "Array loo long");
+        LEPUS_ThrowTypeError(ctx, "Array too long");
         goto exception;
       }
       for (k = 0; k < len; k++, n++) {
@@ -16343,7 +16343,7 @@ LEPUSValue js_array_concat_gc(LEPUSContext *ctx, LEPUSValueConst this_val,
       }
     } else {
       if (n >= MAX_SAFE_INTEGER) {
-        LEPUS_ThrowTypeError(ctx, "Array loo long");
+        LEPUS_ThrowTypeError(ctx, "Array too long");
         goto exception;
       }
       if (JS_DefinePropertyValueInt64_GC(
@@ -17076,7 +17076,7 @@ static LEPUSValue js_array_push(LEPUSContext *ctx, LEPUSValueConst this_val,
   if (js_get_length64(ctx, &len, obj)) goto exception;
   newLen = len + argc;
   if (newLen > MAX_SAFE_INTEGER) {
-    LEPUS_ThrowTypeError(ctx, "Array loo long");
+    LEPUS_ThrowTypeError(ctx, "Array too long");
     goto exception;
   }
   from = len;
@@ -17214,7 +17214,7 @@ static LEPUSValue js_array_slice(LEPUSContext *ctx, LEPUSValueConst this_val,
         goto exception;
     }
     if (len + item_count - del_count > MAX_SAFE_INTEGER) {
-      LEPUS_ThrowTypeError(ctx, "Array loo long");
+      LEPUS_ThrowTypeError(ctx, "Array too long");
       goto exception;
     }
     count = del_count;
@@ -26851,7 +26851,7 @@ redo:
               ctx, "cannot convert to BigInt: not an integer");
         } else {
           val = LEPUS_ThrowRangeError(
-              ctx, "cannot convert NaN or Infinity to BigINt");
+              ctx, "cannot convert NaN or Infinity to BigInt");
         }
       } else {
         val = JS_CompactBigInt(ctx, r);

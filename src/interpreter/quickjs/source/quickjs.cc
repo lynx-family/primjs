@@ -36715,7 +36715,7 @@ QJS_STATIC LEPUSValue *build_arg_list(LEPUSContext *ctx, uint32_t *plen,
   LEPUSObject *p;
 
   if (LEPUS_VALUE_IS_NOT_OBJECT(array_arg)) {
-    LEPUS_ThrowTypeError(ctx, "not a object");
+    LEPUS_ThrowTypeError(ctx, "not an object");
     return NULL;
   }
   if (lepus_get_length32(ctx, &len, array_arg)) return NULL;
@@ -37418,7 +37418,7 @@ QJS_STATIC LEPUSValue js_array_concat(LEPUSContext *ctx,
     if (res) {
       if (js_get_length64(ctx, &len, e)) goto exception;
       if (n + len > MAX_SAFE_INTEGER) {
-        LEPUS_ThrowTypeError(ctx, "Array loo long");
+        LEPUS_ThrowTypeError(ctx, "Array too long");
         goto exception;
       }
       for (k = 0; k < len; k++, n++) {
@@ -37432,7 +37432,7 @@ QJS_STATIC LEPUSValue js_array_concat(LEPUSContext *ctx,
       }
     } else {
       if (n >= MAX_SAFE_INTEGER) {
-        LEPUS_ThrowTypeError(ctx, "Array loo long");
+        LEPUS_ThrowTypeError(ctx, "Array too long");
         goto exception;
       }
       if (JS_DefinePropertyValueInt64(ctx, arr, n, LEPUS_DupValue(ctx, e),
@@ -38061,7 +38061,7 @@ QJS_STATIC LEPUSValue js_array_push(LEPUSContext *ctx, LEPUSValueConst this_val,
   if (js_get_length64(ctx, &len, obj)) goto exception;
   newLen = len + argc;
   if (newLen > MAX_SAFE_INTEGER) {
-    LEPUS_ThrowTypeError(ctx, "Array loo long");
+    LEPUS_ThrowTypeError(ctx, "Array too long");
     goto exception;
   }
   from = len;
@@ -38223,7 +38223,7 @@ QJS_STATIC LEPUSValue js_array_slice(LEPUSContext *ctx,
         goto exception;
     }
     if (len + item_count - del_count > MAX_SAFE_INTEGER) {
-      LEPUS_ThrowTypeError(ctx, "Array loo long");
+      LEPUS_ThrowTypeError(ctx, "Array too long");
       goto exception;
     }
     count = del_count;

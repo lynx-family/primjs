@@ -74,7 +74,7 @@ class PageGroup {
 
  private:
   inline void ReleaseMem() {
-    ROSIMPL_ASSERT(initialized, "release unitialized page group.");
+    ROSIMPL_ASSERT(initialized, "release uninitialized page group.");
     mark_bitmap = nullptr;
     if (!is_huge) {
       GetPageMap()->ClearForConcurrentSweep();

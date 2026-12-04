@@ -108,7 +108,7 @@ LEPUSValue QJSWasmModule::CallAsConstructor(LEPUSContext* ctx,
     } else {
       return ThrowIfException(
           ctx, ErrorTypes::kTypeError,
-          "First argument must be a ArrayBuffer when not using base64 encode",
+          "First argument must be an ArrayBuffer when not using base64 encode",
           result);
     }
   } else if (!LEPUS_IsArrayBuffer(buffer_source) &&

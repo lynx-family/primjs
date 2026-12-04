@@ -194,7 +194,7 @@ JSObjectRef JSCWasmModule::CallAsConstructor(JSContextRef ctx,
     } else {
       return ThrowIfException(
           ctx, ErrorTypes::kTypeError, code,
-          "First argument must be a ArrayBuffer when not using base64 encode",
+          "First argument must be an ArrayBuffer when not using base64 encode",
           exception);
     }
   } else {
