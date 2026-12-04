@@ -3450,6 +3450,66 @@ TEST_F(CommonQjsTest, ZeroBigIntRoundTripsThroughSnapshots) {
   }
 }
 
+// A function read from a snapshot has no source text, so toString must return
+// the NativeFunction syntax: 'function', an optional accessor and name, then
+// '() { [native code] }'. It has no async or generator form, and a name that
+// isn't an IdentifierName or a computed key is left out.
+TEST_F(CommonQjsTest, FunctionToStringWithoutSourceIsNativeFunction) {
+  HandleScope scope(ctx_);
+  const char* source = R"(
+    const native = name => 'function ' + name + '() {\n    [native code]\n}';
+    async function asyncFn() {}
+    function* gen() {}
+    async function* asyncGen() {}
+    const obj = {
+      async method() {},
+      *genMethod() {},
+      [Symbol.iterator]() {},
+      get value() { return 1; },
+      'a b'() {},
+    };
+    class Private {
+      static #hidden() {}
+      static hidden() { return Private.#hidden; }
+    }
+    function renamed() {}
+    Object.defineProperty(renamed, 'name', { value: 42 });
+    Assert(String(asyncFn) === native('asyncFn'));
+    Assert(String(gen) === native('gen'));
+    Assert(String(asyncGen) === native('asyncGen'));
+    Assert(String(obj.method) === native('method'));
+    Assert(String(obj.genMethod) === native('genMethod'));
+    Assert(String(obj[Symbol.iterator]) === native('[Symbol.iterator]'));
+    Assert(String(Object.getOwnPropertyDescriptor(obj, 'value').get) ===
+           native('get value'));
+    Assert(String(obj['a b']) === native(''));
+    Assert(String(Private.hidden()) === native(''));
+    Assert(String(renamed) === native(''));
+    Assert(String(() => {}) === native(''));
+  )";
+  auto bytecode =
+      LEPUS_Eval(ctx_, source, strlen(source), "native-function-snapshot.js",
+                 LEPUS_EVAL_TYPE_GLOBAL | LEPUS_EVAL_FLAG_COMPILE_ONLY);
+  ASSERT_FALSE(LEPUS_IsException(bytecode));
+  scope.PushHandle(&bytecode, HANDLE_TYPE_LEPUS_VALUE);
+  size_t snapshot_size = 0;
+  auto* snapshot = LEPUS_WriteObject(ctx_, &snapshot_size, bytecode,
+                                     LEPUS_WRITE_OBJ_BYTECODE);
+  ASSERT_NE(snapshot, nullptr);
+  scope.PushHandle(&snapshot, HANDLE_TYPE_HEAP_OBJ);
+  auto loaded =
+      LEPUS_ReadObject(ctx_, snapshot, snapshot_size, LEPUS_READ_OBJ_BYTECODE);
+  ASSERT_FALSE(LEPUS_IsException(loaded)) << js_get_exception_string(ctx_);
+  scope.PushHandle(&loaded, HANDLE_TYPE_LEPUS_VALUE);
+  auto ret = LEPUS_EvalFunction(ctx_, loaded, ctx_->global_obj);
+  ASSERT_FALSE(LEPUS_IsException(ret)) << js_get_exception_string(ctx_);
+  if (!ctx_->rt->gc_enable) {
+    LEPUS_FreeValue(ctx_, bytecode);
+    LEPUS_FreeValue(ctx_, ret);
+    lepus_free(ctx_, snapshot);
+  }
+}
+
 TEST_F(CommonQjsTest, GlobalWriteFlagTwoCreatesMissingBinding) {
   LEPUSAtom atom = LEPUS_NewAtom(ctx_, "legacyGlobalWrite");
   HandleScope scope(ctx_);
