@@ -22482,13 +22482,15 @@ fail:
 }
 
 /* Return -1 if error, 0 if no initializer, 1 if an initializer is
-   present at the top level. */
+   present at the top level. With export_flag, the bound names are also
+   exported from the module. */
 QJS_STATIC int js_parse_destructing_element(JSParseState *s, int tok,
                                             int is_arg, int hasval,
                                             int has_ellipsis,
-                                            BOOL allow_initializer) {
+                                            BOOL allow_initializer,
+                                            BOOL export_flag = FALSE) {
   CallGCParserFunc(js_parse_destructing_element_GC, s, tok, is_arg, hasval,
-                   has_ellipsis, allow_initializer);
+                   has_ellipsis, allow_initializer, export_flag);
   int label_parse, label_assign, label_done, label_lvalue, depth_lvalue;
   int start_addr, assign_addr;
   JSAtom prop_name, var_name;
@@ -22597,7 +22599,8 @@ QJS_STATIC int js_parse_destructing_element(JSParseState *s, int tok,
             emit_op(s, OP_get_field2);
             emit_u32(s, prop_name);
           }
-          if (js_parse_destructing_element(s, tok, is_arg, TRUE, -1, TRUE) < 0)
+          if (js_parse_destructing_element(s, tok, is_arg, TRUE, -1, TRUE,
+                                           export_flag) < 0)
             return -1;
           if (s->token.val == '}') break;
           /* accept a trailing comma before the '}' */
@@ -22716,6 +22719,9 @@ QJS_STATIC int js_parse_destructing_element(JSParseState *s, int tok,
     set_val:
       if (tok) {
         if (js_define_var(s, var_name, tok)) goto var_error;
+        if (export_flag && !add_export_entry(s, s->cur_func->module, var_name,
+                                             var_name, JS_EXPORT_TYPE_LOCAL))
+          goto var_error;
         scope = s->cur_func->scope_level;
       }
       if (s->token.val == '=') { /* handle optional default value */
@@ -22790,8 +22796,9 @@ QJS_STATIC int js_parse_destructing_element(JSParseState *s, int tok,
           emit_u8(s, 0);
           emit_op(s, OP_drop);
         }
-        if (js_parse_destructing_element(
-                s, tok, is_arg, TRUE, skip_bits & SKIP_HAS_ELLIPSIS, TRUE) < 0)
+        if (js_parse_destructing_element(s, tok, is_arg, TRUE,
+                                         skip_bits & SKIP_HAS_ELLIPSIS, TRUE,
+                                         export_flag) < 0)
           return -1;
       } else {
         var_name = JS_ATOM_NULL;
@@ -22800,6 +22807,9 @@ QJS_STATIC int js_parse_destructing_element(JSParseState *s, int tok,
           var_name = js_parse_destructing_var(s, tok, is_arg);
           if (var_name == JS_ATOM_NULL) goto var_error;
           if (js_define_var(s, var_name, tok)) goto var_error;
+          if (export_flag && !add_export_entry(s, s->cur_func->module, var_name,
+                                               var_name, JS_EXPORT_TYPE_LOCAL))
+            goto var_error;
           opcode = OP_scope_get_var;
           scope = s->cur_func->scope_level;
         } else {
@@ -24546,8 +24556,9 @@ __exception int js_parse_var(JSParseState *s, int parse_flags, int tok,
       if ((s->token.val == '[' || s->token.val == '{') &&
           js_parse_skip_parens_token(s, &skip_bits, FALSE) == '=') {
         emit_op(s, OP_undefined);
-        if (js_parse_destructing_element(
-                s, tok, 0, TRUE, skip_bits & SKIP_HAS_ELLIPSIS, TRUE) < 0)
+        if (js_parse_destructing_element(s, tok, 0, TRUE,
+                                         skip_bits & SKIP_HAS_ELLIPSIS, TRUE,
+                                         export_flag) < 0)
           return -1;
       } else {
         return js_parse_error(s, "variable name expected");
@@ -32235,7 +32246,8 @@ QJS_STATIC __exception int js_parse_function_decl2(
             s, fd->has_parameter_expressions ? TOK_LET : TOK_VAR, 1, TRUE, -1,
             TRUE);
         if (has_initializer < 0) goto fail;
-        if (has_initializer) has_opt_arg = TRUE;
+        /* ExpectedArgumentCount stops at the rest parameter. */
+        if (has_initializer || rest) has_opt_arg = TRUE;
         if (!has_opt_arg) fd->defined_arg_count++;
       } else if (s->token.val == TOK_IDENT) {
         if (s->token.u.ident.is_reserved) {
@@ -35297,10 +35309,25 @@ static LEPUSValue JS_ToObject_expect_lepusref(LEPUSContext *ctx,
   return LEPUS_ToObject(ctx, val);
 }
 
+/* Get a field of a property descriptor object. Return -1 on exception, FALSE
+   with *pval = LEPUS_UNDEFINED if the field is absent, TRUE otherwise. */
+static int js_obj_to_desc_get_field(LEPUSContext *ctx, LEPUSValueConst desc,
+                                    JSAtom prop, LEPUSValue *pval) {
+  int present = LEPUS_HasProperty(ctx, desc, prop);
+  *pval = LEPUS_UNDEFINED;
+  if (present <= 0) return present;
+  *pval = JS_GetPropertyInternal_RC(ctx, desc, prop, desc, 0);
+  if (LEPUS_IsException(*pval)) {
+    *pval = LEPUS_UNDEFINED;
+    return -1;
+  }
+  return TRUE;
+}
+
 QJS_STATIC int js_obj_to_desc(LEPUSContext *ctx, LEPUSPropertyDescriptor *d,
                               LEPUSValueConst desc) {
-  LEPUSValue val, getter, setter;
-  int flags;
+  LEPUSValue val, getter, setter, prop;
+  int flags, present;
 
   if (!LEPUS_IsObject(desc)) {
     JS_ThrowTypeErrorNotAnObject(ctx);
@@ -35310,46 +35337,42 @@ QJS_STATIC int js_obj_to_desc(LEPUSContext *ctx, LEPUSPropertyDescriptor *d,
   val = LEPUS_UNDEFINED;
   getter = LEPUS_UNDEFINED;
   setter = LEPUS_UNDEFINED;
-  if (LEPUS_HasProperty(ctx, desc, JS_ATOM_configurable)) {
-    LEPUSValue prop =
-        JS_GetPropertyInternal_RC(ctx, desc, JS_ATOM_configurable, desc, 0);
-    if (LEPUS_IsException(prop)) goto fail;
-    flags |= LEPUS_PROP_HAS_CONFIGURABLE;
-    if (JS_ToBoolFree_RC(ctx, prop)) flags |= LEPUS_PROP_CONFIGURABLE;
-  }
-  if (LEPUS_HasProperty(ctx, desc, JS_ATOM_writable)) {
-    LEPUSValue prop =
-        JS_GetPropertyInternal_RC(ctx, desc, JS_ATOM_writable, desc, 0);
-    if (LEPUS_IsException(prop)) goto fail;
-    flags |= LEPUS_PROP_HAS_WRITABLE;
-    if (JS_ToBoolFree_RC(ctx, prop)) flags |= LEPUS_PROP_WRITABLE;
-  }
-  if (LEPUS_HasProperty(ctx, desc, JS_ATOM_enumerable)) {
-    LEPUSValue prop =
-        JS_GetPropertyInternal_RC(ctx, desc, JS_ATOM_enumerable, desc, 0);
-    if (LEPUS_IsException(prop)) goto fail;
+  /* ToPropertyDescriptor reads the fields in this order. */
+  present = js_obj_to_desc_get_field(ctx, desc, JS_ATOM_enumerable, &prop);
+  if (present < 0) goto fail;
+  if (present) {
     flags |= LEPUS_PROP_HAS_ENUMERABLE;
     if (JS_ToBoolFree_RC(ctx, prop)) flags |= LEPUS_PROP_ENUMERABLE;
   }
-  if (LEPUS_HasProperty(ctx, desc, JS_ATOM_value)) {
-    flags |= LEPUS_PROP_HAS_VALUE;
-    val = JS_GetPropertyInternal_RC(ctx, desc, JS_ATOM_value, desc, 0);
-    if (LEPUS_IsException(val)) goto fail;
+  present = js_obj_to_desc_get_field(ctx, desc, JS_ATOM_configurable, &prop);
+  if (present < 0) goto fail;
+  if (present) {
+    flags |= LEPUS_PROP_HAS_CONFIGURABLE;
+    if (JS_ToBoolFree_RC(ctx, prop)) flags |= LEPUS_PROP_CONFIGURABLE;
   }
-  if (LEPUS_HasProperty(ctx, desc, JS_ATOM_get)) {
+  present = js_obj_to_desc_get_field(ctx, desc, JS_ATOM_value, &val);
+  if (present < 0) goto fail;
+  if (present) flags |= LEPUS_PROP_HAS_VALUE;
+  present = js_obj_to_desc_get_field(ctx, desc, JS_ATOM_writable, &prop);
+  if (present < 0) goto fail;
+  if (present) {
+    flags |= LEPUS_PROP_HAS_WRITABLE;
+    if (JS_ToBoolFree_RC(ctx, prop)) flags |= LEPUS_PROP_WRITABLE;
+  }
+  present = js_obj_to_desc_get_field(ctx, desc, JS_ATOM_get, &getter);
+  if (present < 0) goto fail;
+  if (present) {
     flags |= LEPUS_PROP_HAS_GET;
-    getter = JS_GetPropertyInternal_RC(ctx, desc, JS_ATOM_get, desc, 0);
-    if (LEPUS_IsException(getter) ||
-        !(LEPUS_IsUndefined(getter) || LEPUS_IsFunction(ctx, getter))) {
+    if (!(LEPUS_IsUndefined(getter) || LEPUS_IsFunction(ctx, getter))) {
       LEPUS_ThrowTypeError(ctx, "invalid getter");
       goto fail;
     }
   }
-  if (LEPUS_HasProperty(ctx, desc, JS_ATOM_set)) {
+  present = js_obj_to_desc_get_field(ctx, desc, JS_ATOM_set, &setter);
+  if (present < 0) goto fail;
+  if (present) {
     flags |= LEPUS_PROP_HAS_SET;
-    setter = JS_GetPropertyInternal_RC(ctx, desc, JS_ATOM_set, desc, 0);
-    if (LEPUS_IsException(setter) ||
-        !(LEPUS_IsUndefined(setter) || LEPUS_IsFunction(ctx, setter))) {
+    if (!(LEPUS_IsUndefined(setter) || LEPUS_IsFunction(ctx, setter))) {
       LEPUS_ThrowTypeError(ctx, "invalid setter");
       goto fail;
     }
@@ -36091,6 +36114,11 @@ QJS_STATIC LEPUSValue js_object_isSealed(LEPUSContext *ctx,
 
   if (!LEPUS_IsObject(obj)) return LEPUS_TRUE;
 
+  /* TestIntegrityLevel checks IsExtensible before reading the own keys. */
+  res = LEPUS_IsExtensible(ctx, obj);
+  if (res < 0) return LEPUS_EXCEPTION;
+  if (res) return LEPUS_FALSE;
+
   p = LEPUS_VALUE_GET_OBJ(obj);
   flags = LEPUS_GPN_STRING_MASK | LEPUS_GPN_SYMBOL_MASK;
   if (JS_GetOwnPropertyNamesInternal(ctx, &props, &len, p, flags))
@@ -36111,9 +36139,7 @@ QJS_STATIC LEPUSValue js_object_isSealed(LEPUSContext *ctx,
       }
     }
   }
-  res = LEPUS_IsExtensible(ctx, obj);
-  if (res < 0) return LEPUS_EXCEPTION;
-  res ^= 1;
+  res = TRUE;
 done:
   js_free_prop_enum(ctx, props, len);
   return LEPUS_NewBool(ctx, res);
@@ -37186,8 +37212,8 @@ QJS_STATIC LEPUSValue js_array_constructor(LEPUSContext *ctx,
       goto fail;
   } else {
     for (i = 0; i < argc; i++) {
-      if (LEPUS_SetPropertyUint32(ctx, obj, i, LEPUS_DupValue(ctx, argv[i])) <
-          0)
+      if (JS_CreateDataPropertyUint32(ctx, obj, i, LEPUS_DupValue(ctx, argv[i]),
+                                      LEPUS_PROP_THROW) < 0)
         goto fail;
     }
   }
@@ -45770,7 +45796,12 @@ QJS_STATIC int js_proxy_has(LEPUSContext *ctx, LEPUSValueConst obj,
     if (res) {
       res2 = !(desc.flags & LEPUS_PROP_CONFIGURABLE);
       js_free_desc(ctx, &desc);
-      if (res2 || !p->extensible) {
+      if (res2) goto inconsistent;
+      /* the target may be a Proxy: call its [[IsExtensible]] */
+      res = LEPUS_IsExtensible(ctx, s->target);
+      if (res < 0) return -1;
+      if (!res) {
+      inconsistent:
         LEPUS_ThrowTypeError(ctx, "proxy: inconsistent has");
         return -1;
       }
@@ -46001,15 +46032,24 @@ QJS_STATIC int js_proxy_get_own_property(LEPUSContext *ctx,
   }
   if (LEPUS_IsUndefined(ret1)) {
     if (target_res) {
-      BOOL inconsistent =
-          !(target_desc.flags & LEPUS_PROP_CONFIGURABLE) || !p->extensible;
+      BOOL inconsistent = !(target_desc.flags & LEPUS_PROP_CONFIGURABLE);
       js_free_desc(ctx, &target_desc);
       if (inconsistent) goto fail;
+      /* the target may be a Proxy: call its [[IsExtensible]] */
+      res = LEPUS_IsExtensible(ctx, s->target);
+      if (res < 0) return -1;
+      if (!res) goto fail;
     }
     ret = FALSE;
   } else {
-    int flags1;
+    int flags1, extensible_target;
 
+    extensible_target = LEPUS_IsExtensible(ctx, s->target);
+    if (extensible_target < 0) {
+      LEPUS_FreeValue(ctx, ret1);
+      if (target_res) js_free_desc(ctx, &target_desc);
+      return -1;
+    }
     res = js_obj_to_desc(ctx, &desc, ret1);
     LEPUS_FreeValue(ctx, ret1);
     if (res < 0) {
@@ -46032,7 +46072,7 @@ QJS_STATIC int js_proxy_get_own_property(LEPUSContext *ctx,
                                     desc.setter, flags1))
         goto fail1;
     } else {
-      if (!p->extensible) goto fail1;
+      if (!extensible_target) goto fail1;
     }
     res = (!(desc.flags & LEPUS_PROP_CONFIGURABLE) &&
            (!target_res || (target_desc.flags & LEPUS_PROP_CONFIGURABLE)));
@@ -46067,6 +46107,7 @@ QJS_STATIC int js_proxy_define_own_property(LEPUSContext *ctx,
   LEPUSValueConst args[3];
   LEPUSPropertyDescriptor desc;
   BOOL setting_not_configurable;
+  int extensible_target;
 
   ObjectPin pin(ctx, obj);
   s = get_proxy_method(ctx, &method, obj, JS_ATOM_defineProperty);
@@ -46105,11 +46146,16 @@ QJS_STATIC int js_proxy_define_own_property(LEPUSContext *ctx,
   p = LEPUS_VALUE_GET_OBJ(s->target);
   res = JS_GetOwnPropertyInternal(ctx, &desc, p, prop);
   if (res < 0) return -1;
+  extensible_target = LEPUS_IsExtensible(ctx, s->target);
+  if (extensible_target < 0) {
+    if (res) js_free_desc(ctx, &desc);
+    return -1;
+  }
   setting_not_configurable =
       ((flags & (LEPUS_PROP_HAS_CONFIGURABLE | LEPUS_PROP_CONFIGURABLE)) ==
        LEPUS_PROP_HAS_CONFIGURABLE);
   if (!res) {
-    if (!p->extensible || setting_not_configurable) goto fail;
+    if (!extensible_target || setting_not_configurable) goto fail;
   } else {
     if (!check_define_prop_flags(desc.flags, flags) ||
         ((desc.flags & LEPUS_PROP_CONFIGURABLE) && setting_not_configurable)) {
