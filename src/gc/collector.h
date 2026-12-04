@@ -7,6 +7,7 @@
 
 #include <mutex>
 #include <sstream>
+#include <vector>
 
 #include "gc/alloc_utils.h"
 #include "gc/gc_work_stack.h"
@@ -236,6 +237,29 @@ class Visitor {
   size_t GetAsyncStackSize() { return rt_->async_obj_recoder->size(); }
   void ReleaseFinalizerObj() { finalizerObj_ = 0; }
 
+  // A weak table entry is an ephemeron: while ephemeron marking is on, its
+  // value is marked only after its key, by PushEphemeronValues().
+  void BeginEphemeronMarking() {
+    ephemeronTables_.clear();
+    ephemeronMarking_.store(true, std::memory_order_relaxed);
+  }
+  void EndEphemeronMarking() {
+    ephemeronMarking_.store(false, std::memory_order_relaxed);
+    ephemeronTables_.clear();
+  }
+  bool IsEphemeronMarking() const {
+    return ephemeronMarking_.load(std::memory_order_relaxed);
+  }
+  // Records a table that still has an entry waiting for its key.
+  QJS_HIDE void RecordEphemeronTable(JSLinkedHashMap *table);
+  // Pushes the unmarked values of recorded tables whose keys are marked and
+  // drops the tables that are done. Returns whether it pushed any; call only
+  // while no marker runs.
+  QJS_HIDE bool PushEphemeronValues(GCWorkStack &workStack) noexcept;
+  // Removes the recorded entries whose keys are unmarked. Finalizers can mark
+  // such a key again, and its entry must not lead to an unmarked value.
+  QJS_HIDE void RemoveEphemeronsOfUnmarkedKeys() noexcept;
+
  public:
   void ScanStack(GCWorkStack &workStack) noexcept;
   void ScanAsyncStack(GCWorkStack &workStack) noexcept;
@@ -370,6 +394,11 @@ class Visitor {
   LEPUSRuntime *rt_;
   Finalizer *finalizer;
   int finalizerObj_{0};
+
+ private:
+  std::atomic<bool> ephemeronMarking_{false};
+  std::mutex ephemeronTablesMutex_;
+  std::vector<JSLinkedHashMap *> ephemeronTables_;
 };
 
 static force_inline void WriteBarrierNoStoreCStr(LEPUSContext *ctx,
