@@ -310,6 +310,10 @@ def(scope_put_private_field, 7, 2, 0, atom_u16) /* obj value ->, emitted in phas
 def(scope_check_private_field, 7, 1, 0, atom_u16)
 def(get_field_opt_chain, 5, 1, 1, atom) /* emitted in phase 1, removed in phase 2 */
 def(get_array_el_opt_chain, 1, 2, 1, none) /* emitted in phase 1, removed in phase 2 */
+/* follows an anonymous class: its u32 operand is the distance back to the
+   OP_define_class, whose name the parser patches. Emitted in phase 1, removed
+   in phase 2 */
+def(set_class_name, 5, 1, 1, u32)
 
 // <Primjs begin>
 def(line_num, 9, 0, 0, u64) /* emitted in phase 1, removed in phase 3 */

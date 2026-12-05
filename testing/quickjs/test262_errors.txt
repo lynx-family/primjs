@@ -258,25 +258,19 @@ test/built-ins/Proxy/construct/return-not-object-throws-undefined-realm.js:16: T
 test/built-ins/Proxy/construct/trap-is-not-callable-realm.js:11: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/construct/trap-is-undefined-proto-from-cross-realm-newtarget.js:41: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/construct/trap-is-undefined-proto-from-newtarget-realm.js:49: TypeError: $262.createRealm is not a function
-test/built-ins/Proxy/create-handler-is-revoked-proxy.js:21: TypeError: revoked proxy
-test/built-ins/Proxy/create-target-is-revoked-function-proxy.js:22: TypeError: revoked proxy
-test/built-ins/Proxy/create-target-is-revoked-proxy.js:22: TypeError: revoked proxy
 test/built-ins/Proxy/defineProperty/desc-realm.js:26: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/defineProperty/null-handler-realm.js:15: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/defineProperty/targetdesc-configurable-desc-not-configurable-realm.js:20: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/defineProperty/targetdesc-not-compatible-descriptor-not-configurable-target-realm.js:19: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/defineProperty/targetdesc-not-compatible-descriptor-realm.js:20: TypeError: $262.createRealm is not a function
-test/built-ins/Proxy/defineProperty/targetdesc-not-configurable-writable-desc-not-writable.js:35: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all
 test/built-ins/Proxy/defineProperty/targetdesc-undefined-not-configurable-descriptor-realm.js:20: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/defineProperty/targetdesc-undefined-target-is-not-extensible-realm.js:19: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/defineProperty/trap-is-not-callable-realm.js:22: TypeError: $262.createRealm is not a function
-test/built-ins/Proxy/deleteProperty/targetdesc-is-configurable-target-is-not-extensible.js:27: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all
 test/built-ins/Proxy/deleteProperty/trap-is-not-callable-realm.js:20: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/get-fn-realm-recursive.js:44: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/get-fn-realm.js:42: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/get/trap-is-not-callable-realm.js:20: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/getOwnPropertyDescriptor/result-type-is-not-object-nor-undefined-realm.js:15: TypeError: $262.createRealm is not a function
-test/built-ins/Proxy/getOwnPropertyDescriptor/resultdesc-is-not-configurable-not-writable-targetdesc-is-writable.js:37: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all
 test/built-ins/Proxy/getOwnPropertyDescriptor/trap-is-not-callable-realm.js:25: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/getPrototypeOf/trap-is-not-callable-realm.js:11: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/has/trap-is-not-callable-realm.js:22: TypeError: $262.createRealm is not a function
@@ -284,9 +278,6 @@ test/built-ins/Proxy/isExtensible/trap-is-not-callable-realm.js:24: TypeError: $
 test/built-ins/Proxy/ownKeys/return-not-list-object-throws-realm.js:23: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/ownKeys/trap-is-not-callable-realm.js:21: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/preventExtensions/trap-is-not-callable-realm.js:24: TypeError: $262.createRealm is not a function
-test/built-ins/Proxy/revocable/handler-is-revoked-proxy.js:21: TypeError: revoked proxy
-test/built-ins/Proxy/revocable/target-is-revoked-function-proxy.js:22: TypeError: revoked proxy
-test/built-ins/Proxy/revocable/target-is-revoked-proxy.js:22: TypeError: revoked proxy
 test/built-ins/Proxy/revocable/tco-fn-realm.js:12: strict mode: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/set/trap-is-not-callable-realm.js:20: TypeError: $262.createRealm is not a function
 test/built-ins/Proxy/setPrototypeOf/trap-is-not-callable-realm.js:25: TypeError: $262.createRealm is not a function
@@ -673,9 +664,6 @@ test/built-ins/WeakRef/proto-from-ctor-realm.js:32: TypeError: $262.createRealm 
 test/built-ins/WeakRef/prototype/deref/gc-cleanup-not-prevented-with-wr-deref.js:21: TypeError: $DONE() not called
 test/built-ins/WeakSet/proto-from-ctor-realm.js:23: TypeError: $262.createRealm is not a function
 test/harness/assert-throws-same-realm.js:12: TypeError: $262.createRealm is not a function
-test/language/computed-property-names/class/static/method-number-order.js:59: Test262Error: Expected [1, 2, length, prototype, name, a, c] and [1, 2, length, name, prototype, a, c] to have the same contents. 
-test/language/computed-property-names/class/static/method-string-order.js:59: Test262Error: Expected [length, prototype, name, a, b, c, d] and [length, name, prototype, a, b, c, d] to have the same contents. 
-test/language/computed-property-names/class/static/method-symbol-order.js:64: Test262Error: Expected [length, prototype, name, a, c] and [length, name, prototype, a, c] to have the same contents. 
 test/language/eval-code/indirect/realm.js:29: TypeError: $262.createRealm is not a function
 test/language/expressions/assignment/S11.13.1_A6_T1.js:23: Test262Error: #1: innerX === undefined. Actual: 1
 test/language/expressions/assignment/S11.13.1_A6_T2.js:23: Test262Error: #1: innerX === 2. Actual: 1
@@ -708,8 +696,6 @@ test/language/expressions/class/cpn-class-expr-fields-methods-computed-property-
 test/language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-from-assignment-expression-logical-and.js:40: SyntaxError: unexpected token in expression: '='
 test/language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-from-assignment-expression-logical-or.js:40: SyntaxError: unexpected token in expression: '='
 test/language/expressions/class/cpn-class-expr-fields-methods-computed-property-name-from-await-expression.js:40: SyntaxError: unexpected 'await' keyword
-test/language/expressions/class/elements/class-name-static-initializer-anonymous.js:20: Test262Error: Expected SameValue(«», «C») to be true
-test/language/expressions/class/name.js:40: Test262Error: obj should have an own property name
 test/language/expressions/class/private-getter-brand-check-multiple-evaluations-of-class-realm-function-ctor.js:33: TypeError: $262.createRealm is not a function
 test/language/expressions/class/private-getter-brand-check-multiple-evaluations-of-class-realm.js:23: TypeError: $262.createRealm is not a function
 test/language/expressions/class/private-method-brand-check-multiple-evaluations-of-class-realm-function-ctor.js:33: TypeError: $262.createRealm is not a function
@@ -1203,12 +1189,6 @@ test/language/statements/class/cpn-class-decl-fields-methods-computed-property-n
 test/language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-assignment-expression-logical-and.js:40: SyntaxError: unexpected token in expression: '='
 test/language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-assignment-expression-logical-or.js:40: SyntaxError: unexpected token in expression: '='
 test/language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-await-expression.js:40: SyntaxError: unexpected 'await' keyword
-test/language/statements/class/definition/fn-length-static-precedence-order.js:29: Test262Error: Expected [length, prototype, name, method] and [length, name, prototype, method] to have the same contents. 
-test/language/statements/class/definition/fn-name-static-precedence-order.js:26: Test262Error: Expected [length, prototype, name, method] and [length, name, prototype, method] to have the same contents. 
-test/language/statements/class/elements/private-method-double-initialisation-get-and-set.js:33: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all
-test/language/statements/class/elements/private-method-double-initialisation-get.js:32: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all
-test/language/statements/class/elements/private-method-double-initialisation-set.js:32: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all
-test/language/statements/class/elements/private-method-double-initialisation.js:32: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all
 test/language/statements/class/private-non-static-getter-static-setter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
 test/language/statements/class/private-non-static-setter-static-getter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
 test/language/statements/class/private-static-getter-non-static-setter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
