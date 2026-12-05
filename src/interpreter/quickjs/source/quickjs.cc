@@ -6566,6 +6566,7 @@ gc_decref_label:
 }
 
 QJS_STATIC void gc_scan_incref(LEPUSRuntime *rt, LEPUSValueConst obj, BOOL);
+QJS_STATIC void gc_scan_weak_key(LEPUSRuntime *rt, LEPUSObject *key);
 
 QJS_STATIC void gc_scan_incref_child(LEPUSRuntime *rt, LEPUSValueConst obj,
                                      uint64_t trace_tool = 0) {
@@ -6621,6 +6622,13 @@ QJS_STATIC void gc_scan_incref(LEPUSRuntime *rt, LEPUSValueConst obj,
   p->gc_header.mark = 0; /* not freed */
   // <Primjs end>
   mark_children(rt, obj, gc_scan_incref_child);
+  if (rt->gc_defer_weak_values && LEPUS_IsObject(obj) && p->first_weak_ref) {
+    /* Counted like mark_children(), so that a chain of entries is queued
+       on the cache lists instead of recursing without bound. */
+    rt->c_stack_depth++;
+    gc_scan_weak_key(rt, p);
+    rt->c_stack_depth--;
+  }
 }
 
 QJS_STATIC void gc_scan_obj(LEPUSRuntime *rt, LEPUSValueConst obj) {
@@ -6733,8 +6741,91 @@ QJS_STATIC void traverse_incref_list(LEPUSRuntime *rt) {
   }
 }
 // <Primjs end>
-QJS_STATIC void gc_scan(LEPUSRuntime *rt) {
+
+/* A live WeakMap keeps a value only while the key is live too (an ephemeron).
+   While gc_scan() keeps objects, an entry's value is kept when the later of
+   its map and its key is kept, so each entry is looked at a bounded number of
+   times however entries chain. */
+
+/* Keeps 'obj' like gc_scan_incref_child() but without giving back the
+   reference gc_decref() took; gc_restore_weak_map_values() does that. */
+QJS_STATIC void gc_scan_keep_child(LEPUSRuntime *rt, LEPUSValueConst obj,
+                                   uint64_t trace_tool = 0) {
+  if (LEPUS_IsLepusRef(obj)) {
+    obj =
+        reinterpret_cast<LEPUSLepusRef *>(LEPUS_VALUE_GET_PTR(obj))->lepus_val;
+    if (LEPUS_VALUE_IS_NOT_OBJECT(obj)) return;
+  }
+  LEPUSObject *p = reinterpret_cast<LEPUSObject *>(LEPUS_VALUE_GET_PTR(obj));
+  if ((p->gc_header.mark & GC_mark_MASK) != 0) gc_scan_incref(rt, obj, TRUE);
+}
+
+/* Called when the scan keeps a WeakMap: keeps the values of the live keys. */
+QJS_STATIC void gc_scan_weak_map(LEPUSRuntime *rt, JSMapState *s) {
   struct list_head *el;
+  s->gc_live_weak = TRUE;
+  s->gc_next_live_weak = rt->gc_live_weak_maps;
+  rt->gc_live_weak_maps = s;
+  list_for_each(el, &s->records) {
+    JSMapRecord *mr = list_entry(el, JSMapRecord, link);
+    if (mr->empty) continue;
+    LEPUSObject *key = LEPUS_VALUE_GET_OBJ(mr->key);
+    if ((key->gc_header.mark & GC_mark_MASK) == 0) {
+      JS_MarkValue_RC(rt, mr->value, gc_scan_keep_child);
+    }
+  }
+}
+
+/* Called when the scan keeps an object: keeps its values in live WeakMaps. */
+QJS_STATIC void gc_scan_weak_key(LEPUSRuntime *rt, LEPUSObject *key) {
+  for (WeakRefRecord *wr = key->first_weak_ref; wr; wr = wr->next_weak_ref) {
+    if (wr->kind != WEAK_REF_KIND_WEAK_MAP) continue;
+    JSMapRecord *mr = wr->u.map_record;
+    if (mr->map->gc_live_weak && !mr->empty) {
+      JS_MarkValue_RC(rt, mr->value, gc_scan_keep_child);
+    }
+  }
+}
+
+/* The dead-marking pass of gc_scan() can keep objects whose references
+   gc_decref() did not see, after 'live_tail'. Keys among them keep their
+   values too. */
+QJS_STATIC void gc_scan_revived_weak_keys(LEPUSRuntime *rt,
+                                          struct list_head *live_tail) {
+  struct list_head *last = rt->obj_list.prev;
+  if (last == live_tail) return;
+  rt->gc_defer_weak_values = TRUE;
+  for (struct list_head *el = live_tail; el != last;) {
+    el = el->next;
+    LEPUSObject *p = list_entry(el, LEPUSObject, link);
+    if (p->first_weak_ref) gc_scan_weak_key(rt, p);
+  }
+  do {
+    traverse_incref_list(rt);
+  } while (!list_empty(&rt->gc_bytecode_list));
+  rt->gc_defer_weak_values = FALSE;
+}
+
+/* Gives back the references gc_decref() took from the values of the live
+   WeakMaps, once the dead objects are known (mark 3). */
+QJS_STATIC void gc_restore_weak_map_values(LEPUSRuntime *rt) {
+  JSMapState *s = rt->gc_live_weak_maps;
+  rt->gc_live_weak_maps = nullptr;
+  while (s) {
+    JSMapState *next = s->gc_next_live_weak;
+    struct list_head *el;
+    s->gc_live_weak = FALSE;
+    s->gc_next_live_weak = nullptr;
+    list_for_each(el, &s->records) {
+      JSMapRecord *mr = list_entry(el, JSMapRecord, link);
+      JS_MarkValue_RC(rt, mr->value, gc_scan_incref_child2);
+    }
+    s = next;
+  }
+}
+
+QJS_STATIC void gc_scan(LEPUSRuntime *rt) {
+  struct list_head *el, *live_tail;
   LEPUSObject *p;
 
   /* move obj_list to tmp_obj_list */
@@ -6745,6 +6836,7 @@ QJS_STATIC void gc_scan(LEPUSRuntime *rt) {
   /* keep the objects with a refcount > 0 and their children. After
      this pass, obj_list contains the objects to be deleted. Their
      mark is 2. */
+  rt->gc_defer_weak_values = TRUE;
   for (el = rt->tmp_obj_list.next; el != &rt->tmp_obj_list; el = rt->el_next) {
     rt->el_next = el->next; /* may be modified by gc_scan_obj() */
     p = list_entry(el, LEPUSObject, link);
@@ -6754,6 +6846,9 @@ QJS_STATIC void gc_scan(LEPUSRuntime *rt) {
 gc_scan_incref_label:
   traverse_incref_list(rt);
   if (!list_empty(&rt->gc_bytecode_list)) goto gc_scan_incref_label;
+  /* A WeakMap first kept below keeps all its values, as before. */
+  rt->gc_defer_weak_values = FALSE;
+  live_tail = rt->obj_list.prev;
 
   for (el = rt->tmp_obj_list.next; el != &rt->tmp_obj_list; el = rt->el_next) {
     rt->el_next = el->next; /* may be modified by gc_scan_obj() */
@@ -6765,6 +6860,7 @@ gc_scan_obj_set_mark2_label:
   traverse_bytecode(rt, &rt->gc_bytecode_list, gc_scan_obj_set_mark2);
   traverse_object(rt, &rt->gc_obj_list, gc_scan_obj_set_mark2);
   if (!list_empty(&rt->gc_bytecode_list)) goto gc_scan_obj_set_mark2_label;
+  gc_scan_revived_weak_keys(rt, live_tail);
 
   /* restore the refcount of the objects to be deleted. After this
      pass, their mark is 3 */
@@ -6778,6 +6874,7 @@ gc_scan_incref_child2_label:
   traverse_object(rt, &rt->gc_obj_list, gc_scan_incref_child2);
   if (!list_empty(&rt->gc_bytecode_list)) goto gc_scan_incref_child2_label;
   // <Primjs end>
+  gc_restore_weak_map_values(rt);
 }
 
 QJS_STATIC void gc_clear_dead_weak_refs(LEPUSRuntime *rt) {
@@ -47383,6 +47480,13 @@ QJS_STATIC void js_map_mark(LEPUSRuntime *rt, LEPUSValueConst val,
 
   s = p->u.map_state;
   if (s) {
+    /* gc_decref() still removes these references; only keeping the values
+       waits for their keys. WeakSet values are all undefined. */
+    if (rt->gc_defer_weak_values && mark_func == gc_scan_incref_child &&
+        p->class_id == JS_CLASS_WEAKMAP) {
+      gc_scan_weak_map(rt, s);
+      return;
+    }
     list_for_each(el, &s->records) {
       mr = list_entry(el, JSMapRecord, link);
       if (!s->is_weak) JS_MarkValue_RC(rt, mr->key, mark_func);

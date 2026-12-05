@@ -106,6 +106,7 @@ class MarkSweepCollector {
   void DumpAfterGC();
   void ResurrectionCleanup();
   void MarkPrologue(size_t threadCount);
+  QJS_HIDE void MarkEphemeronValues();
   void ScanStackNormal(RootSet *rootSet, address_t obj);
 
   // parallel phases.
