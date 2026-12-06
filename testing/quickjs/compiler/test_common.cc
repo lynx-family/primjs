@@ -5929,4 +5929,41 @@ TEST(StackOverflowQjsTest, DeepRecursionThrowsOnSmallThreadStack) {
   EXPECT_GT(depth, 0);
 }
 
+// The names bound by a binding pattern in `export const`, `export let` and
+// `export var` are exported.
+static LEPUSModuleDef* LoadDestructuringExportModule(LEPUSContext* ctx,
+                                                     const char* module_name,
+                                                     void* opaque) {
+  static const char kSource[] = R"(
+    export const [a, , b = 2, ...rest] = [1, 0, undefined, 3, 4];
+    export let { c, d: { e }, ...others } = { c: 5, d: { e: 6 }, f: 7 };
+    export var [{ g }, [h]] = [{ g: 8 }, [9]];
+  )";
+  LEPUSValue func_val =
+      LEPUS_Eval(ctx, kSource, strlen(kSource), module_name,
+                 LEPUS_EVAL_TYPE_MODULE | LEPUS_EVAL_FLAG_COMPILE_ONLY);
+  if (LEPUS_IsException(func_val)) return nullptr;
+  auto* m = static_cast<LEPUSModuleDef*>(LEPUS_VALUE_GET_PTR(func_val));
+  if (!ctx->gc_enable) LEPUS_FreeValue(ctx, func_val);
+  return m;
+}
+
+TEST_F(CommonQjsTest, ExportDestructuringBindings) {
+  LEPUS_SetModuleLoaderFunc(rt_, nullptr, LoadDestructuringExportModule,
+                            nullptr);
+  const char* source = R"(
+    import * as ns from "lib.mjs";
+    globalThis.exportedNames = Object.keys(ns).join();
+    globalThis.exportedValues = Object.keys(ns).map(k => ns[k]).join();
+  )";
+  LEPUSValue ret = LEPUS_Eval(ctx_, source, strlen(source), "main.mjs",
+                              LEPUS_EVAL_TYPE_MODULE);
+  ASSERT_FALSE(LEPUS_IsException(ret)) << js_get_exception_string(ctx_);
+  if (!ctx_->gc_enable) LEPUS_FreeValue(ctx_, ret);
+  EvalOrFail(ctx_, R"(
+    Assert(exportedNames === "a,b,c,e,g,h,others,rest");
+    Assert(exportedValues === "1,2,5,6,8,9,[object Object],3,4");
+  )");
+}
+
 }  // namespace common_qjs_test
