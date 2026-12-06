@@ -9931,12 +9931,17 @@ static void js_async_generator_resume_next(LEPUSContext *ctx,
           js_async_generator_resolve(ctx, s, LEPUS_UNDEFINED, TRUE);
         } else if (next->completion_type == GEN_MAGIC_RETURN) {
           s->state = JS_ASYNC_GENERATOR_STATE_AWAITING_RETURN;
-          js_async_generator_completed_return(ctx, s, next->result);
+          if (js_async_generator_completed_return(ctx, s, next->result) < 0) {
+            value = LEPUS_GetException(ctx);
+            s->state = JS_ASYNC_GENERATOR_STATE_COMPLETED;
+            js_async_generator_reject(ctx, s, value);
+            break;
+          }
           goto done;
         } else {
           js_async_generator_reject(ctx, s, next->result);
         }
-        goto done;
+        break;
       case JS_ASYNC_GENERATOR_STATE_SUSPENDED_YIELD:
       case JS_ASYNC_GENERATOR_STATE_SUSPENDED_YIELD_STAR:
         value = next->result;
@@ -9977,7 +9982,14 @@ static void js_async_generator_resume_next(LEPUSContext *ctx,
               js_async_generator_resolve(ctx, s, value, FALSE);
               break;
             case FUNC_RET_AWAIT:
-              js_async_generator_await(ctx, s, value);
+              if (js_async_generator_await(ctx, s, value) < 0) {
+                if (s->state != JS_ASYNC_GENERATOR_STATE_EXECUTING) {
+                  LEPUS_GetException(ctx);
+                  goto done;
+                }
+                s->func_state.throw_flag = TRUE;
+                goto resume_exec;
+              }
               goto done;
             default:
               abort();
@@ -10019,6 +10031,7 @@ static LEPUSValue js_async_generator_resolve_function(
     } else {
       js_async_generator_resolve(ctx, s, arg, TRUE);
     }
+    js_async_generator_resume_next(ctx, s);
   } else {
     /* restart function execution after await() */
     if (s->state != JS_ASYNC_GENERATOR_STATE_EXECUTING) {
@@ -25524,6 +25537,16 @@ static const LEPUSCFunctionListEntry js_async_iterator_proto_funcs[] = {
 
 /* AsyncFromSyncIteratorPrototype */
 
+static LEPUSValue js_async_from_sync_iterator_close_on_reject(
+    LEPUSContext *ctx, LEPUSValueConst this_val, int argc,
+    LEPUSValueConst *argv, int magic, LEPUSValue *func_data) {
+  LEPUSValue sync_iter = func_data[0];
+  HandleScope func_scope(ctx, &sync_iter, HANDLE_TYPE_LEPUS_VALUE);
+  LEPUS_Throw(ctx, argv[0]);
+  JS_IteratorClose(ctx, sync_iter, TRUE);
+  return LEPUS_EXCEPTION;
+}
+
 static LEPUSValue js_async_from_sync_iterator_next(LEPUSContext *ctx,
                                                    LEPUSValueConst this_val,
                                                    int argc,
@@ -25561,11 +25584,12 @@ static LEPUSValue js_async_from_sync_iterator_next(LEPUSContext *ctx,
       if (magic == GEN_MAGIC_RETURN) {
         err = js_create_iterator_result_gc(ctx, argv[0], TRUE);
         is_reject = 0;
+        goto done_resolve;
       } else {
-        err = argv[0];
-        is_reject = 1;
+        if (JS_IteratorClose(ctx, s->sync_iter, FALSE) < 0) goto reject;
+        LEPUS_ThrowTypeError(ctx, "iterator does not have a throw method");
+        goto reject;
       }
-      goto done_resolve;
     }
   }
   value = JS_IteratorNext2(ctx, s->sync_iter, method, 1, argv, &done);
@@ -25592,13 +25616,17 @@ static LEPUSValue js_async_from_sync_iterator_next(LEPUSContext *ctx,
   {
     HandleScope block_scope(ctx->rt);
     LEPUSValue value_wrapper_promise, resolve_reject[2];
-    ctx->ptr_handles->PushLEPUSValueArrayHandle(resolve_reject, 2);
+    block_scope.PushLEPUSValueArrayHandle(resolve_reject, 2);
+    BOOL close_on_rejection = (magic != GEN_MAGIC_RETURN);
     int res;
 
     value_wrapper_promise =
         js_promise_resolve(ctx, ctx->promise_ctor, 1,
                            reinterpret_cast<LEPUSValueConst *>(&value), 0);
     if (LEPUS_IsException(value_wrapper_promise)) {
+      if (!done && close_on_rejection) {
+        JS_IteratorClose(ctx, s->sync_iter, TRUE);
+      }
       goto reject;
     }
     block_scope.PushHandle(&value_wrapper_promise, HANDLE_TYPE_LEPUS_VALUE);
@@ -25608,7 +25636,16 @@ static LEPUSValue js_async_from_sync_iterator_next(LEPUSContext *ctx,
     if (LEPUS_IsException(resolve_reject[0])) {
       goto fail;
     }
-    resolve_reject[1] = LEPUS_UNDEFINED;
+    if (!done && close_on_rejection) {
+      resolve_reject[1] = JS_NewCFunctionData_GC(
+          ctx, js_async_from_sync_iterator_close_on_reject, 1, 0, 1,
+          reinterpret_cast<LEPUSValueConst *>(&s->sync_iter));
+      if (LEPUS_IsException(resolve_reject[1])) {
+        goto fail;
+      }
+    } else {
+      resolve_reject[1] = LEPUS_UNDEFINED;
+    }
 
     res = perform_promise_then(
         ctx, value_wrapper_promise,
