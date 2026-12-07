@@ -19063,13 +19063,16 @@ __exception int js_parse_string(JSParseState *s, int sep, BOOL do_throw,
           }
           continue;
         default:
-          if (c >= '0' && c <= '7') {
+          if (c >= '0' && c <= '9') {
             if (!s->cur_func) goto invalid_octal; /* JSON case */
             if (!(s->cur_func->js_mode & JS_MODE_STRICT) && sep != '`')
               goto parse_escape;
             if (c == '0' && !(p[1] >= '0' && p[1] <= '9')) {
               p++;
               c = '\0';
+            } else if (c >= '8') {
+              // '\8' and '\9' are not allowed in strict mode or in templates.
+              goto invalid_escape;
             } else {
             invalid_octal:
               if (do_throw)
@@ -19097,6 +19100,7 @@ __exception int js_parse_string(JSParseState *s, int sep, BOOL do_throw,
           parse_escape:
             ret = lre_parse_escape(&p, TRUE);
             if (ret == -1) {
+            invalid_escape:
               if (do_throw)
                 js_parse_error(s,
                                "malformed escape sequence in string literal");
