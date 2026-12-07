@@ -53,7 +53,7 @@ else()
       "${CMAKE_COMMON_FLAGS} -fomit-frame-pointer -fno-sanitize=safe-stack")
 endif()
 
-set(CMAKE_C_FLAGS ${CMAKE_COMMON_FLAGS} ${CMAKE_C_FLAGS})
+set(CMAKE_C_FLAGS "${CMAKE_COMMON_FLAGS} ${CMAKE_C_FLAGS}")
 set(CMAKE_CXX_FLAGS "${CMAKE_COMMON_FLAGS} ${CMAKE_CXX_FLAGS} -std=c++17")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Android")
@@ -347,6 +347,12 @@ set_source_files_properties(
     COMPILE_FLAGS
     "${CMAKE_CXX_FLAGS} -fvisibility=hidden -fvisibility-inlines-hidden")
 add_library(quickjs STATIC ${quickjs_sources})
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # quickjs calls pthread APIs, which glibc before 2.34 provides only in
+  # libpthread.
+  find_package(Threads REQUIRED)
+  target_link_libraries(quickjs PUBLIC Threads::Threads)
+endif()
 add_library(napi_static STATIC ${napi_sources})
 if(ENABLE_PRIMJS_HARMONY AND ENABLE_JSVM)
   target_link_libraries(napi_static PUBLIC ${CMAKE_DL_LIBS})
