@@ -10,6 +10,10 @@ PrimJS is a lightweight, high-performance JavaScript engine designed specificall
 ohpm install @lynx/primjs
 ```
 
+## Compatibility
+
+`@lynx/primjs` requires HarmonyOS 5.0.0 (API 12) or later.
+
 ## How to use
 
 As the underlying JS engine of Lynx, PrimJS currently has no scenarios for independent integration or usage. For apps that need to integrate Lynx, they must simultaneously introduce the PrimJS dependency.
