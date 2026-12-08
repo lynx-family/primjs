@@ -53,7 +53,6 @@ test/annexB/language/statements/function/default-parameters-emulates-undefined.j
 test/annexB/language/statements/switch/emulates-undefined.js:20: Test262Error: Expected SameValue(«1», «3») to be true
 test/built-ins/Array/from/proto-from-ctor-realm.js:25: TypeError: $262.createRealm is not a function
 test/built-ins/Array/length/define-own-prop-length-coercion-order-set.js:32: Test262Error: `"use strict"; array.length = length` throws a TypeError exception Expected a TypeError to be thrown but no exception was thrown at all
-test/built-ins/Array/length/define-own-prop-length-overflow-order.js:28: Test262Error: Object.defineProperty(array, "length", {value: Number.MAX_SAFE_INTEGER, writable: true}) throws a RangeError exception Expected a RangeError but got a TypeError
 test/built-ins/Array/length/define-own-prop-length-overflow-realm.js:16: TypeError: $262.createRealm is not a function
 test/built-ins/Array/of/proto-from-ctor-realm.js:23: TypeError: $262.createRealm is not a function
 test/built-ins/Array/proto-from-ctor-realm-one.js:28: TypeError: $262.createRealm is not a function
@@ -139,7 +138,6 @@ test/built-ins/FinalizationRegistry/prototype/cleanupSome/return-undefined-with-
 test/built-ins/FinalizationRegistry/prototype/cleanupSome/return-undefined.js:24: TypeError: finalizationRegistry.cleanupSome is not a function
 test/built-ins/FinalizationRegistry/prototype/cleanupSome/this-does-not-have-internal-cells-throws.js:23: Test262Error: Expected SameValue(«undefined», «function») to be true
 test/built-ins/FinalizationRegistry/prototype/cleanupSome/this-not-object-throws.js:23: Test262Error: Expected SameValue(«undefined», «function») to be true
-test/built-ins/FinalizationRegistry/prototype/register/length.js:27: Test262Error: descriptor value should be 2
 test/built-ins/FinalizationRegistry/prototype/unregister/unregister-cleaned-up-cell.js:37: TypeError: $DONE() not called
 test/built-ins/Function/call-bind-this-realm-undef.js:24: TypeError: $262.createRealm is not a function
 test/built-ins/Function/call-bind-this-realm-value.js:25: TypeError: $262.createRealm is not a function
@@ -281,7 +279,6 @@ test/built-ins/RegExp/match-indices/indices-groups-object-unmatched.js:17: Synta
 test/built-ins/RegExp/match-indices/indices-groups-object.js:24: SyntaxError: invalid regular expression flags
 test/built-ins/RegExp/match-indices/indices-groups-properties.js:18: SyntaxError: invalid regular expression flags
 test/built-ins/RegExp/match-indices/indices-property.js:24: SyntaxError: invalid regular expression flags
-test/built-ins/RegExp/named-groups/non-unicode-property-names-valid.js:46: SyntaxError: invalid group name
 test/built-ins/RegExp/property-escapes/generated/Alphabetic.js:16: Test262Error: `\p{Alphabetic}` should match U+000C5D (`ౝ`)
 test/built-ins/RegExp/property-escapes/generated/Assigned.js:16: Test262Error: `\p{Assigned}` should match U+000C5D (`ౝ`)
 test/built-ins/RegExp/property-escapes/generated/Bidi_Mirrored.js:16: Test262Error: `\p{Bidi_Mirrored}` should match U+002E55 (`⹕`)
@@ -435,12 +432,9 @@ test/built-ins/RegExp/proto-from-ctor-realm.js:24: TypeError: $262.createRealm i
 test/built-ins/RegExp/prototype/Symbol.match/g-get-exec-err.js:29: Test262Error: Error thrown after setting `lastIndex` Expected SameValue(«undefined», «0») to be true
 test/built-ins/RegExp/prototype/Symbol.match/get-global-err.js:16: Test262Error: Expected a Test262Error but got a TypeError
 test/built-ins/RegExp/prototype/Symbol.match/get-unicode-error.js:21: Test262Error: 
-test/built-ins/RegExp/prototype/Symbol.replace/coerce-lastindex.js:27: Test262Error: Expected SameValue(«0», «9007199254740992») to be true
 test/built-ins/RegExp/prototype/Symbol.replace/get-exec-err.js:25: Test262Error: Error thrown after setting `lastIndex` Expected SameValue(«undefined», «0») to be true
 test/built-ins/RegExp/prototype/Symbol.replace/get-global-err.js:17: Test262Error: Expected a Test262Error but got a TypeError
 test/built-ins/RegExp/prototype/Symbol.replace/get-unicode-error.js:21: Test262Error: 
-test/built-ins/RegExp/prototype/Symbol.replace/poisoned-stdlib.js:23: Test262Error: 0 setter should be unreachable.
-test/built-ins/RegExp/prototype/Symbol.replace/result-coerce-groups-err.js:36: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all
 test/built-ins/RegExp/prototype/Symbol.split/splitter-proto-from-ctor-realm.js:20: TypeError: $262.createRealm is not a function
 test/built-ins/RegExp/prototype/dotAll/cross-realm.js:19: TypeError: $262.createRealm is not a function
 test/built-ins/RegExp/prototype/flags/coercion-hasIndices.js:16: Test262Error: hasIndices: string Expected SameValue(«», «d») to be true

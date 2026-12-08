@@ -5934,8 +5934,11 @@ int JS_DefineProperty_GC(LEPUSContext *ctx, LEPUSValueConst this_obj,
 redo_prop_update:
   prs = find_own_property(&pr, p, prop);
   if (prs) {
-    /* the range of the Array length property is always tested before */
-    if ((prs->flags & LEPUS_PROP_LENGTH) && (flags & LEPUS_PROP_HAS_VALUE)) {
+    /* the range of the Array length property is always tested before, even
+       when it is read-only (LEPUS_PROP_LENGTH is then cleared) */
+    if ((flags & LEPUS_PROP_HAS_VALUE) &&
+        ((prs->flags & LEPUS_PROP_LENGTH) ||
+         (p->class_id == JS_CLASS_ARRAY && prop == JS_ATOM_length))) {
       uint32_t array_length;
       if (JS_ToArrayLengthFree(ctx, &array_length, val, FALSE)) {
         return -1;
@@ -17741,6 +17744,9 @@ static LEPUSValue js_array_iterator_next(LEPUSContext *ctx,
   if (!it) goto fail1;
   if (LEPUS_IsUndefined(it->obj)) goto done;
   iter_obj = it->obj;
+  /* the index is read before the length, whose getter can call next() on
+     this iterator again */
+  idx = it->idx;
   p = LEPUS_VALUE_GET_OBJ(iter_obj);
   if (p->class_id >= JS_CLASS_UINT8C_ARRAY &&
       p->class_id <= JS_CLASS_BIG_UINT64_ARRAY) {
@@ -17761,7 +17767,6 @@ static LEPUSValue js_array_iterator_next(LEPUSContext *ctx,
     }
     if (LEPUS_IsUndefined(it->obj)) goto done;
   }
-  idx = it->idx;
   if (idx >= len) {
     it->obj = LEPUS_UNDEFINED;
   done:
@@ -18658,11 +18663,13 @@ static force_inline bool js_string_includes_fast(LEPUSValueConst this_val,
   return true;
 }
 
-static int string_advance_index(JSString *p, int index, BOOL unicode) {
-  if (!unicode || (unsigned)index >= p->len || !p->is_wide_char) {
+static int64_t string_advance_index(JSString *p, int64_t index, BOOL unicode) {
+  if (!unicode || index >= p->len || !p->is_wide_char) {
     index++;
   } else {
-    string_getc(p, &index);
+    int index32 = (int)index;
+    string_getc(p, &index32);
+    index = index32;
   }
   return index;
 }
@@ -19204,10 +19211,6 @@ static LEPUSValue js_string_pad(LEPUSContext *ctx, LEPUSValueConst this_val,
   p = LEPUS_VALUE_GET_STRING(str);
   len = p->len;
   if (len >= n) return str;
-  if (n > JS_STRING_LEN_MAX) {
-    LEPUS_ThrowInternalError(ctx, "string too long");
-    goto fail2;
-  }
   if (argc > 1 && !LEPUS_IsUndefined(argv[1])) {
     v = JS_ToString_GC(ctx, argv[1]);
     if (LEPUS_IsException(v)) goto fail2;
@@ -19219,6 +19222,11 @@ static LEPUSValue js_string_pad(LEPUSContext *ctx, LEPUSValueConst this_val,
       c = string_get(p1, 0);
       p1 = NULL;
     }
+  }
+  /* an empty filler returns the string unchanged whatever the length */
+  if (n > JS_STRING_LEN_MAX) {
+    LEPUS_ThrowInternalError(ctx, "string too long");
+    goto fail3;
   }
   if (string_buffer_init_raw_gc(ctx, &b_s, n)) goto fail3;
   n -= len;
@@ -21029,7 +21037,7 @@ static LEPUSValue js_regexp_string_iterator_next(LEPUSContext *ctx,
       sp = LEPUS_VALUE_GET_STRING(S);
       nextIndex = string_advance_index(sp, thisIndex, it->unicode);
       if (JS_SetPropertyInternal_GC(ctx, R, JS_ATOM_lastIndex,
-                                    LEPUS_NewInt32(ctx, nextIndex),
+                                    LEPUS_NewInt64(ctx, nextIndex),
                                     LEPUS_PROP_THROW) < 0)
         goto exception;
     }
@@ -21260,7 +21268,7 @@ static LEPUSValue js_regexp_Symbol_replace(LEPUSContext *ctx,
         goto exception;
       nextIndex = string_advance_index(sp, thisIndex, fullUnicode);
       if (JS_SetPropertyInternal_GC(ctx, rx, JS_ATOM_lastIndex,
-                                    LEPUS_NewInt32(ctx, nextIndex),
+                                    LEPUS_NewInt64(ctx, nextIndex),
                                     LEPUS_PROP_THROW) < 0)
         goto exception;
     }
@@ -21286,7 +21294,11 @@ static LEPUSValue js_regexp_Symbol_replace(LEPUSContext *ctx,
        with custom regexp object) */
     tab = JS_NewArray_GC(ctx);
     if (LEPUS_IsException(tab)) goto exception;
-    if (JS_SetPropertyInt64_GC(ctx, tab, 0, matched) < 0) goto exception;
+    /* the captures are a List in the spec: define the elements so that
+       setters on Array.prototype are not called */
+    if (JS_DefinePropertyValueInt64_GC(ctx, tab, 0, matched,
+                                       LEPUS_PROP_C_W_E | LEPUS_PROP_THROW) < 0)
+      goto exception;
     for (n = 1; n < nCaptures; n++) {
       HandleScope block_scope(ctx->rt);
       LEPUSValue capN;
@@ -21297,18 +21309,25 @@ static LEPUSValue js_regexp_Symbol_replace(LEPUSContext *ctx,
         capN = JS_ToStringFree(ctx, capN);
         if (LEPUS_IsException(capN)) goto exception;
       }
-      if (JS_SetPropertyInt64_GC(ctx, tab, n, capN) < 0) goto exception;
+      if (JS_DefinePropertyValueInt64_GC(
+              ctx, tab, n, capN, LEPUS_PROP_C_W_E | LEPUS_PROP_THROW) < 0)
+        goto exception;
     }
     namedCaptures =
         JS_GetPropertyInternal_GC(ctx, result, JS_ATOM_groups, result, 0);
     if (LEPUS_IsException(namedCaptures)) goto exception;
     if (functionalReplace) {
-      if (JS_SetPropertyInt64_GC(ctx, tab, n++, LEPUS_NewInt32(ctx, position)) <
-          0)
+      if (JS_DefinePropertyValueInt64_GC(
+              ctx, tab, n++, LEPUS_NewInt32(ctx, position),
+              LEPUS_PROP_C_W_E | LEPUS_PROP_THROW) < 0)
         goto exception;
-      if (JS_SetPropertyInt64_GC(ctx, tab, n++, str) < 0) goto exception;
+      if (JS_DefinePropertyValueInt64_GC(
+              ctx, tab, n++, str, LEPUS_PROP_C_W_E | LEPUS_PROP_THROW) < 0)
+        goto exception;
       if (!LEPUS_IsUndefined(namedCaptures)) {
-        if (JS_SetPropertyInt64_GC(ctx, tab, n++, namedCaptures) < 0)
+        if (JS_DefinePropertyValueInt64_GC(
+                ctx, tab, n++, namedCaptures,
+                LEPUS_PROP_C_W_E | LEPUS_PROP_THROW) < 0)
           goto exception;
       }
       args[0] = LEPUS_UNDEFINED;
@@ -21317,6 +21336,10 @@ static LEPUSValue js_regexp_Symbol_replace(LEPUSContext *ctx,
       HandleScope block_scope(ctx, &res, HANDLE_TYPE_LEPUS_VALUE);
       rep_str = JS_ToStringFree(ctx, res);
     } else {
+      if (!LEPUS_IsUndefined(namedCaptures)) {
+        namedCaptures = JS_ToObjectFree(ctx, namedCaptures);
+        if (LEPUS_IsException(namedCaptures)) goto exception;
+      }
       args[0] = matched;
       args[1] = str;
       args[2] = LEPUS_NewInt32(ctx, position);
@@ -24584,7 +24607,7 @@ static LEPUSValue js_finalizationRegistry_constructor_gc(
 
 QJS_STATIC const LEPUSCFunctionListEntry
     js_finalizationRegistry_proto_funcs[] = {
-        LEPUS_CFUNC_DEF("register", 3, js_finalizationRegistry_register_gc),
+        LEPUS_CFUNC_DEF("register", 2, js_finalizationRegistry_register_gc),
         LEPUS_CFUNC_DEF("unregister", 1, js_finalizationRegistry_unregister_gc),
         LEPUS_PROP_STRING_DEF("[Symbol.toStringTag]", "FinalizationRegistry",
                               LEPUS_PROP_CONFIGURABLE),
