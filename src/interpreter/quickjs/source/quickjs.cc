@@ -14409,6 +14409,11 @@ __exception int js_for_of_next(LEPUSContext *ctx, LEPUSValue *sp, int offset) {
 
 __exception int js_for_await_of_next(LEPUSContext *ctx, LEPUSValue *sp) {
   LEPUSValue result;
+  /* Per spec, an abrupt completion of next(), of the await of its result or
+     of reading done and value does not close the iterator, so disable the
+     catch offset until js_iterator_get_value_done() puts it back. Null
+     marks the slot: async yield* keeps undefined in it. */
+  sp[-1] = LEPUS_NULL;
   result = JS_Call_RC(ctx, sp[-2], sp[-3], 0, NULL);
   if (LEPUS_IsException(result)) return -1;
   sp[0] = result;
@@ -14444,6 +14449,9 @@ __exception int js_iterator_get_value_done(LEPUSContext *ctx, LEPUSValue *sp) {
   value = JS_IteratorGetCompleteValue(ctx, obj, &done);
   if (LEPUS_IsException(value)) return -1;
   LEPUS_FreeValue(ctx, obj);
+  /* for await: put back the catch offset disabled by js_for_await_of_next()
+     so that exceptions close the iterator again */
+  if (LEPUS_IsNull(sp[-2])) sp[-2] = LEPUS_NewCatchOffset(ctx, 0);
   sp[-1] = value;
   sp[0] = LEPUS_NewBool(ctx, done);
   return 0;
@@ -15983,6 +15991,7 @@ restart:
 #define JS_THROW_VAR_REDECL 1
 #define JS_THROW_VAR_UNINITIALIZED 2
 #define JS_THROW_ERROR_DELETE_SUPER 3
+#define JS_THROW_ERROR_INVALID_LVALUE_CALL 5
       {
         JSAtom atom;
         atom = get_u32(pc);
@@ -15996,6 +16005,8 @@ restart:
           JS_ThrowReferenceErrorUninitialized(ctx, atom);
         else if (type == JS_THROW_ERROR_DELETE_SUPER)
           LEPUS_ThrowReferenceError(ctx, "unsupported reference to 'super'");
+        else if (type == JS_THROW_ERROR_INVALID_LVALUE_CALL)
+          LEPUS_ThrowReferenceError(ctx, "invalid assignment left-hand side");
         else
           LEPUS_ThrowInternalError(ctx, "invalid throw var type %d", type);
       }
@@ -18563,7 +18574,15 @@ QJS_STATIC int js_async_generator_completed_return(LEPUSContext *ctx,
 
   promise = js_promise_resolve(ctx, ctx->promise_ctor, 1,
                                (LEPUSValueConst *)&value, 0);
-  if (LEPUS_IsException(promise)) return -1;
+  if (LEPUS_IsException(promise)) {
+    /* PromiseResolve can throw (e.g. a poisoned 'constructor' getter): the
+       error completes the request as a rejection. */
+    LEPUSValue err = LEPUS_GetException(ctx);
+    promise = js_promise_resolve(ctx, ctx->promise_ctor, 1,
+                                 (LEPUSValueConst *)&err, 1);
+    LEPUS_FreeValue(ctx, err);
+    if (LEPUS_IsException(promise)) return -1;
+  }
   if (js_async_generator_resolve_function_create(
           ctx, LEPUS_MKPTR(LEPUS_TAG_OBJECT, s->generator), resolving_funcs1,
           TRUE)) {
@@ -18653,7 +18672,14 @@ QJS_STATIC void js_async_generator_resume_next(LEPUSContext *ctx,
               LEPUS_FreeValue(ctx, value);
               break;
             case FUNC_RET_AWAIT:
-              js_async_generator_await(ctx, s, value);
+              if (js_async_generator_await(ctx, s, value)) {
+                /* Await: PromiseResolve threw (e.g. a poisoned
+                   'constructor' getter), so throw the pending exception
+                   into the generator at the await point */
+                LEPUS_FreeValue(ctx, value);
+                s->func_state.throw_flag = TRUE;
+                goto resume_exec;
+              }
               LEPUS_FreeValue(ctx, value);
               goto done;
             default:
@@ -19350,6 +19376,7 @@ void reparse_ident_token(JSParseState *s, int forced_func_kind) {
 
 __exception int next_token(JSParseState *s) {
   const uint8_t *p;
+  BOOL at_input_start;
   int c;
   char buf[4096], *q;
   BOOL ident_has_escape;
@@ -19374,6 +19401,9 @@ __exception int next_token(JSParseState *s) {
   // <Primjs end>
 
   p = s->last_ptr = s->buf_ptr;
+  /* no token was read before this one (last_ptr also moves while skipping
+     white space, so it cannot be used for this check) */
+  at_input_start = (p == s->source_start);
   s->got_lf = FALSE;
   s->last_line_num = s->token.line_num;
   s->debugger_last_line_num = s->last_line_num;
@@ -19702,7 +19732,7 @@ redo:
         s->token.val = TOK_MINUS_ASSIGN;
       } else if (p[1] == '-') {
         if (s->allow_html_comments && p[2] == '>' &&
-            s->last_line_num != s->line_num) {
+            (s->got_lf || at_input_start)) {
           /* Annex B: `-->` at beginning of line is an html comment end.
              It extends to the end of the line.
            */
@@ -22232,6 +22262,21 @@ __exception int get_lvalue(JSParseState *s, int *popcode, int *pscope,
     case OP_get_super_value:
       depth = 3;
       break;
+    case OP_call:
+    case OP_call_method:
+      /* Annex B: in non-strict code a call expression is a valid
+         assignment target that throws a ReferenceError at runtime,
+         after the call is evaluated. */
+      if ((fd->js_mode & JS_MODE_STRICT) || tok == TOK_LAND_ASSIGN ||
+          tok == TOK_LOR_ASSIGN || tok == TOK_DOUBLE_QUESTION_MARK_ASSIGN ||
+          tok == '[' || tok == '{') {
+        goto invalid_lvalue;
+      }
+      emit_op(s, OP_throw_var);
+      emit_atom(s, JS_ATOM_NULL);
+      emit_u8(s, JS_THROW_ERROR_INVALID_LVALUE_CALL);
+      opcode = OP_call;
+      break;
     default:
     invalid_lvalue:
       if (tok == TOK_FOR) {
@@ -22244,9 +22289,11 @@ __exception int get_lvalue(JSParseState *s, int *popcode, int *pscope,
         return js_parse_error(s, "invalid assignment left-hand side");
       }
   }
-  /* remove the last opcode */
-  fd->byte_code.size = fd->last_opcode_pos;
-  fd->last_opcode_pos = -1;
+  /* remove the last opcode, except for a call that must still run */
+  if (opcode != OP_call) {
+    fd->byte_code.size = fd->last_opcode_pos;
+    fd->last_opcode_pos = -1;
+  }
 
   if (keep) {
     /* get the value but keep the object/fields on the stack */
@@ -22286,6 +22333,8 @@ __exception int get_lvalue(JSParseState *s, int *popcode, int *pscope,
         emit_op(s, OP_to_propkey);
         emit_op(s, OP_dup3);
         emit_op(s, OP_get_super_value);
+        break;
+      case OP_call:
         break;
       default:
         abort();
@@ -22430,6 +22479,9 @@ void put_lvalue(JSParseState *s, int opcode, int scope, JSAtom name, int label,
       break;
     case OP_get_super_value:
       emit_op(s, OP_put_super_value);
+      break;
+    case OP_call:
+      /* the ReferenceError was already thrown by get_lvalue() */
       break;
     default:
       abort();
@@ -23514,6 +23566,11 @@ QJS_STATIC __exception int js_parse_postfix_expr(JSParseState *s,
             break;
         }
       }
+      if (call_type == FUNC_CALL_TEMPLATE) {
+        /* Annex B: a tagged template is still an early error as an
+           assignment target */
+        fd->last_opcode_pos = -1;
+      }
       // <ByeDance begin>
       s->func_call_ptr = NULL;
       s->func_call_adapte_size = -1;
@@ -24427,6 +24484,14 @@ static void emit_return_internal(JSParseState *s, BOOL hasval,
   BlockEnv *top;
   int drop_count;
 
+  if (hasval && await_async_gen &&
+      s->cur_func->func_kind == JS_FUNC_ASYNC_GENERATOR) {
+    /* the await must be done before closing the iterators and running the
+       "finally" blocks: it can throw (e.g. a broken promise) and the
+       enclosing try statements must see the exception */
+    emit_op(s, OP_await);
+  }
+
   drop_count = 0;
   top = s->cur_func->top_break;
   while (top != NULL) {
@@ -24504,9 +24569,6 @@ static void emit_return_internal(JSParseState *s, BOOL hasval,
   } else if (s->cur_func->func_kind != JS_FUNC_NORMAL) {
     if (!hasval) {
       emit_op(s, OP_undefined);
-    } else if (await_async_gen &&
-               s->cur_func->func_kind == JS_FUNC_ASYNC_GENERATOR) {
-      emit_op(s, OP_await);
     }
     emit_op(s, OP_return_async);
   } else {
@@ -24889,11 +24951,8 @@ QJS_STATIC __exception int js_parse_for_in_of(JSParseState *s, int label_name,
   emit_label(s, label_cont);
   if (is_for_of) {
     if (is_async) {
-      /* call the next method */
-      emit_op(s, OP_dup3);
-      emit_op(s, OP_drop);
-      emit_op(s, OP_call_method);
-      emit_u16(s, 0);
+      /* call the next method, with the catch offset disabled */
+      emit_op(s, OP_for_await_of_next);
       /* get the result of the promise */
       emit_op(s, OP_await);
       /* unwrap the value and done values */
@@ -49308,6 +49367,22 @@ js_async_from_async_iterator_unwrap_func_create(LEPUSContext *ctx, BOOL done) {
                                 1, func_data);
 }
 
+/* Reject handler of the value wrapper promise: close the sync iterator and
+   forward the rejection reason. */
+QJS_STATIC LEPUSValue js_async_from_sync_iterator_close_wrap(
+    LEPUSContext *ctx, LEPUSValueConst this_val, int argc,
+    LEPUSValueConst *argv, int magic, LEPUSValue *func_data) {
+  LEPUS_Throw(ctx, LEPUS_DupValue(ctx, argv[0]));
+  JS_IteratorClose(ctx, func_data[0], TRUE);
+  return LEPUS_EXCEPTION;
+}
+
+QJS_STATIC LEPUSValue js_async_from_sync_iterator_close_wrap_func_create(
+    LEPUSContext *ctx, LEPUSValueConst sync_iter) {
+  return LEPUS_NewCFunctionData(ctx, js_async_from_sync_iterator_close_wrap, 1,
+                                0, 1, &sync_iter);
+}
+
 /* AsyncIteratorPrototype */
 
 static const LEPUSCFunctionListEntry js_async_iterator_proto_funcs[] = {
@@ -49401,11 +49476,13 @@ QJS_STATIC LEPUSValue js_async_from_sync_iterator_next(LEPUSContext *ctx,
         err =
             js_create_iterator_result(ctx, LEPUS_DupValue(ctx, argv[0]), TRUE);
         is_reject = 0;
-      } else {
-        err = LEPUS_DupValue(ctx, argv[0]);
-        is_reject = 1;
+        goto done_resolve;
       }
-      goto done_resolve;
+      /* no 'throw' method: close the sync iterator, then reject with a
+         TypeError */
+      if (JS_IteratorClose(ctx, s->sync_iter, FALSE)) goto reject;
+      LEPUS_ThrowTypeError(ctx, "iterator does not have a throw method");
+      goto reject;
     }
   }
   value = JS_IteratorNext2(ctx, s->sync_iter, method, 1, argv, &done);
@@ -49440,6 +49517,9 @@ QJS_STATIC LEPUSValue js_async_from_sync_iterator_next(LEPUSContext *ctx,
                                                (LEPUSValueConst *)&value, 0);
     if (LEPUS_IsException(value_wrapper_promise)) {
       LEPUS_FreeValue(ctx, value);
+      if (magic != GEN_MAGIC_RETURN && !done) {
+        JS_IteratorClose(ctx, s->sync_iter, TRUE);
+      }
       goto reject;
     }
 
@@ -49449,13 +49529,24 @@ QJS_STATIC LEPUSValue js_async_from_sync_iterator_next(LEPUSContext *ctx,
       LEPUS_FreeValue(ctx, value_wrapper_promise);
       goto fail;
     }
+    if (done || magic == GEN_MAGIC_RETURN) {
+      resolve_reject[1] = LEPUS_UNDEFINED;
+    } else {
+      resolve_reject[1] =
+          js_async_from_sync_iterator_close_wrap_func_create(ctx, s->sync_iter);
+      if (LEPUS_IsException(resolve_reject[1])) {
+        LEPUS_FreeValue(ctx, value_wrapper_promise);
+        LEPUS_FreeValue(ctx, resolve_reject[0]);
+        goto fail;
+      }
+    }
     LEPUS_FreeValue(ctx, value);
-    resolve_reject[1] = LEPUS_UNDEFINED;
 
     res = perform_promise_then(ctx, value_wrapper_promise,
                                (LEPUSValueConst *)resolve_reject,
                                (LEPUSValueConst *)resolving_funcs);
     LEPUS_FreeValue(ctx, resolve_reject[0]);
+    LEPUS_FreeValue(ctx, resolve_reject[1]);
     LEPUS_FreeValue(ctx, value_wrapper_promise);
     LEPUS_FreeValue(ctx, resolving_funcs[0]);
     LEPUS_FreeValue(ctx, resolving_funcs[1]);

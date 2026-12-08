@@ -583,12 +583,14 @@ DEFINE_BYTECODE_HANDLER(throw_var) {
 #define JS_THROW_VAR_UNINITIALIZED 2
 #define JS_THROW_ERROR_DELETE_SUPER 3
 #define JS_THROW_ERROR_ITERATOR_THROW 4
+#define JS_THROW_ERROR_INVALID_LVALUE_CALL 5
 
   son::node::Label var_ro(this);
   son::node::Label var_redecl(this);
   son::node::Label var_uninit(this);
   son::node::Label delete_super(this);
   son::node::Label iterator_throw(this);
+  son::node::Label invalid_lvalue_call(this);
   son::node::Label is_default(this);
   son::node::Label done(this);
 
@@ -601,6 +603,7 @@ DEFINE_BYTECODE_HANDLER(throw_var) {
       ->Case(JS_THROW_VAR_UNINITIALIZED, &var_uninit)
       ->Case(JS_THROW_ERROR_DELETE_SUPER, &delete_super)
       ->Case(JS_THROW_ERROR_ITERATOR_THROW, &iterator_throw)
+      ->Case(JS_THROW_ERROR_INVALID_LVALUE_CALL, &invalid_lvalue_call)
       ->Default(&is_default);
 
   Bind(&var_ro);
@@ -639,6 +642,14 @@ DEFINE_BYTECODE_HANDLER(throw_var) {
     CallRuntimeNoCheck(desc, ctx, message);
     Jump(&done);
   }
+  Bind(&invalid_lvalue_call);
+  {
+    // Annex B: call expression used as an assignment target
+    auto desc = son::node::CallDescriptors::LEPUS_ThrowReferenceError();
+    auto message = Message("invalid assignment left-hand side");
+    CallRuntimeNoCheck(desc, ctx, message);
+    Jump(&done);
+  }
   Bind(&is_default);
   {
     // "invalid throw var type %d";
@@ -655,6 +666,7 @@ DEFINE_BYTECODE_HANDLER(throw_var) {
 #undef JS_THROW_VAR_UNINITIALIZED
 #undef JS_THROW_ERROR_DELETE_SUPER
 #undef JS_THROW_ERROR_ITERATOR_THROW
+#undef JS_THROW_ERROR_INVALID_LVALUE_CALL
 }
 DEFINE_BYTECODE_HANDLER(eval) {
   // scope_idx = get_u16(pc) - 1;

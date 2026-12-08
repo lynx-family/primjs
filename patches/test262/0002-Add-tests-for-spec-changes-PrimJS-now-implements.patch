@@ -1,0 +1,2241 @@
+From 980432ad8540d9c5cc011d54d048822b21f90014 Mon Sep 17 00:00:00 2001
+From: zhangyuping <zhangyuping@tiktok.com>
+Date: Tue, 8 Dec 2026 09:06:48 -0500
+Subject: [PATCH] Add tests for spec changes PrimJS now implements
+
+Backport from upstream test262 main the tests for:
+- async-from-sync iterators closing the sync iterator (ecma262#2600)
+- AsyncGenerator.prototype.return with a broken promise (ecma262#2683)
+- Annex B call expression assignment targets (ecma262#3568)
+- Annex B HTMLCloseComment on the first line (ecma262#3244)
+
+throw-null.js and throw-undefined.js are replaced by their upstream
+versions, which expect the new behavior. As in upstream test262 commit
+609614febe, direct-callexpression-arguments.js and
+parenthesized-callexpression-arguments.js are replaced by tests that
+expect the early error only in strict code or for logical assignments.
+asyncHelpers.js is added for the new tests.
+---
+ harness/asyncHelpers.js                       | 105 ++++++++++++++++++
+ .../single-line-html-close-first-line-1.js    |  34 ++++++
+ .../single-line-html-close-first-line-2.js    |  34 ++++++
+ .../single-line-html-close-first-line-3.js    |  34 ++++++
+ .../callexpression-as-for-in-lhs.js           |  31 ++++++
+ .../callexpression-as-for-of-lhs.js           |  31 ++++++
+ .../callexpression-in-compound-assignment.js  |  38 +++++++
+ .../callexpression-in-postfix-update.js       |  31 ++++++
+ .../callexpression-in-prefix-update.js        |  31 ++++++
+ .../assignmenttargettype/callexpression.js    |  38 +++++++
+ ...cover-callexpression-and-asyncarrowhead.js |  41 +++++++
+ ...it-iterator-next-rejected-promise-close.js |  65 +++++++++++
+ .../for-await-next-rejected-promise-close.js  |  70 ++++++++++++
+ .../next/iterator-result-poisoned-wrapper.js  |  67 +++++++++++
+ .../next/next-result-poisoned-wrapper.js      |  72 ++++++++++++
+ ...ld-iterator-next-rejected-promise-close.js |  62 +++++++++++
+ .../next/yield-next-rejected-promise-close.js |  67 +++++++++++
+ .../iterator-result-rejected-promise-close.js |  83 ++++++++++++++
+ .../throw/throw-null.js                       |  30 ++---
+ .../throw/throw-result-poisoned-wrapper.js    |  90 +++++++++++++++
+ .../throw-undefined-get-return-undefined.js   |  73 ++++++++++++
+ .../throw/throw-undefined-poisoned-return.js  |  77 +++++++++++++
+ .../throw-undefined-return-not-object.js      |  80 +++++++++++++
+ .../throw/throw-undefined-return-object.js    |  74 ++++++++++++
+ .../throw/throw-undefined.js                  |  37 +++---
+ .../return-state-completed-broken-promise.js  |  66 +++++++++++
+ .../return-suspendedStart-broken-promise.js   |  54 +++++++++
+ ...suspendedYield-broken-promise-try-catch.js |  64 +++++++++++
+ .../direct-callexpression-arguments.js        |  20 ----
+ .../direct-callexpression-as-for-in-lhs.js    |  24 ++++
+ .../direct-callexpression-as-for-of-lhs.js    |  24 ++++
+ ...t-callexpression-in-compound-assignment.js |  24 ++++
+ ...ct-callexpression-in-logical-assignment.js |  24 ++++
+ ...direct-callexpression-in-postfix-update.js |  24 ++++
+ .../direct-callexpression-in-prefix-update.js |  24 ++++
+ .../direct-callexpression.js                  |  24 ++++
+ .../parenthesized-callexpression-arguments.js |  23 ----
+ ...d-callexpression-in-compound-assignment.js |  27 +++++
+ ...ed-callexpression-in-logical-assignment.js |  27 +++++
+ .../parenthesized-callexpression.js           |  27 +++++
+ 40 files changed, 1792 insertions(+), 79 deletions(-)
+ create mode 100644 harness/asyncHelpers.js
+ create mode 100644 test/annexB/language/comments/single-line-html-close-first-line-1.js
+ create mode 100644 test/annexB/language/comments/single-line-html-close-first-line-2.js
+ create mode 100644 test/annexB/language/comments/single-line-html-close-first-line-3.js
+ create mode 100644 test/annexB/language/expressions/assignmenttargettype/callexpression-as-for-in-lhs.js
+ create mode 100644 test/annexB/language/expressions/assignmenttargettype/callexpression-as-for-of-lhs.js
+ create mode 100644 test/annexB/language/expressions/assignmenttargettype/callexpression-in-compound-assignment.js
+ create mode 100644 test/annexB/language/expressions/assignmenttargettype/callexpression-in-postfix-update.js
+ create mode 100644 test/annexB/language/expressions/assignmenttargettype/callexpression-in-prefix-update.js
+ create mode 100644 test/annexB/language/expressions/assignmenttargettype/callexpression.js
+ create mode 100644 test/annexB/language/expressions/assignmenttargettype/cover-callexpression-and-asyncarrowhead.js
+ create mode 100644 test/built-ins/AsyncFromSyncIteratorPrototype/next/for-await-iterator-next-rejected-promise-close.js
+ create mode 100644 test/built-ins/AsyncFromSyncIteratorPrototype/next/for-await-next-rejected-promise-close.js
+ create mode 100644 test/built-ins/AsyncFromSyncIteratorPrototype/next/iterator-result-poisoned-wrapper.js
+ create mode 100644 test/built-ins/AsyncFromSyncIteratorPrototype/next/next-result-poisoned-wrapper.js
+ create mode 100644 test/built-ins/AsyncFromSyncIteratorPrototype/next/yield-iterator-next-rejected-promise-close.js
+ create mode 100644 test/built-ins/AsyncFromSyncIteratorPrototype/next/yield-next-rejected-promise-close.js
+ create mode 100644 test/built-ins/AsyncFromSyncIteratorPrototype/throw/iterator-result-rejected-promise-close.js
+ create mode 100644 test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-result-poisoned-wrapper.js
+ create mode 100644 test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-get-return-undefined.js
+ create mode 100644 test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-poisoned-return.js
+ create mode 100644 test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-return-not-object.js
+ create mode 100644 test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-return-object.js
+ create mode 100644 test/built-ins/AsyncGeneratorPrototype/return/return-state-completed-broken-promise.js
+ create mode 100644 test/built-ins/AsyncGeneratorPrototype/return/return-suspendedStart-broken-promise.js
+ create mode 100644 test/built-ins/AsyncGeneratorPrototype/return/return-suspendedYield-broken-promise-try-catch.js
+ delete mode 100644 test/language/expressions/assignmenttargettype/direct-callexpression-arguments.js
+ create mode 100644 test/language/expressions/assignmenttargettype/direct-callexpression-as-for-in-lhs.js
+ create mode 100644 test/language/expressions/assignmenttargettype/direct-callexpression-as-for-of-lhs.js
+ create mode 100644 test/language/expressions/assignmenttargettype/direct-callexpression-in-compound-assignment.js
+ create mode 100644 test/language/expressions/assignmenttargettype/direct-callexpression-in-logical-assignment.js
+ create mode 100644 test/language/expressions/assignmenttargettype/direct-callexpression-in-postfix-update.js
+ create mode 100644 test/language/expressions/assignmenttargettype/direct-callexpression-in-prefix-update.js
+ create mode 100644 test/language/expressions/assignmenttargettype/direct-callexpression.js
+ delete mode 100644 test/language/expressions/assignmenttargettype/parenthesized-callexpression-arguments.js
+ create mode 100644 test/language/expressions/assignmenttargettype/parenthesized-callexpression-in-compound-assignment.js
+ create mode 100644 test/language/expressions/assignmenttargettype/parenthesized-callexpression-in-logical-assignment.js
+ create mode 100644 test/language/expressions/assignmenttargettype/parenthesized-callexpression.js
+
+diff --git a/harness/asyncHelpers.js b/harness/asyncHelpers.js
+new file mode 100644
+index 0000000000..67b4c645b8
+--- /dev/null
++++ b/harness/asyncHelpers.js
+@@ -0,0 +1,105 @@
++// Copyright (C) 2022 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++/*---
++description: |
++    A collection of assertion and wrapper functions for testing asynchronous built-ins.
++defines: [asyncTest, assert.throwsAsync]
++---*/
++
++/**
++ * Defines the **sole** asynchronous test of a file.
++ * @see {@link ../rfcs/async-helpers.md} for background.
++ *
++ * @param {Function} testFunc a callback whose returned promise indicates test results
++ *   (fulfillment for success, rejection for failure)
++ * @returns {void}
++ */
++function asyncTest(testFunc) {
++  if (!Object.prototype.hasOwnProperty.call(globalThis, "$DONE")) {
++    throw new Test262Error("asyncTest called without async flag");
++  }
++  if (typeof testFunc !== "function") {
++    $DONE(new Test262Error("asyncTest called with non-function argument"));
++    return;
++  }
++  try {
++    testFunc().then(
++      function () {
++        $DONE();
++      },
++      function (error) {
++        $DONE(error);
++      }
++    );
++  } catch (syncError) {
++    $DONE(syncError);
++  }
++}
++
++/**
++ * Asserts that a callback asynchronously throws an instance of a particular
++ * error (i.e., returns a promise whose rejection value is an object referencing
++ * the constructor).
++ *
++ * @param {Function} expectedErrorConstructor the expected constructor of the
++ *   rejection value
++ * @param {Function} func the callback
++ * @param {string} [message] the prefix to use for failure messages
++ * @returns {Promise<void>} fulfills if the expected error is thrown,
++ *   otherwise rejects
++ */
++assert.throwsAsync = function (expectedErrorConstructor, func, message) {
++  return new Promise(function (resolve) {
++    var fail = function (detail) {
++      if (message === undefined) {
++        throw new Test262Error(detail);
++      }
++      throw new Test262Error(message + " " + detail);
++    };
++    if (typeof expectedErrorConstructor !== "function") {
++      fail("assert.throwsAsync called with an argument that is not an error constructor");
++    }
++    if (typeof func !== "function") {
++      fail("assert.throwsAsync called with an argument that is not a function");
++    }
++    var expectedName = expectedErrorConstructor.name;
++    var expectation = "Expected a " + expectedName + " to be thrown asynchronously";
++    var res;
++    try {
++      res = func();
++    } catch (thrown) {
++      fail(expectation + " but the function threw synchronously");
++    }
++    if (res === null || typeof res !== "object" || typeof res.then !== "function") {
++      fail(expectation + " but result was not a thenable");
++    }
++    var onResFulfilled, onResRejected;
++    var resSettlementP = new Promise(function (onFulfilled, onRejected) {
++      onResFulfilled = onFulfilled;
++      onResRejected = onRejected;
++    });
++    try {
++      res.then(onResFulfilled, onResRejected)
++    } catch (thrown) {
++      fail(expectation + " but .then threw synchronously");
++    }
++    resolve(resSettlementP.then(
++      function () {
++        fail(expectation + " but no exception was thrown at all");
++      },
++      function (thrown) {
++        var actualName;
++        if (thrown === null || typeof thrown !== "object") {
++          fail(expectation + " but thrown value was not an object");
++        } else if (thrown.constructor !== expectedErrorConstructor) {
++          actualName = thrown.constructor.name;
++          if (expectedName === actualName) {
++            fail(expectation +
++              " but got a different error constructor with the same name");
++          }
++          fail(expectation + " but got a " + actualName);
++        }
++      }
++    ));
++  });
++};
+diff --git a/test/annexB/language/comments/single-line-html-close-first-line-1.js b/test/annexB/language/comments/single-line-html-close-first-line-1.js
+new file mode 100644
+index 0000000000..f23d7da8b8
+--- /dev/null
++++ b/test/annexB/language/comments/single-line-html-close-first-line-1.js
+@@ -0,0 +1,34 @@
++--> a comment
++
++// Copyright (C) 2024 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++/*---
++esid: sec-html-like-comments
++description: >
++    A SingleLineHTMLCloseComment is allowed in the first line
++flags: [raw]
++info: |
++    InputElementHashbangOrRegExp ::
++      WhiteSpace
++      LineTerminator
++      Comment
++      CommonToken
++      HashbangComment
++      RegularExpressionLiteral
++      HTMLCloseComment
++
++    HTMLCloseComment ::
++      WhiteSpaceSequence[opt] SingleLineDelimitedCommentSequence[opt] --> SingleLineCommentChars[opt]
++negative:
++  phase: runtime
++  type: EvalError
++---*/
++
++// Because this test concerns the interpretation of non-executable character
++// sequences within ECMAScript source code, special care must be taken to
++// ensure that executable code is evaluated as expected.
++//
++// Express the intended behavior by intentionally throwing an error; this
++// guarantees that test runners will only consider the test "passing" if
++// executable sequences are correctly interpreted as such.
++throw new EvalError("This is not in a comment");
+diff --git a/test/annexB/language/comments/single-line-html-close-first-line-2.js b/test/annexB/language/comments/single-line-html-close-first-line-2.js
+new file mode 100644
+index 0000000000..3368a41f42
+--- /dev/null
++++ b/test/annexB/language/comments/single-line-html-close-first-line-2.js
+@@ -0,0 +1,34 @@
++   --> a comment
++
++// Copyright (C) 2024 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++/*---
++esid: sec-html-like-comments
++description: >
++    A SingleLineHTMLCloseComment is allowed in the first line when preceeded by spaces
++flags: [raw]
++info: |
++    InputElementHashbangOrRegExp ::
++      WhiteSpace
++      LineTerminator
++      Comment
++      CommonToken
++      HashbangComment
++      RegularExpressionLiteral
++      HTMLCloseComment
++
++    HTMLCloseComment ::
++      WhiteSpaceSequence[opt] SingleLineDelimitedCommentSequence[opt] --> SingleLineCommentChars[opt]
++negative:
++  phase: runtime
++  type: EvalError
++---*/
++
++// Because this test concerns the interpretation of non-executable character
++// sequences within ECMAScript source code, special care must be taken to
++// ensure that executable code is evaluated as expected.
++//
++// Express the intended behavior by intentionally throwing an error; this
++// guarantees that test runners will only consider the test "passing" if
++// executable sequences are correctly interpreted as such.
++throw new EvalError("This is not in a comment");
+diff --git a/test/annexB/language/comments/single-line-html-close-first-line-3.js b/test/annexB/language/comments/single-line-html-close-first-line-3.js
+new file mode 100644
+index 0000000000..0e582c110e
+--- /dev/null
++++ b/test/annexB/language/comments/single-line-html-close-first-line-3.js
+@@ -0,0 +1,34 @@
++/* a comment */ /*another comment*/--> a comment
++
++// Copyright (C) 2024 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++/*---
++esid: sec-html-like-comments
++description: >
++    A SingleLineHTMLCloseComment is allowed in the first line when preceeded by spaces and single-line block comments
++flags: [raw]
++info: |
++    InputElementHashbangOrRegExp ::
++      WhiteSpace
++      LineTerminator
++      Comment
++      CommonToken
++      HashbangComment
++      RegularExpressionLiteral
++      HTMLCloseComment
++
++    HTMLCloseComment ::
++      WhiteSpaceSequence[opt] SingleLineDelimitedCommentSequence[opt] --> SingleLineCommentChars[opt]
++negative:
++  phase: runtime
++  type: EvalError
++---*/
++
++// Because this test concerns the interpretation of non-executable character
++// sequences within ECMAScript source code, special care must be taken to
++// ensure that executable code is evaluated as expected.
++//
++// Express the intended behavior by intentionally throwing an error; this
++// guarantees that test runners will only consider the test "passing" if
++// executable sequences are correctly interpreted as such.
++throw new EvalError("This is not in a comment");
+diff --git a/test/annexB/language/expressions/assignmenttargettype/callexpression-as-for-in-lhs.js b/test/annexB/language/expressions/assignmenttargettype/callexpression-as-for-in-lhs.js
+new file mode 100644
+index 0000000000..b270ad2ecd
+--- /dev/null
++++ b/test/annexB/language/expressions/assignmenttargettype/callexpression-as-for-in-lhs.js
+@@ -0,0 +1,31 @@
++// Copyright (C) 2025 Sony Interactive Entertainment Inc. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-runtime-errors-for-function-call-assignment-targets
++description: Function call as for-in LHS is a runtime ReferenceError
++info: |
++  CallExpression :
++    CoverCallExpressionAndAsyncArrowHead
++    CallExpression Arguments
++  1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++     a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++  2. Return ~invalid~.
++flags: [noStrict]
++---*/
++
++var fCalled = false;
++var fValueOfCalled = false;
++function f() {
++  fCalled = true;
++  return {
++    valueOf() { fValueOfCalled = true; return 1; }
++  };
++}
++
++assert.throws(ReferenceError, function() {
++  for (f() in [1]) {}
++});
++
++assert(fCalled);
++assert(!fValueOfCalled);
+diff --git a/test/annexB/language/expressions/assignmenttargettype/callexpression-as-for-of-lhs.js b/test/annexB/language/expressions/assignmenttargettype/callexpression-as-for-of-lhs.js
+new file mode 100644
+index 0000000000..78394a0b47
+--- /dev/null
++++ b/test/annexB/language/expressions/assignmenttargettype/callexpression-as-for-of-lhs.js
+@@ -0,0 +1,31 @@
++// Copyright (C) 2025 Sony Interactive Entertainment Inc. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-runtime-errors-for-function-call-assignment-targets
++description: Function call as for-of LHS is a runtime ReferenceError
++info: |
++  CallExpression :
++    CoverCallExpressionAndAsyncArrowHead
++    CallExpression Arguments
++  1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++     a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++  2. Return ~invalid~.
++flags: [noStrict]
++---*/
++
++var fCalled = false;
++var fValueOfCalled = false;
++function f() {
++  fCalled = true;
++  return {
++    valueOf() { fValueOfCalled = true; return 1; }
++  };
++}
++
++assert.throws(ReferenceError, function() {
++  for (f() of [1]) {}
++});
++
++assert(fCalled);
++assert(!fValueOfCalled);
+diff --git a/test/annexB/language/expressions/assignmenttargettype/callexpression-in-compound-assignment.js b/test/annexB/language/expressions/assignmenttargettype/callexpression-in-compound-assignment.js
+new file mode 100644
+index 0000000000..b526300c90
+--- /dev/null
++++ b/test/annexB/language/expressions/assignmenttargettype/callexpression-in-compound-assignment.js
+@@ -0,0 +1,38 @@
++// Copyright (C) 2025 Sony Interactive Entertainment Inc. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-runtime-errors-for-function-call-assignment-targets
++description: Function call LHS in compound assignment is a runtime ReferenceError
++info: |
++  CallExpression :
++    CoverCallExpressionAndAsyncArrowHead
++    CallExpression Arguments
++  1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++     a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++  2. Return ~invalid~.
++flags: [noStrict]
++---*/
++
++var fCalled = false;
++var fValueOfCalled = false;
++function f() {
++  fCalled = true;
++  return {
++    valueOf() { fValueOfCalled = true; return 1; }
++  };
++}
++
++var gCalled = false;
++function g() {
++  gCalled = true;
++  return 1;
++}
++
++assert.throws(ReferenceError, function() {
++  f() += g();
++});
++
++assert(fCalled);
++assert(!fValueOfCalled);
++assert(!gCalled);
+diff --git a/test/annexB/language/expressions/assignmenttargettype/callexpression-in-postfix-update.js b/test/annexB/language/expressions/assignmenttargettype/callexpression-in-postfix-update.js
+new file mode 100644
+index 0000000000..a108c6d382
+--- /dev/null
++++ b/test/annexB/language/expressions/assignmenttargettype/callexpression-in-postfix-update.js
+@@ -0,0 +1,31 @@
++// Copyright (C) 2025 Sony Interactive Entertainment Inc. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-runtime-errors-for-function-call-assignment-targets
++description: Function call in postfix update expression is a runtime ReferenceError
++info: |
++  CallExpression :
++    CoverCallExpressionAndAsyncArrowHead
++    CallExpression Arguments
++  1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++     a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++  2. Return ~invalid~.
++flags: [noStrict]
++---*/
++
++var fCalled = false;
++var fValueOfCalled = false;
++function f() {
++  fCalled = true;
++  return {
++    valueOf() { fValueOfCalled = true; return 1; }
++  };
++}
++
++assert.throws(ReferenceError, function() {
++  f()++;
++});
++
++assert(fCalled);
++assert(!fValueOfCalled);
+diff --git a/test/annexB/language/expressions/assignmenttargettype/callexpression-in-prefix-update.js b/test/annexB/language/expressions/assignmenttargettype/callexpression-in-prefix-update.js
+new file mode 100644
+index 0000000000..9a4fd71aec
+--- /dev/null
++++ b/test/annexB/language/expressions/assignmenttargettype/callexpression-in-prefix-update.js
+@@ -0,0 +1,31 @@
++// Copyright (C) 2025 Sony Interactive Entertainment Inc. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-runtime-errors-for-function-call-assignment-targets
++description: Function call in prefix update expression is a runtime ReferenceError
++info: |
++  CallExpression :
++    CoverCallExpressionAndAsyncArrowHead
++    CallExpression Arguments
++  1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++     a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++  2. Return ~invalid~.
++flags: [noStrict]
++---*/
++
++var fCalled = false;
++var fValueOfCalled = false;
++function f() {
++  fCalled = true;
++  return {
++    valueOf() { fValueOfCalled = true; return 1; }
++  };
++}
++
++assert.throws(ReferenceError, function() {
++  ++f();
++});
++
++assert(fCalled);
++assert(!fValueOfCalled);
+diff --git a/test/annexB/language/expressions/assignmenttargettype/callexpression.js b/test/annexB/language/expressions/assignmenttargettype/callexpression.js
+new file mode 100644
+index 0000000000..1df257ffec
+--- /dev/null
++++ b/test/annexB/language/expressions/assignmenttargettype/callexpression.js
+@@ -0,0 +1,38 @@
++// Copyright (C) 2025 Sony Interactive Entertainment Inc. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-runtime-errors-for-function-call-assignment-targets
++description: Function call LHS in `=` assignment is a runtime ReferenceError
++info: |
++  CallExpression :
++    CoverCallExpressionAndAsyncArrowHead
++    CallExpression Arguments
++  1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++     a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++  2. Return ~invalid~.
++flags: [noStrict]
++---*/
++
++var fCalled = false;
++var fValueOfCalled = false;
++function f() {
++  fCalled = true;
++  return {
++    valueOf() { fValueOfCalled = true; return 1; }
++  };
++}
++
++var gCalled = false;
++function g() {
++  gCalled = true;
++  return 1;
++}
++
++assert.throws(ReferenceError, function() {
++  f() = g();
++});
++
++assert(fCalled);
++assert(!fValueOfCalled);
++assert(!gCalled);
+diff --git a/test/annexB/language/expressions/assignmenttargettype/cover-callexpression-and-asyncarrowhead.js b/test/annexB/language/expressions/assignmenttargettype/cover-callexpression-and-asyncarrowhead.js
+new file mode 100644
+index 0000000000..ae7915b4dd
+--- /dev/null
++++ b/test/annexB/language/expressions/assignmenttargettype/cover-callexpression-and-asyncarrowhead.js
+@@ -0,0 +1,41 @@
++// Copyright (C) 2025 Sony Interactive Entertainment Inc. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-runtime-errors-for-function-call-assignment-targets
++description: Function call assignment target is still a runtime ReferenceError when the function is named `async`
++info: |
++  CallExpression :
++    CoverCallExpressionAndAsyncArrowHead
++    CallExpression Arguments
++  1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++     a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++  2. Return ~invalid~.
++flags: [noStrict]
++---*/
++
++function async() {}
++
++assert.throws(ReferenceError, function() {
++  async() = 1;
++});
++
++assert.throws(ReferenceError, function() {
++  async() += 1;
++});
++
++assert.throws(ReferenceError, function() {
++  async()++;
++});
++
++assert.throws(ReferenceError, function() {
++  ++async();
++});
++
++assert.throws(ReferenceError, function() {
++  for (async() in [1]) {}
++});
++
++assert.throws(ReferenceError, function() {
++  for (async() of [1]) {}
++});
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/next/for-await-iterator-next-rejected-promise-close.js b/test/built-ins/AsyncFromSyncIteratorPrototype/next/for-await-iterator-next-rejected-promise-close.js
+new file mode 100644
+index 0000000000..2f736d00d9
+--- /dev/null
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/next/for-await-iterator-next-rejected-promise-close.js
+@@ -0,0 +1,65 @@
++// Copyright (C) 2024 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-%asyncfromsynciteratorprototype%.next
++description: next() will reject promise if resolving result promise abrupt completes.
++info: |
++  %AsyncFromSyncIteratorPrototype%.next ( value )
++  ...
++  3. Let promiseCapability be ! NewPromiseCapability(%Promise%).
++  4. Let syncIteratorRecord be O.[[SyncIteratorRecord]].
++  5. If value is present, then
++    ...
++  6. Else,
++    a. Let result be IteratorNext(syncIteratorRecord).
++  7. IfAbruptRejectPromise(result, promiseCapability).
++  8. Return ! AsyncFromSyncIteratorContinuation(result, promiseCapability, syncIteratorRecord, true).
++
++  AsyncFromSyncIteratorContinuation ( result, promiseCapability, syncIteratorRecord, closeOnRejection )
++  1. Let done be IteratorComplete(result).
++  2. IfAbruptRejectPromise(done, promiseCapability).
++  3. Let value be IteratorValue(result).
++  4. IfAbruptRejectPromise(value, promiseCapability).
++  5. Let valueWrapper be PromiseResolve(%Promise%, value).
++  6. If valueWrapper is an abrupt completion, done is false, and closeOnRejection is true, then
++    a. Set valueWrapper to IteratorClose(syncIteratorRecord, valueWrapper).
++  ...
++  12. If done is true, or if closeOnRejection is false, then
++    ...
++  13. Else,
++    a. Let closeIterator be a new Abstract Closure with parameters (error) that captures syncIteratorRecord and performs the following steps when called:
++        i. Return ? IteratorClose(syncIteratorRecord, ThrowCompletion(error)).
++    b. Let onRejected be CreateBuiltinFunction(closeIterator, 1, "", « »).
++    c. NOTE: onRejected is used to close the Iterator when the "value" property of an IteratorResult object it yields is a rejected promise.
++  14. Perform PerformPromiseThen(valueWrapper, onFulfilled, onRejected, promiseCapability).
++  15. Return promiseCapability.[[Promise]].
++
++
++flags: [async]
++features: [async-iteration]
++includes: [asyncHelpers.js]
++---*/
++
++var finallyCount = 0;
++var caught = false;
++
++function* iterator() {
++  try {
++    yield Promise.reject("reject");
++  } finally {
++    finallyCount += 1;
++  }
++}
++
++asyncTest(async () => {
++  try {
++    for await (const x of iterator());
++  } catch (e) {
++    caught = true;
++    assert.sameValue(e, "reject");
++  }
++
++  assert.sameValue(finallyCount, 1);
++  assert(caught);
++});
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/next/for-await-next-rejected-promise-close.js b/test/built-ins/AsyncFromSyncIteratorPrototype/next/for-await-next-rejected-promise-close.js
+new file mode 100644
+index 0000000000..183359112f
+--- /dev/null
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/next/for-await-next-rejected-promise-close.js
+@@ -0,0 +1,70 @@
++// Copyright (C) 2024 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-%asyncfromsynciteratorprototype%.next
++description: next() will reject promise if resolving result promise abrupt completes.
++info: |
++  %AsyncFromSyncIteratorPrototype%.next ( value )
++  ...
++  3. Let promiseCapability be ! NewPromiseCapability(%Promise%).
++  4. Let syncIteratorRecord be O.[[SyncIteratorRecord]].
++  5. If value is present, then
++    ...
++  6. Else,
++    a. Let result be IteratorNext(syncIteratorRecord).
++  7. IfAbruptRejectPromise(result, promiseCapability).
++  8. Return ! AsyncFromSyncIteratorContinuation(result, promiseCapability, syncIteratorRecord, true).
++
++  AsyncFromSyncIteratorContinuation ( result, promiseCapability, syncIteratorRecord, closeOnRejection )
++  1. Let done be IteratorComplete(result).
++  2. IfAbruptRejectPromise(done, promiseCapability).
++  3. Let value be IteratorValue(result).
++  4. IfAbruptRejectPromise(value, promiseCapability).
++  5. Let valueWrapper be PromiseResolve(%Promise%, value).
++  6. If valueWrapper is an abrupt completion, done is false, and closeOnRejection is true, then
++    a. Set valueWrapper to IteratorClose(syncIteratorRecord, valueWrapper).
++  ...
++  12. If done is true, or if closeOnRejection is false, then
++    ...
++  13. Else,
++    a. Let closeIterator be a new Abstract Closure with parameters (error) that captures syncIteratorRecord and performs the following steps when called:
++        i. Return ? IteratorClose(syncIteratorRecord, ThrowCompletion(error)).
++    b. Let onRejected be CreateBuiltinFunction(closeIterator, 1, "", « »).
++    c. NOTE: onRejected is used to close the Iterator when the "value" property of an IteratorResult object it yields is a rejected promise.
++  14. Perform PerformPromiseThen(valueWrapper, onFulfilled, onRejected, promiseCapability).
++  15. Return promiseCapability.[[Promise]].
++
++
++flags: [async]
++features: [async-iteration]
++includes: [asyncHelpers.js]
++---*/
++
++var returnCount = 0;
++var caught = false;
++
++const syncIterator = {
++  [Symbol.iterator]() {
++    return {
++      next() {
++        return { value: Promise.reject("reject"), done: false };
++      },
++      return() {
++        returnCount += 1;
++      }
++    };
++  }
++}
++
++asyncTest(async () => {
++  try {
++    for await (let _ of syncIterator);
++  } catch (e) {
++    caught = true;
++    assert.sameValue(e, "reject");
++  }
++
++  assert.sameValue(returnCount, 1);
++  assert(caught);
++});
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/next/iterator-result-poisoned-wrapper.js b/test/built-ins/AsyncFromSyncIteratorPrototype/next/iterator-result-poisoned-wrapper.js
+new file mode 100644
+index 0000000000..7e424442b3
+--- /dev/null
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/next/iterator-result-poisoned-wrapper.js
+@@ -0,0 +1,67 @@
++// Copyright (C) 2023 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-%asyncfromsynciteratorprototype%.next
++description: next() will reject promise if resolving result promise abrupt completes.
++info: |
++  %AsyncFromSyncIteratorPrototype%.next ( value )
++  ...
++  3. Let promiseCapability be ! NewPromiseCapability(%Promise%).
++  4. Let syncIteratorRecord be O.[[SyncIteratorRecord]].
++  5. If value is present, then
++    ...
++  6. Else,
++    a. Let result be IteratorNext(syncIteratorRecord).
++  7. IfAbruptRejectPromise(result, promiseCapability).
++  8. Return ! AsyncFromSyncIteratorContinuation(result, promiseCapability, syncIteratorRecord, true).
++
++  AsyncFromSyncIteratorContinuation ( result, promiseCapability, syncIteratorRecord, closeOnRejection )
++  1. Let done be IteratorComplete(result).
++  2. IfAbruptRejectPromise(done, promiseCapability).
++  3. Let value be IteratorValue(result).
++  4. IfAbruptRejectPromise(value, promiseCapability).
++  5. Let valueWrapper be PromiseResolve(%Promise%, value).
++  6. If valueWrapper is an abrupt completion, done is false, and closeOnRejection is true, then
++    a. Set valueWrapper to IteratorClose(syncIteratorRecord, valueWrapper).
++  7. IfAbruptRejectPromise(valueWrapper, promiseCapability).
++  ...
++
++  IfAbruptRejectPromise ( value, capability )
++  1. Assert: value is a Completion Record.
++  2. If value is an abrupt completion, then
++    a. Perform ? Call(capability.[[Reject]], undefined, « value.[[Value]] »).
++    b. Return capability.[[Promise]].
++  ...
++
++flags: [async]
++features: [async-iteration]
++includes: [asyncHelpers.js]
++---*/
++
++var finallyCount = 0;
++function CatchError() {}
++var thrownError = new CatchError();
++
++function* gen() {
++  try {
++    const p = Promise.resolve('FAIL');
++    Object.defineProperty(p, 'constructor', {
++      get() {
++        throw thrownError;
++      }
++    });
++    yield p;
++  } finally {
++    finallyCount += 1;
++  }
++}
++
++async function* iter() {
++  yield* gen();
++}
++
++asyncTest(async function () {
++  await assert.throwsAsync(CatchError, async () => iter().next(), "Promise should be rejected");
++  assert.sameValue(finallyCount, 1, 'iterator closed properly');
++})
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/next/next-result-poisoned-wrapper.js b/test/built-ins/AsyncFromSyncIteratorPrototype/next/next-result-poisoned-wrapper.js
+new file mode 100644
+index 0000000000..1016d00640
+--- /dev/null
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/next/next-result-poisoned-wrapper.js
+@@ -0,0 +1,72 @@
++// Copyright (C) 2023 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-%asyncfromsynciteratorprototype%.next
++description: next() will reject promise if resolving result promise abrupt completes.
++info: |
++  %AsyncFromSyncIteratorPrototype%.next ( value )
++  ...
++  3. Let promiseCapability be ! NewPromiseCapability(%Promise%).
++  4. Let syncIteratorRecord be O.[[SyncIteratorRecord]].
++  5. If value is present, then
++    ...
++  6. Else,
++    a. Let result be IteratorNext(syncIteratorRecord).
++  7. IfAbruptRejectPromise(result, promiseCapability).
++  8. Return ! AsyncFromSyncIteratorContinuation(result, promiseCapability, syncIteratorRecord, true).
++
++  AsyncFromSyncIteratorContinuation ( result, promiseCapability, syncIteratorRecord, closeOnRejection )
++  1. Let done be IteratorComplete(result).
++  2. IfAbruptRejectPromise(done, promiseCapability).
++  3. Let value be IteratorValue(result).
++  4. IfAbruptRejectPromise(value, promiseCapability).
++  5. Let valueWrapper be PromiseResolve(%Promise%, value).
++  6. If valueWrapper is an abrupt completion, done is false, and closeOnRejection is true, then
++    a. Set valueWrapper to IteratorClose(syncIteratorRecord, valueWrapper).
++  7. IfAbruptRejectPromise(valueWrapper, promiseCapability).
++  ...
++
++  IfAbruptRejectPromise ( value, capability )
++  1. Assert: value is a Completion Record.
++  2. If value is an abrupt completion, then
++    a. Perform ? Call(capability.[[Reject]], undefined, « value.[[Value]] »).
++    b. Return capability.[[Promise]].
++  ...
++
++flags: [async]
++features: [async-iteration]
++includes: [asyncHelpers.js]
++---*/
++
++var returnCount = 0;
++function CatchError() {}
++var thrownError = new CatchError();
++
++const obj = {
++  [Symbol.iterator]() {
++    return {
++      next() {
++        const p = Promise.resolve('FAIL');
++        Object.defineProperty(p, 'constructor', {
++          get() {
++            throw thrownError;
++          }
++        });
++        return { value: p, done: false };
++      },
++      return() {
++        returnCount += 1;
++      }
++    };
++  }
++};
++
++async function* iter() {
++  yield* obj;
++}
++
++asyncTest(async function () {
++  await assert.throwsAsync(CatchError, async () => iter().next(), "Promise should be rejected");
++  assert.sameValue(returnCount, 1, 'iterator closed properly');
++})
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/next/yield-iterator-next-rejected-promise-close.js b/test/built-ins/AsyncFromSyncIteratorPrototype/next/yield-iterator-next-rejected-promise-close.js
+new file mode 100644
+index 0000000000..2b8bb769cb
+--- /dev/null
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/next/yield-iterator-next-rejected-promise-close.js
+@@ -0,0 +1,62 @@
++// Copyright (C) 2024 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-%asyncfromsynciteratorprototype%.next
++description: next() will reject promise if resolving result promise abrupt completes.
++info: |
++  %AsyncFromSyncIteratorPrototype%.next ( value )
++  ...
++  3. Let promiseCapability be ! NewPromiseCapability(%Promise%).
++  4. Let syncIteratorRecord be O.[[SyncIteratorRecord]].
++  5. If value is present, then
++    ...
++  6. Else,
++    a. Let result be IteratorNext(syncIteratorRecord).
++  7. IfAbruptRejectPromise(result, promiseCapability).
++  8. Return ! AsyncFromSyncIteratorContinuation(result, promiseCapability, syncIteratorRecord, true).
++
++  AsyncFromSyncIteratorContinuation ( result, promiseCapability, syncIteratorRecord, closeOnRejection )
++  1. Let done be IteratorComplete(result).
++  2. IfAbruptRejectPromise(done, promiseCapability).
++  3. Let value be IteratorValue(result).
++  4. IfAbruptRejectPromise(value, promiseCapability).
++  5. Let valueWrapper be PromiseResolve(%Promise%, value).
++  6. If valueWrapper is an abrupt completion, done is false, and closeOnRejection is true, then
++    a. Set valueWrapper to IteratorClose(syncIteratorRecord, valueWrapper).
++  ...
++  12. If done is true, or if closeOnRejection is false, then
++    ...
++  13. Else,
++    a. Let closeIterator be a new Abstract Closure with parameters (error) that captures syncIteratorRecord and performs the following steps when called:
++        i. Return ? IteratorClose(syncIteratorRecord, ThrowCompletion(error)).
++    b. Let onRejected be CreateBuiltinFunction(closeIterator, 1, "", « »).
++    c. NOTE: onRejected is used to close the Iterator when the "value" property of an IteratorResult object it yields is a rejected promise.
++  14. Perform PerformPromiseThen(valueWrapper, onFulfilled, onRejected, promiseCapability).
++  15. Return promiseCapability.[[Promise]].
++
++
++flags: [async]
++features: [async-iteration]
++includes: [asyncHelpers.js]
++---*/
++
++var finallyCount = 0;
++function Reject() {}
++
++function* iterator() {
++  try {
++    yield Promise.reject(new Reject());
++  } finally {
++    finallyCount += 1;
++  }
++}
++
++async function* asyncIterator() {
++  yield* iterator()
++}
++
++asyncTest(async () => {
++  await assert.throwsAsync(Reject, async () => asyncIterator().next(), "Promise should be rejected");
++  assert.sameValue(finallyCount, 1);
++});
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/next/yield-next-rejected-promise-close.js b/test/built-ins/AsyncFromSyncIteratorPrototype/next/yield-next-rejected-promise-close.js
+new file mode 100644
+index 0000000000..1143cb62b9
+--- /dev/null
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/next/yield-next-rejected-promise-close.js
+@@ -0,0 +1,67 @@
++// Copyright (C) 2024 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-%asyncfromsynciteratorprototype%.next
++description: next() will reject promise if resolving result promise abrupt completes.
++info: |
++  %AsyncFromSyncIteratorPrototype%.next ( value )
++  ...
++  3. Let promiseCapability be ! NewPromiseCapability(%Promise%).
++  4. Let syncIteratorRecord be O.[[SyncIteratorRecord]].
++  5. If value is present, then
++    ...
++  6. Else,
++    a. Let result be IteratorNext(syncIteratorRecord).
++  7. IfAbruptRejectPromise(result, promiseCapability).
++  8. Return ! AsyncFromSyncIteratorContinuation(result, promiseCapability, syncIteratorRecord, true).
++
++  AsyncFromSyncIteratorContinuation ( result, promiseCapability, syncIteratorRecord, closeOnRejection )
++  1. Let done be IteratorComplete(result).
++  2. IfAbruptRejectPromise(done, promiseCapability).
++  3. Let value be IteratorValue(result).
++  4. IfAbruptRejectPromise(value, promiseCapability).
++  5. Let valueWrapper be PromiseResolve(%Promise%, value).
++  6. If valueWrapper is an abrupt completion, done is false, and closeOnRejection is true, then
++    a. Set valueWrapper to IteratorClose(syncIteratorRecord, valueWrapper).
++  ...
++  12. If done is true, or if closeOnRejection is false, then
++    ...
++  13. Else,
++    a. Let closeIterator be a new Abstract Closure with parameters (error) that captures syncIteratorRecord and performs the following steps when called:
++        i. Return ? IteratorClose(syncIteratorRecord, ThrowCompletion(error)).
++    b. Let onRejected be CreateBuiltinFunction(closeIterator, 1, "", « »).
++    c. NOTE: onRejected is used to close the Iterator when the "value" property of an IteratorResult object it yields is a rejected promise.
++  14. Perform PerformPromiseThen(valueWrapper, onFulfilled, onRejected, promiseCapability).
++  15. Return promiseCapability.[[Promise]].
++
++
++flags: [async]
++features: [async-iteration]
++includes: [asyncHelpers.js]
++---*/
++
++var returnCount = 0;
++function Reject() {}
++
++const syncIterator = {
++  [Symbol.iterator]() {
++    return {
++      next() {
++        return { value: Promise.reject(new Reject()), done: false };
++      },
++      return() {
++        returnCount += 1;
++      }
++    };
++  }
++}
++
++async function* asyncIterator() {
++  yield* syncIterator;
++}
++
++asyncTest(async () => {
++  await assert.throwsAsync(Reject, async () => asyncIterator().next(), "Promise should be rejected");
++  assert.sameValue(returnCount, 1);
++});
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/throw/iterator-result-rejected-promise-close.js b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/iterator-result-rejected-promise-close.js
+new file mode 100644
+index 0000000000..bbb15ff309
+--- /dev/null
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/iterator-result-rejected-promise-close.js
+@@ -0,0 +1,83 @@
++// Copyright (C) 2024 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-%asyncfromsynciteratorprototype%.throw
++description: throw() will reject promise if resolving result promise abrupt completes.
++info: |
++  %AsyncFromSyncIteratorPrototype%.throw ( value )
++  ...
++  3. Let promiseCapability be ! NewPromiseCapability(%Promise%).
++  4. Let syncIteratorRecord be O.[[SyncIteratorRecord]].
++  5. Let syncIterator be syncIteratorRecord.[[Iterator]].
++  6. Let throw be GetMethod(syncIterator, "throw").
++  ...
++  9. If value is present, then
++    ...
++  10. Else,
++    a. Let result be Call(throw,syncIterator).
++  ...
++  13. Return ! AsyncFromSyncIteratorContinuation(result, promiseCapability, syncIteratorRecord, true).
++
++  AsyncFromSyncIteratorContinuation ( result, promiseCapability, syncIteratorRecord, closeOnRejection )
++  1. Let done be IteratorComplete(result).
++  2. IfAbruptRejectPromise(done, promiseCapability).
++  3. Let value be IteratorValue(result).
++  4. IfAbruptRejectPromise(value, promiseCapability).
++  5. Let valueWrapper be PromiseResolve(%Promise%, value).
++  6. If valueWrapper is an abrupt completion, done is false, and closeOnRejection is true, then
++    a. Set valueWrapper to IteratorClose(syncIteratorRecord, valueWrapper).
++  ...
++  12. If done is true, or if closeOnRejection is false, then
++    ...
++  13. Else,
++    a. Let closeIterator be a new Abstract Closure with parameters (error) that captures syncIteratorRecord and performs the following steps when called:
++        i. Return ? IteratorClose(syncIteratorRecord, ThrowCompletion(error)).
++    b. Let onRejected be CreateBuiltinFunction(closeIterator, 1, "", « »).
++    c. NOTE: onRejected is used to close the Iterator when the "value" property of an IteratorResult object it yields is a rejected promise.
++  14. Perform PerformPromiseThen(valueWrapper, onFulfilled, onRejected, promiseCapability).
++  15. Return promiseCapability.[[Promise]].
++
++flags: [async]
++features: [async-iteration]
++includes: [asyncHelpers.js]
++---*/
++
++var returnCount = 0;
++function Reject() {}
++
++var obj = {
++  [Symbol.iterator]() {
++    return {
++      next() {
++        return { value: 1, done: false };
++      },
++      throw() {
++        return {
++          value: Promise.reject(new Reject()),
++          done: false
++        };
++      },
++      return() {
++        returnCount += 1;
++      }
++    };
++  }
++};
++
++async function* asyncg() {
++  return yield* obj;
++}
++
++let iter = asyncg();
++
++asyncTest(async function () {
++  await assert.throwsAsync(Reject, async () => {
++    await iter.next();
++    return iter.throw();
++  }, "Promise should be rejected");
++  assert.sameValue(returnCount, 1);
++  const result = await iter.next();
++  assert(result.done, "the iterator is completed");
++  assert.sameValue(result.value, undefined, "value is undefined");
++})
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-null.js b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-null.js
+index 116282f015..c1bc90d81b 100644
+--- a/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-null.js
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-null.js
+@@ -10,11 +10,12 @@ info: |
+   %AsyncFromSyncIteratorPrototype%.throw ( value )
+ 
+   [...]
+-  5. Let throw be GetMethod(syncIterator, "throw").
++  6. Let throw be GetMethod(syncIterator, "throw").
+   [...]
+-  7. If throw is undefined, then
+-    a. Perform ! Call(promiseCapability.[[Reject]], undefined, « value »).
+-    b. Return promiseCapability.[[Promise]].
++  8. If throw is undefined, then
++    ...
++    g. Perform ! Call(promiseCapability.[[Reject]], undefined, « a newly created TypeError object »).
++    h. Return promiseCapability.[[Promise]].
+ 
+   GetMethod ( V, P )
+ 
+@@ -23,6 +24,7 @@ info: |
+   3. If func is either undefined or null, return undefined.
+ flags: [async]
+ features: [async-iteration]
++includes: [asyncHelpers.js]
+ ---*/
+ 
+ var throwGets = 0;
+@@ -46,14 +48,12 @@ async function* asyncGenerator() {
+ var asyncIterator = asyncGenerator();
+ var thrownError = { name: "err" };
+ 
+-asyncIterator.next().then(function() {
+-  return asyncIterator.throw(thrownError);
+-}).then(function(result) {
+-  throw new Test262Error("Promise should be rejected, got: " + result.value);
+-}, function(err) {
+-  assert.sameValue(err, thrownError);
+-  return asyncIterator.next().then(function(result) {
+-    assert.sameValue(result.value, undefined);
+-    assert.sameValue(result.done, true);
+-  });
+-}).then($DONE, $DONE);
++asyncTest(async function () {
++  await assert.throwsAsync(TypeError, async () => {
++    await asyncIterator.next();
++    return asyncIterator.throw(thrownError);
++  }, "Promise should be rejected");
++  const result = await asyncIterator.next();
++  assert(result.done, "the iterator is completed");
++  assert.sameValue(result.value, undefined, "value is undefined");
++})
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-result-poisoned-wrapper.js b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-result-poisoned-wrapper.js
+new file mode 100644
+index 0000000000..d7ab9518c3
+--- /dev/null
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-result-poisoned-wrapper.js
+@@ -0,0 +1,90 @@
++// Copyright (C) 2023 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-%asyncfromsynciteratorprototype%.throw
++description: throw() will reject promise if resolving result promise abrupt completes.
++info: |
++  %AsyncFromSyncIteratorPrototype%.throw ( value )
++  ...
++  3. Let promiseCapability be ! NewPromiseCapability(%Promise%).
++  4. Let syncIteratorRecord be O.[[SyncIteratorRecord]].
++  5. Let syncIterator be syncIteratorRecord.[[Iterator]].
++  6. Let throw be GetMethod(syncIterator, "throw").
++  7. IfAbruptRejectPromise(throw, promiseCapability).
++  8. If throw is undefined, then
++    ...
++  9. If value is present, then
++    ...
++  10. Else,
++    a. Let result be Call(throw, syncIterator).
++  ...
++  13. Return ! AsyncFromSyncIteratorContinuation(result, promiseCapability, syncIteratorRecord, true).
++
++  AsyncFromSyncIteratorContinuation ( result, promiseCapability, syncIteratorRecord, closeOnRejection )
++  1. Let done be IteratorComplete(result).
++  2. IfAbruptRejectPromise(done, promiseCapability).
++  3. Let value be IteratorValue(result).
++  4. IfAbruptRejectPromise(value, promiseCapability).
++  5. Let valueWrapper be PromiseResolve(%Promise%, value).
++  6. If valueWrapper is an abrupt completion, done is false, and closeOnRejection is true, then
++    a. Set valueWrapper to IteratorClose(syncIteratorRecord, valueWrapper).
++  7. IfAbruptRejectPromise(valueWrapper, promiseCapability).
++  ...
++
++  IfAbruptRejectPromise ( value, capability )
++  1. Assert: value is a Completion Record.
++  2. If value is an abrupt completion, then
++    a. Perform ? Call(capability.[[Reject]], undefined, « value.[[Value]] »).
++    b. Return capability.[[Promise]].
++  ...
++
++flags: [async]
++features: [async-iteration]
++includes: [asyncHelpers.js]
++---*/
++
++var returnCount = 0;
++function CatchError() {}
++var thrownError = new CatchError();
++var uncaughtError = new Error("Don't catch me");
++
++const obj = {
++  [Symbol.iterator]() {
++    return {
++      next() {
++        return { value: 1, done: false };
++      },
++      throw() {
++        const p = Promise.resolve('FAIL');
++        Object.defineProperty(p, 'constructor', {
++          get() {
++            throw thrownError;
++          }
++        });
++        return { value: p, done: false };
++      },
++      return() {
++        returnCount += 1;
++        return { value: undefined, done: true };
++      }
++    };
++  }
++};
++
++async function* asyncg() {
++  return yield* obj;
++}
++
++let iter = asyncg();
++
++asyncTest(async function () {
++  await assert.throwsAsync(CatchError, async () => {
++    await iter.next();
++    return iter.throw(uncaughtError);
++  }, "Promise should be rejected");
++  assert.sameValue(returnCount, 1, 'iterator closed properly');
++  const result = await iter.next();
++  assert(result.done, "the iterator is completed");
++  assert.sameValue(result.value, undefined, "value is undefined");
++})
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-get-return-undefined.js b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-get-return-undefined.js
+new file mode 100644
+index 0000000000..cc9d94b020
+--- /dev/null
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-get-return-undefined.js
+@@ -0,0 +1,73 @@
++// Copyright (C) 2023 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-%asyncfromsynciteratorprototype%.throw
++description: >
++ If syncIterator's "throw" method is `undefined`,
++ and its "return" method returns `undefined`,
++ the iterator will close returning the `undefined` value,
++ which will be ignored and instead a rejected Promise with a new TypeError is returned.
++info: |
++  %AsyncFromSyncIteratorPrototype%.throw ( value )
++  ...
++  2. Let promiseCapability be ! NewPromiseCapability(%Promise%).
++  ...
++  5. Let return be GetMethod(syncIterator, "throw").
++  6. IfAbruptRejectPromise(throw, promiseCapability).
++  7. If throw is undefined, then
++    a. NOTE: If syncIterator does not have a throw method, close it to give it a chance to clean up before we reject the capability.
++    b. Let closeCompletion be Completion { [[Type]]: normal, [[Value]]: empty, [[Target]]: empty }.
++    c. Set result to IteratorClose(syncIteratorRecord, closeCompletion).
++    ...
++    g. Perform ! Call(promiseCapability.[[Reject]], undefined, « a newly created TypeError object »).
++    h. Return promiseCapability.[[Promise]].
++    ...
++
++  IteratorClose ( iterator, completion )
++  ...
++  2. Let iterator be iteratorRecord.[[Iterator]].
++  3. Let innerResult be Completion(GetMethod(iterator, "return")).
++  4. If innerResult.[[Type]] is normal, then
++    a. Let return be innerResult.[[Value]].
++    b. If return is undefined, return ? completion.
++  ...
++
++flags: [async]
++features: [async-iteration]
++includes: [asyncHelpers.js]
++---*/
++
++var returnCount = 0;
++
++const obj = {
++  [Symbol.iterator]() {
++    return {
++      next() {
++        return {value: 1, done: false};
++      },
++      get return() {
++        returnCount += 1;
++        return undefined;
++      }
++    };
++  }
++};
++
++async function* wrapper() {
++  yield* obj;
++}
++
++var iter = wrapper();
++
++asyncTest(async function () {
++  await assert.throwsAsync(TypeError, async () => {
++    await iter.next();
++    return iter.throw();
++  }, "Promise should be rejected");
++  assert.sameValue(returnCount, 1, 'iterator closed properly');
++  const result = await iter.next();
++  assert(result.done, "the iterator is completed");
++  assert.sameValue(result.value, undefined, "value is undefined");
++})
++
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-poisoned-return.js b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-poisoned-return.js
+new file mode 100644
+index 0000000000..2f3cca8250
+--- /dev/null
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-poisoned-return.js
+@@ -0,0 +1,77 @@
++// Copyright (C) 2023 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-%asyncfromsynciteratorprototype%.throw
++description: throw() will close the iterator and return rejected promise if sync `throw` undefined
++info: |
++  %AsyncFromSyncIteratorPrototype%.throw ( value )
++  ...
++  2. Let promiseCapability be ! NewPromiseCapability(%Promise%).
++  ...
++  5. Let return be GetMethod(syncIterator, "throw").
++  6. IfAbruptRejectPromise(throw, promiseCapability).
++  7. If throw is undefined, then
++    a. NOTE: If syncIterator does not have a throw method, close it to give it a chance to clean up before we reject the capability.
++    b. Let closeCompletion be Completion { [[Type]]: normal, [[Value]]: empty, [[Target]]: empty }.
++    c. Set result to IteratorClose(syncIteratorRecord, closeCompletion).
++    d. IfAbruptRejectPromise(result, promiseCapability).
++    e. NOTE: The next step throws a TypeError to indicate that there was a protocol violation: syncIterator does not have a throw method.
++    f. NOTE: If closing syncIterator does not throw then the result of that operation is ignored, even if it yields a rejected promise.
++    g. Perform ! Call(promiseCapability.[[Reject]], undefined, « a newly created TypeError object »).
++    h. Return promiseCapability.[[Promise]].
++
++  IteratorClose ( iterator, completion )
++  ...
++  2. Let iterator be iteratorRecord.[[Iterator]].
++  3. Let innerResult be Completion(GetMethod(iterator, "return")).
++  ...
++  6. If innerResult.[[Type]] is throw, return ? innerResult.
++  ...
++
++  IfAbruptRejectPromise ( value, capability )
++  1. Assert: value is a Completion Record.
++  2. If value is an abrupt completion, then
++    a. Perform ? Call(capability.[[Reject]], undefined, « value.[[Value]] »).
++    b. Return capability.[[Promise]].
++  ...
++
++flags: [async]
++features: [async-iteration]
++includes: [asyncHelpers.js]
++---*/
++
++var returnCount = 0;
++function CatchError() {}
++var thrownError = new CatchError();
++
++const obj = {
++  [Symbol.iterator]() {
++    return {
++      next() {
++        return {value: 1, done: false};
++      },
++      get return() {
++        returnCount += 1;
++        throw thrownError;
++      }
++    };
++  }
++};
++
++async function* wrapper() {
++  yield* obj;
++}
++
++var iter = wrapper();
++
++asyncTest(async function () {
++  await assert.throwsAsync(CatchError, async () => {
++    await iter.next();
++    return iter.throw();
++  }, "Promise should be rejected");
++  assert.sameValue(returnCount, 1, 'iterator closed properly');
++  const result = await iter.next();
++  assert(result.done, "the iterator is completed");
++  assert.sameValue(result.value, undefined, "value is undefined");
++})
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-return-not-object.js b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-return-not-object.js
+new file mode 100644
+index 0000000000..2109a26ac7
+--- /dev/null
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-return-not-object.js
+@@ -0,0 +1,80 @@
++// Copyright (C) 2023 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-%asyncfromsynciteratorprototype%.throw
++description: >
++ If syncIterator's "throw" method is `undefined`,
++ and its "return" method returns `undefined`,
++ the iterator will close returning the `undefined` value,
++ which will be ignored and instead a rejected Promise with a new TypeError is returned.
++info: |
++  %AsyncFromSyncIteratorPrototype%.throw ( value )
++  ...
++  2. Let promiseCapability be ! NewPromiseCapability(%Promise%).
++  ...
++  5. Let return be GetMethod(syncIterator, "throw").
++  6. IfAbruptRejectPromise(throw, promiseCapability).
++  7. If throw is undefined, then
++    a. NOTE: If syncIterator does not have a throw method, close it to give it a chance to clean up before we reject the capability.
++    b. Let closeCompletion be Completion { [[Type]]: normal, [[Value]]: empty, [[Target]]: empty }.
++    c. Set result to IteratorClose(syncIteratorRecord, closeCompletion).
++    d. IfAbruptRejectPromise(result, promiseCapability).
++    ...
++
++  IteratorClose ( iterator, completion )
++  ...
++  2. Let iterator be iteratorRecord.[[Iterator]].
++  3. Let innerResult be Completion(GetMethod(iterator, "return")).
++  4. If innerResult.[[Type]] is normal, then
++    a. Let return be innerResult.[[Value]].
++    ...
++    c. Set innerResult to Completion(Call(return, iterator)).
++  ...
++  7. If innerResult.[[Value]] is not an Object, throw a TypeError exception.
++  ...
++
++  IfAbruptRejectPromise ( value, capability )
++  1. Assert: value is a Completion Record.
++  2. If value is an abrupt completion, then
++    a. Perform ? Call(capability.[[Reject]], undefined, « value.[[Value]] »).
++    b. Return capability.[[Promise]].
++  ...
++
++flags: [async]
++features: [async-iteration]
++includes: [asyncHelpers.js]
++---*/
++
++var returnCount = 0;
++
++const obj = {
++  [Symbol.iterator]() {
++    return {
++      next() {
++        return {value: 1, done: false};
++      },
++      return() {
++        returnCount += 1;
++        return 2;
++      }
++    };
++  }
++};
++
++async function* wrapper() {
++  yield* obj;
++}
++
++var iter = wrapper();
++
++asyncTest(async function () {
++  await assert.throwsAsync(TypeError, async () => {
++    await iter.next();
++    return iter.throw();
++  }, "Promise should be rejected");
++  assert.sameValue(returnCount, 1, 'iterator closed properly');
++  const result = await iter.next();
++  assert(result.done, "the iterator is completed");
++  assert.sameValue(result.value, undefined, "value is undefined");
++})
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-return-object.js b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-return-object.js
+new file mode 100644
+index 0000000000..f8d2be27e6
+--- /dev/null
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-return-object.js
+@@ -0,0 +1,74 @@
++// Copyright (C) 2023 Igalia, S.L. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-%asyncfromsynciteratorprototype%.throw
++description: >
++ If syncIterator's "throw" method is `undefined`,
++ and its "return" method returns `undefined`,
++ the iterator will close returning the `undefined` value,
++ which will be ignored and instead a rejected Promise with a new TypeError is returned.
++info: |
++  %AsyncFromSyncIteratorPrototype%.throw ( value )
++  ...
++  2. Let promiseCapability be ! NewPromiseCapability(%Promise%).
++  ...
++  5. Let return be GetMethod(syncIterator, "throw").
++  ...
++  7. If throw is undefined, then
++    a. NOTE: If syncIterator does not have a throw method, close it to give it a chance to clean up before we reject the capability.
++    b. Let closeCompletion be Completion { [[Type]]: normal, [[Value]]: empty, [[Target]]: empty }.
++    c. Set result to IteratorClose(syncIteratorRecord, closeCompletion).
++    ...
++    g. Perform ! Call(promiseCapability.[[Reject]], undefined, « a newly created TypeError object »).
++    h. Return promiseCapability.[[Promise]].
++    ...
++
++  IteratorClose ( iterator, completion )
++  ...
++  2. Let iterator be iteratorRecord.[[Iterator]].
++  3. Let innerResult be Completion(GetMethod(iterator, "return")).
++  4. If innerResult.[[Type]] is normal, then
++    a. Let return be innerResult.[[Value]].
++    ...
++    c. Set innerResult to Completion(Call(return, iterator)).
++  ...
++  8. Return ? completion.
++
++flags: [async]
++features: [async-iteration]
++includes: [asyncHelpers.js]
++---*/
++
++var returnCount = 0;
++
++const obj = {
++  [Symbol.iterator]() {
++    return {
++      next() {
++        return {value: 1, done: false};
++      },
++      return() {
++        returnCount += 1;
++        return {value: 2, done: true};
++      }
++    };
++  }
++};
++
++async function* wrapper() {
++  yield* obj;
++}
++
++var iter = wrapper();
++
++asyncTest(async function () {
++  await assert.throwsAsync(TypeError, async () => {
++    await iter.next();
++    return iter.throw();
++  }, "Promise should be rejected");
++  assert.sameValue(returnCount, 1, 'iterator closed properly');
++  const result = await iter.next();
++  assert(result.done, "the iterator is completed");
++  assert.sameValue(result.value, undefined, "value is undefined");
++})
+diff --git a/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined.js b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined.js
+index 6d04426281..166101995f 100644
+--- a/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined.js
++++ b/test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined.js
+@@ -9,14 +9,16 @@ info: |
+   ...
+   2. Let promiseCapability be ! NewPromiseCapability(%Promise%).
+   ...
+-  5. Let return be GetMethod(syncIterator, "throw").
+-  6. IfAbruptRejectPromise(throw, promiseCapability).
+-  7. If throw is undefined, then
+-    a. Perform ! Call(promiseCapability.[[Reject]], undefined, « value »).
+-    b. Return promiseCapability.[[Promise]].
++  6. Let throw be GetMethod(syncIterator, "throw").
++  [...]
++  8. If throw is undefined, then
++    ...
++    g. Perform ! Call(promiseCapability.[[Reject]], undefined, « a newly created TypeError object »).
++    h. Return promiseCapability.[[Promise]].
+ 
+ flags: [async]
+ features: [async-iteration]
++includes: [asyncHelpers.js]
+ ---*/
+ 
+ var obj = {
+@@ -35,19 +37,12 @@ async function* asyncg() {
+ 
+ var iter = asyncg();
+ 
+-iter.next().then(function(result) {
+-  iter.throw().then(
+-    function (result) {
+-      throw new Test262Error("Promise should be rejected, got: " + result.value);
+-    },
+-    function (err) {
+-      assert.sameValue(err, undefined, "Promise should be rejected with undefined");
+-
+-      iter.next().then(({ done, value }) => {
+-        assert.sameValue(done, true, 'the iterator is completed');
+-        assert.sameValue(value, undefined, 'value is undefined');
+-      }).then($DONE, $DONE);
+-    }
+-  ).catch($DONE);
+-
+-}).catch($DONE);
++asyncTest(async function () {
++  await assert.throwsAsync(TypeError, async () => {
++    await iter.next();
++    return iter.throw();
++  }, "Promise should be rejected");
++  const result = await iter.next();
++  assert(result.done, "the iterator is completed");
++  assert.sameValue(result.value, undefined, "value is undefined");
++})
+diff --git a/test/built-ins/AsyncGeneratorPrototype/return/return-state-completed-broken-promise.js b/test/built-ins/AsyncGeneratorPrototype/return/return-state-completed-broken-promise.js
+new file mode 100644
+index 0000000000..2afb11b69b
+--- /dev/null
++++ b/test/built-ins/AsyncGeneratorPrototype/return/return-state-completed-broken-promise.js
+@@ -0,0 +1,66 @@
++// Copyright (C) 2022 Chengzhong Wu. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-asyncgenerator-prototype-return
++description: >
++  A broken promise should reject the returned promise of
++  AsyncGenerator.prototype.return when the generator is completed.
++info: |
++  AsyncGenerator.prototype.return ( value )
++  ...
++  8. If state is either suspendedStart or completed, then
++    a. Set generator.[[AsyncGeneratorState]] to awaiting-return.
++    b. Perform ! AsyncGeneratorAwaitReturn(generator).
++  ...
++
++  AsyncGeneratorAwaitReturn ( generator )
++  ...
++  6. Let promise be Completion(PromiseResolve(%Promise%, completion.[[Value]])).
++  7. If promiseCompletion is an abrupt completion, then
++    a. Set generator.[[AsyncGeneratorState]] to completed.
++    b. Perform AsyncGeneratorCompleteStep(generator, promiseCompletion, true).
++    c. Perform AsyncGeneratorDrainQueue(generator).
++    d. Return unused.
++  8. Assert: promiseCompletion.[[Type]] is normal.
++  9. Let promise be promiseCompletion.[[Value]].
++  ...
++
++flags: [async]
++features: [async-iteration]
++---*/
++
++let unblock;
++let blocking = new Promise(resolve => { unblock = resolve; });
++let unblocked = false;
++var g = async function*() {
++  await blocking;
++  unblocked = true;
++};
++
++var it = g();
++let brokenPromise = Promise.resolve(42);
++Object.defineProperty(brokenPromise, 'constructor', {
++  get: function () {
++    throw new Error('broken promise');
++  }
++});
++
++it.next().then(function(result) {
++  assert.sameValue(result.value, undefined);
++  assert.sameValue(result.done, true);
++
++  it.return(brokenPromise)
++    .then(
++      () => {
++        throw new Test262Error("Expected rejection");
++      },
++      err => {
++        assert(unblocked, 'return should be rejected when the generator is completed');
++        assert.sameValue(err.message, 'broken promise');
++      }
++    )
++    .then($DONE, $DONE);
++});
++
++unblock();
+diff --git a/test/built-ins/AsyncGeneratorPrototype/return/return-suspendedStart-broken-promise.js b/test/built-ins/AsyncGeneratorPrototype/return/return-suspendedStart-broken-promise.js
+new file mode 100644
+index 0000000000..993ca8146f
+--- /dev/null
++++ b/test/built-ins/AsyncGeneratorPrototype/return/return-suspendedStart-broken-promise.js
+@@ -0,0 +1,54 @@
++// Copyright (C) 2022 Chengzhong Wu. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-asyncgenerator-prototype-return
++description: >
++  A broken promise should reject the returned promise of
++  AsyncGenerator.prototype.return when the generator's state is suspendedStart.
++info: |
++  AsyncGenerator.prototype.return ( value )
++  ...
++  8. If state is either suspendedStart or completed, then
++    a. Set generator.[[AsyncGeneratorState]] to awaiting-return.
++    b. Perform AsyncGeneratorAwaitReturn(_generator_).
++  ...
++
++  AsyncGeneratorAwaitReturn ( generator )
++  ...
++  6. Let promise be Completion(PromiseResolve(%Promise%, completion.[[Value]])).
++  7. If promiseCompletion is an abrupt completion, then
++    a. Set generator.[[AsyncGeneratorState]] to completed.
++    b. Perform AsyncGeneratorCompleteStep(generator, promiseCompletion, true).
++    c. Perform AsyncGeneratorDrainQueue(generator).
++    d. Return unused.
++  8. Assert: promiseCompletion.[[Type]] is normal.
++  9. Let promise be promiseCompletion.[[Value]].
++  ...
++
++flags: [async]
++features: [async-iteration]
++---*/
++
++var g = async function*() {
++  throw new Test262Error('Generator must not be resumed.');
++};
++
++var it = g();
++let brokenPromise = Promise.resolve(42);
++Object.defineProperty(brokenPromise, 'constructor', {
++  get: function () {
++    throw new Error('broken promise');
++  }
++});
++
++it.return(brokenPromise)
++  .then(
++    () => {
++      throw new Test262Error("Expected rejection");
++    },
++    err => {
++      assert.sameValue(err.message, 'broken promise');
++    }
++  )
++  .then($DONE, $DONE);
+diff --git a/test/built-ins/AsyncGeneratorPrototype/return/return-suspendedYield-broken-promise-try-catch.js b/test/built-ins/AsyncGeneratorPrototype/return/return-suspendedYield-broken-promise-try-catch.js
+new file mode 100644
+index 0000000000..7fc3312392
+--- /dev/null
++++ b/test/built-ins/AsyncGeneratorPrototype/return/return-suspendedYield-broken-promise-try-catch.js
+@@ -0,0 +1,64 @@
++// Copyright (C) 2022 Chengzhong Wu. All rights reserved.
++// This code is governed by the BSD license found in the LICENSE file.
++
++/*---
++esid: sec-asyncgenerator-prototype-return
++description: >
++  A broken promise should resume the generator and reject with
++  the exception when the generator's state is suspendedYield.
++info: |
++  AsyncGenerator.prototype.return ( value )
++  ...
++  9. Else if state is suspendedYield, then
++    a. Perform AsyncGeneratorResume(generator, completion).
++  ...
++
++  AsyncGeneratorCompleteStep ( generator, completion, done [ , realm ] )
++  Resumes the steps defined at AsyncGeneratorStart ( generator, generatorBody )
++  ...
++  4. Set the code evaluation state of genContext such that when evaluation is resumed for that execution context the following steps will be performed:
++    ...
++    i. Perform AsyncGeneratorDrainQueue(generator).
++    j. Return undefined.
++
++  AsyncGeneratorDrainQueue ( generator )
++  ...
++  5. Repeat, while done is false,
++    a. Let next be the first element of queue.
++    b. Let completion be Completion(next.[[Completion]]).
++    c. If completion.[[Type]] is return, then
++        i. Set generator.[[AsyncGeneratorState]] to awaiting-return.
++        ii. Perform AsyncGeneratorAwaitReturn(generator).
++        iii. Set done to true.
++  ...
++
++flags: [async]
++features: [async-iteration]
++---*/
++
++let caughtErr;
++var g = async function*() {
++  try {
++    yield;
++    return 'this is never returned';
++  } catch (err) {
++    caughtErr = err;
++    return 1;
++  }
++};
++
++let brokenPromise = Promise.resolve(42);
++Object.defineProperty(brokenPromise, 'constructor', {
++  get: function () {
++    throw new Error('broken promise');
++  }
++});
++
++var it = g();
++it.next().then(() => {
++  return it.return(brokenPromise);
++}).then(ret => {
++  assert.sameValue(caughtErr.message, 'broken promise');
++  assert.sameValue(ret.value, 1, 'returned value');
++  assert.sameValue(ret.done, true, 'iterator is closed');
++}).then($DONE, $DONE);
+diff --git a/test/language/expressions/assignmenttargettype/direct-callexpression-arguments.js b/test/language/expressions/assignmenttargettype/direct-callexpression-arguments.js
+deleted file mode 100644
+index 8dabcc25f1..0000000000
+--- a/test/language/expressions/assignmenttargettype/direct-callexpression-arguments.js
++++ /dev/null
+@@ -1,20 +0,0 @@
+-// This file was procedurally generated from the following sources:
+-// - src/assignment-target-type/callexpression-arguments.case
+-// - src/assignment-target-type/invalid/direct.template
+-/*---
+-description: Static Semantics AssignmentTargetType, Return invalid. (Direct assignment)
+-flags: [generated]
+-negative:
+-  phase: parse
+-  type: SyntaxError
+-info: |
+-    Direct assignment
+-
+-    CallExpression Arguments
+-    Static Semantics AssignmentTargetType, Return invalid.
+-
+----*/
+-
+-$DONOTEVALUATE();
+-
+-f() = 1;
+diff --git a/test/language/expressions/assignmenttargettype/direct-callexpression-as-for-in-lhs.js b/test/language/expressions/assignmenttargettype/direct-callexpression-as-for-in-lhs.js
+new file mode 100644
+index 0000000000..b4913aef5d
+--- /dev/null
++++ b/test/language/expressions/assignmenttargettype/direct-callexpression-as-for-in-lhs.js
+@@ -0,0 +1,24 @@
++// This file was procedurally generated from the following sources:
++// - src/assignment-target-type/callexpression-as-for-in-lhs.case
++// - src/assignment-target-type/invalid/statement/default.template
++/*---
++description: Static Semantics AssignmentTargetType, Return web-compat. (Direct assignment)
++flags: [generated, onlyStrict]
++negative:
++  phase: parse
++  type: SyntaxError
++info: |
++    Direct assignment
++
++    CallExpression :
++      CoverCallExpressionAndAsyncArrowHead
++      CallExpression Arguments
++    1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++       a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++    2. Return ~invalid~.
++
++---*/
++
++$DONOTEVALUATE();
++
++for (f() in [1]) {}
+diff --git a/test/language/expressions/assignmenttargettype/direct-callexpression-as-for-of-lhs.js b/test/language/expressions/assignmenttargettype/direct-callexpression-as-for-of-lhs.js
+new file mode 100644
+index 0000000000..6352d13715
+--- /dev/null
++++ b/test/language/expressions/assignmenttargettype/direct-callexpression-as-for-of-lhs.js
+@@ -0,0 +1,24 @@
++// This file was procedurally generated from the following sources:
++// - src/assignment-target-type/callexpression-as-for-of-lhs.case
++// - src/assignment-target-type/invalid/statement/default.template
++/*---
++description: Static Semantics AssignmentTargetType, Return web-compat. (Direct assignment)
++flags: [generated, onlyStrict]
++negative:
++  phase: parse
++  type: SyntaxError
++info: |
++    Direct assignment
++
++    CallExpression :
++      CoverCallExpressionAndAsyncArrowHead
++      CallExpression Arguments
++    1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++       a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++    2. Return ~invalid~.
++
++---*/
++
++$DONOTEVALUATE();
++
++for (f() of [1]) {}
+diff --git a/test/language/expressions/assignmenttargettype/direct-callexpression-in-compound-assignment.js b/test/language/expressions/assignmenttargettype/direct-callexpression-in-compound-assignment.js
+new file mode 100644
+index 0000000000..013e725d4f
+--- /dev/null
++++ b/test/language/expressions/assignmenttargettype/direct-callexpression-in-compound-assignment.js
+@@ -0,0 +1,24 @@
++// This file was procedurally generated from the following sources:
++// - src/assignment-target-type/callexpression-in-compound-assignment.case
++// - src/assignment-target-type/invalid/direct.template
++/*---
++description: Static Semantics AssignmentTargetType, Return web-compat. (Direct assignment)
++flags: [generated, onlyStrict]
++negative:
++  phase: parse
++  type: SyntaxError
++info: |
++    Direct assignment
++
++    CallExpression :
++      CoverCallExpressionAndAsyncArrowHead
++      CallExpression Arguments
++    1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++       a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++    2. Return ~invalid~.
++
++---*/
++
++$DONOTEVALUATE();
++
++f() += 1;
+diff --git a/test/language/expressions/assignmenttargettype/direct-callexpression-in-logical-assignment.js b/test/language/expressions/assignmenttargettype/direct-callexpression-in-logical-assignment.js
+new file mode 100644
+index 0000000000..e4a7563ae7
+--- /dev/null
++++ b/test/language/expressions/assignmenttargettype/direct-callexpression-in-logical-assignment.js
+@@ -0,0 +1,24 @@
++// This file was procedurally generated from the following sources:
++// - src/assignment-target-type/callexpression-in-logical-assignment.case
++// - src/assignment-target-type/invalid/direct.template
++/*---
++description: Static Semantics AssignmentTargetType, Return web-compat. (Direct assignment)
++flags: [generated]
++negative:
++  phase: parse
++  type: SyntaxError
++info: |
++    Direct assignment
++
++    CallExpression :
++      CoverCallExpressionAndAsyncArrowHead
++      CallExpression Arguments
++    1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++       a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++    2. Return ~invalid~.
++
++---*/
++
++$DONOTEVALUATE();
++
++f() &&= 1;
+diff --git a/test/language/expressions/assignmenttargettype/direct-callexpression-in-postfix-update.js b/test/language/expressions/assignmenttargettype/direct-callexpression-in-postfix-update.js
+new file mode 100644
+index 0000000000..d4e5a52750
+--- /dev/null
++++ b/test/language/expressions/assignmenttargettype/direct-callexpression-in-postfix-update.js
+@@ -0,0 +1,24 @@
++// This file was procedurally generated from the following sources:
++// - src/assignment-target-type/callexpression-in-postfix-update.case
++// - src/assignment-target-type/invalid/statement/default.template
++/*---
++description: Static Semantics AssignmentTargetType, Return web-compat. (Direct assignment)
++flags: [generated, onlyStrict]
++negative:
++  phase: parse
++  type: SyntaxError
++info: |
++    Direct assignment
++
++    CallExpression :
++      CoverCallExpressionAndAsyncArrowHead
++      CallExpression Arguments
++    1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++       a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++    2. Return ~invalid~.
++
++---*/
++
++$DONOTEVALUATE();
++
++f()++;
+diff --git a/test/language/expressions/assignmenttargettype/direct-callexpression-in-prefix-update.js b/test/language/expressions/assignmenttargettype/direct-callexpression-in-prefix-update.js
+new file mode 100644
+index 0000000000..93ff1671f2
+--- /dev/null
++++ b/test/language/expressions/assignmenttargettype/direct-callexpression-in-prefix-update.js
+@@ -0,0 +1,24 @@
++// This file was procedurally generated from the following sources:
++// - src/assignment-target-type/callexpression-in-prefix-update.case
++// - src/assignment-target-type/invalid/statement/default.template
++/*---
++description: Static Semantics AssignmentTargetType, Return web-compat. (Direct assignment)
++flags: [generated, onlyStrict]
++negative:
++  phase: parse
++  type: SyntaxError
++info: |
++    Direct assignment
++
++    CallExpression :
++      CoverCallExpressionAndAsyncArrowHead
++      CallExpression Arguments
++    1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++       a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++    2. Return ~invalid~.
++
++---*/
++
++$DONOTEVALUATE();
++
++++f();
+diff --git a/test/language/expressions/assignmenttargettype/direct-callexpression.js b/test/language/expressions/assignmenttargettype/direct-callexpression.js
+new file mode 100644
+index 0000000000..28475f377e
+--- /dev/null
++++ b/test/language/expressions/assignmenttargettype/direct-callexpression.js
+@@ -0,0 +1,24 @@
++// This file was procedurally generated from the following sources:
++// - src/assignment-target-type/callexpression.case
++// - src/assignment-target-type/invalid/direct.template
++/*---
++description: Static Semantics AssignmentTargetType, Return web-compat. (Direct assignment)
++flags: [generated, onlyStrict]
++negative:
++  phase: parse
++  type: SyntaxError
++info: |
++    Direct assignment
++
++    CallExpression :
++      CoverCallExpressionAndAsyncArrowHead
++      CallExpression Arguments
++    1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++       a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++    2. Return ~invalid~.
++
++---*/
++
++$DONOTEVALUATE();
++
++f() = 1;
+diff --git a/test/language/expressions/assignmenttargettype/parenthesized-callexpression-arguments.js b/test/language/expressions/assignmenttargettype/parenthesized-callexpression-arguments.js
+deleted file mode 100644
+index 31f6e6e405..0000000000
+--- a/test/language/expressions/assignmenttargettype/parenthesized-callexpression-arguments.js
++++ /dev/null
+@@ -1,23 +0,0 @@
+-// This file was procedurally generated from the following sources:
+-// - src/assignment-target-type/callexpression-arguments.case
+-// - src/assignment-target-type/invalid/parenthesized.template
+-/*---
+-description: Static Semantics AssignmentTargetType, Return invalid. (ParenthesizedExpression)
+-esid: sec-grouping-operator-static-semantics-assignmenttargettype
+-flags: [generated]
+-negative:
+-  phase: parse
+-  type: SyntaxError
+-info: |
+-    ParenthesizedExpression: (Expression)
+-
+-    Return AssignmentTargetType of Expression.
+-
+-    CallExpression Arguments
+-    Static Semantics AssignmentTargetType, Return invalid.
+-
+----*/
+-
+-$DONOTEVALUATE();
+-
+-(f()) = 1;
+diff --git a/test/language/expressions/assignmenttargettype/parenthesized-callexpression-in-compound-assignment.js b/test/language/expressions/assignmenttargettype/parenthesized-callexpression-in-compound-assignment.js
+new file mode 100644
+index 0000000000..61838d1f65
+--- /dev/null
++++ b/test/language/expressions/assignmenttargettype/parenthesized-callexpression-in-compound-assignment.js
+@@ -0,0 +1,27 @@
++// This file was procedurally generated from the following sources:
++// - src/assignment-target-type/callexpression-in-compound-assignment.case
++// - src/assignment-target-type/invalid/parenthesized.template
++/*---
++description: Static Semantics AssignmentTargetType, Return web-compat. (ParenthesizedExpression)
++esid: sec-grouping-operator-static-semantics-assignmenttargettype
++flags: [generated, onlyStrict]
++negative:
++  phase: parse
++  type: SyntaxError
++info: |
++    ParenthesizedExpression: (Expression)
++
++    Return AssignmentTargetType of Expression.
++
++    CallExpression :
++      CoverCallExpressionAndAsyncArrowHead
++      CallExpression Arguments
++    1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++       a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++    2. Return ~invalid~.
++
++---*/
++
++$DONOTEVALUATE();
++
++(f()) += 1;
+diff --git a/test/language/expressions/assignmenttargettype/parenthesized-callexpression-in-logical-assignment.js b/test/language/expressions/assignmenttargettype/parenthesized-callexpression-in-logical-assignment.js
+new file mode 100644
+index 0000000000..eef6b09620
+--- /dev/null
++++ b/test/language/expressions/assignmenttargettype/parenthesized-callexpression-in-logical-assignment.js
+@@ -0,0 +1,27 @@
++// This file was procedurally generated from the following sources:
++// - src/assignment-target-type/callexpression-in-logical-assignment.case
++// - src/assignment-target-type/invalid/parenthesized.template
++/*---
++description: Static Semantics AssignmentTargetType, Return web-compat. (ParenthesizedExpression)
++esid: sec-grouping-operator-static-semantics-assignmenttargettype
++flags: [generated]
++negative:
++  phase: parse
++  type: SyntaxError
++info: |
++    ParenthesizedExpression: (Expression)
++
++    Return AssignmentTargetType of Expression.
++
++    CallExpression :
++      CoverCallExpressionAndAsyncArrowHead
++      CallExpression Arguments
++    1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++       a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++    2. Return ~invalid~.
++
++---*/
++
++$DONOTEVALUATE();
++
++(f()) &&= 1;
+diff --git a/test/language/expressions/assignmenttargettype/parenthesized-callexpression.js b/test/language/expressions/assignmenttargettype/parenthesized-callexpression.js
+new file mode 100644
+index 0000000000..45e3eb6c17
+--- /dev/null
++++ b/test/language/expressions/assignmenttargettype/parenthesized-callexpression.js
+@@ -0,0 +1,27 @@
++// This file was procedurally generated from the following sources:
++// - src/assignment-target-type/callexpression.case
++// - src/assignment-target-type/invalid/parenthesized.template
++/*---
++description: Static Semantics AssignmentTargetType, Return web-compat. (ParenthesizedExpression)
++esid: sec-grouping-operator-static-semantics-assignmenttargettype
++flags: [generated, onlyStrict]
++negative:
++  phase: parse
++  type: SyntaxError
++info: |
++    ParenthesizedExpression: (Expression)
++
++    Return AssignmentTargetType of Expression.
++
++    CallExpression :
++      CoverCallExpressionAndAsyncArrowHead
++      CallExpression Arguments
++    1. If the host is a web browser or otherwise supports Runtime Errors for Function Call Assignment Targets, then
++       a. If IsStrict(this CallExpression) is false, return ~web-compat~.
++    2. Return ~invalid~.
++
++---*/
++
++$DONOTEVALUATE();
++
++(f()) = 1;
+-- 
+2.55.0
+

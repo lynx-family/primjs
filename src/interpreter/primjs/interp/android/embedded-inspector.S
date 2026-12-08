@@ -17700,54 +17700,63 @@ common_call_debugger2_asm_h:            // @common_call_debugger2_asm_h
 	ldrb	w8, [x19, #4]
 	ldr	w2, [x19]
 	str	x20, [x23, #48]
-	cmp	w8, #1
-	b.le	.LBB418_5
-// %bb.1:                               // %B3
 	cmp	w8, #2
-	b.eq	.LBB418_8
+	b.gt	.LBB418_5
+// %bb.1:                               // %B3
+	cbz	w8, .LBB418_9
 // %bb.2:                               // %B3
-	cmp	w8, #3
-	b.eq	.LBB418_9
-// %bb.3:                               // %B3
-	cmp	w8, #4
-	b.ne	.LBB418_11
-// %bb.4:                               // %B8
-	adrp	x1, .L__unnamed_5
-	add	x1, x1, :lo12:.L__unnamed_5
-	mov	x0, x24
-	bl	LEPUS_ThrowTypeError
-	b	.Lexception_asm_h
-.LBB418_5:                              // %B3
-	cbz	w8, .LBB418_10
-// %bb.6:                               // %B3
 	cmp	w8, #1
+	b.eq	.LBB418_12
+// %bb.3:                               // %B3
+	cmp	w8, #2
 	b.ne	.LBB418_11
-// %bb.7:                               // %B5
-	mov	x0, x24
-	mov	w1, w2
-	bl	JS_ThrowSyntaxErrorVarRedeclaration_GC
-	b	.Lexception_asm_h
-.LBB418_8:                              // %B6
+// %bb.4:                               // %B6
 	mov	x0, x24
 	mov	w1, w2
 	bl	JS_ThrowReferenceErrorUninitialized_GC
 	b	.Lexception_asm_h
-.LBB418_9:                              // %B7
+.LBB418_5:                              // %B3
+	cmp	w8, #3
+	b.eq	.LBB418_10
+// %bb.6:                               // %B3
+	cmp	w8, #4
+	b.eq	.LBB418_13
+// %bb.7:                               // %B3
+	cmp	w8, #5
+	b.ne	.LBB418_11
+// %bb.8:                               // %B9
+	adrp	x1, .L__unnamed_5
+	add	x1, x1, :lo12:.L__unnamed_5
+	mov	x0, x24
+	bl	LEPUS_ThrowReferenceError
+	b	.Lexception_asm_h
+.LBB418_9:                              // %B4
+	mov	x0, x24
+	mov	w1, #16384                      // =0x4000
+	bl	JS_ThrowTypeErrorReadOnly
+	b	.Lexception_asm_h
+.LBB418_10:                             // %B7
 	adrp	x1, .L__unnamed_6
 	add	x1, x1, :lo12:.L__unnamed_6
 	mov	x0, x24
 	bl	LEPUS_ThrowReferenceError
 	b	.Lexception_asm_h
-.LBB418_10:                             // %B4
-	mov	x0, x24
-	mov	w1, #16384                      // =0x4000
-	bl	JS_ThrowTypeErrorReadOnly
-	b	.Lexception_asm_h
-.LBB418_11:                             // %B9
+.LBB418_11:                             // %B10
 	adrp	x1, .L__unnamed_7
 	add	x1, x1, :lo12:.L__unnamed_7
 	mov	x0, x24
 	bl	LEPUS_ThrowInternalError
+	b	.Lexception_asm_h
+.LBB418_12:                             // %B5
+	mov	x0, x24
+	mov	w1, w2
+	bl	JS_ThrowSyntaxErrorVarRedeclaration_GC
+	b	.Lexception_asm_h
+.LBB418_13:                             // %B8
+	adrp	x1, .L__unnamed_8
+	add	x1, x1, :lo12:.L__unnamed_8
+	mov	x0, x24
+	bl	LEPUS_ThrowTypeError
 	b	.Lexception_asm_h
 .Lfunc_end418:
 	.size	.Lthrow_var_0_asm_h, .Lfunc_end418-.Lthrow_var_0_asm_h
@@ -19387,8 +19396,8 @@ common_call_debugger2_asm_h:            // @common_call_debugger2_asm_h
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
 .LBB467_3:                              // %B3
-	adrp	x1, .L__unnamed_8
-	add	x1, x1, :lo12:.L__unnamed_8
+	adrp	x1, .L__unnamed_9
+	add	x1, x1, :lo12:.L__unnamed_9
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	LEPUS_ThrowInternalError
@@ -19502,8 +19511,8 @@ common_call_debugger2_asm_h:            // @common_call_debugger2_asm_h
 	ldr	x1, [x8, #3888]
 	br	x1
 .LBB470_5:                              // %B19
-	adrp	x1, .L__unnamed_9
-	add	x1, x1, :lo12:.L__unnamed_9
+	adrp	x1, .L__unnamed_10
+	add	x1, x1, :lo12:.L__unnamed_10
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	LEPUS_ThrowTypeError
@@ -20263,8 +20272,8 @@ common_call_debugger2_asm_h:            // @common_call_debugger2_asm_h
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
 .LBB489_5:                              // %B8
-	adrp	x1, .L__unnamed_10
-	add	x1, x1, :lo12:.L__unnamed_10
+	adrp	x1, .L__unnamed_11
+	add	x1, x1, :lo12:.L__unnamed_11
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	LEPUS_ThrowInternalError
@@ -20744,8 +20753,8 @@ common_call_debugger2_asm_h:            // @common_call_debugger2_asm_h
 .Linvalid_1_asm_h:                      // @invalid_1_asm_h
 // %bb.0:                               // %B0
 	ldr	x8, [x23, #8]
-	adrp	x1, .L__unnamed_11
-	add	x1, x1, :lo12:.L__unnamed_11
+	adrp	x1, .L__unnamed_12
+	add	x1, x1, :lo12:.L__unnamed_12
 	mov	x0, x24
 	mov	w3, wzr
 	ldr	x8, [x8, #32]
@@ -21819,8 +21828,8 @@ common_call_debugger2_asm_h:            // @common_call_debugger2_asm_h
 	br	x1
 .LBB595_5:                              // %B19
 	mov	x8, x20
-	adrp	x1, .L__unnamed_12
-	add	x1, x1, :lo12:.L__unnamed_12
+	adrp	x1, .L__unnamed_13
+	add	x1, x1, :lo12:.L__unnamed_13
 	mov	x0, x24
 	str	x21, [x8], #8
 	str	x8, [x23, #48]
@@ -22381,8 +22390,8 @@ common_call_debugger2_asm_h:            // @common_call_debugger2_asm_h
 .Linvalid_2_asm_h:                      // @invalid_2_asm_h
 // %bb.0:                               // %B0
 	ldr	x8, [x23, #8]
-	adrp	x1, .L__unnamed_13
-	add	x1, x1, :lo12:.L__unnamed_13
+	adrp	x1, .L__unnamed_14
+	add	x1, x1, :lo12:.L__unnamed_14
 	mov	x0, x24
 	mov	w3, wzr
 	ldr	x8, [x8, #32]
@@ -23559,8 +23568,8 @@ common_call_debugger2_asm_h:            // @common_call_debugger2_asm_h
 	br	x1
 .LBB720_5:                              // %B19
 	add	x8, x20, #16
-	adrp	x1, .L__unnamed_14
-	add	x1, x1, :lo12:.L__unnamed_14
+	adrp	x1, .L__unnamed_15
+	add	x1, x1, :lo12:.L__unnamed_15
 	mov	x0, x24
 	stp	x22, x21, [x20]
 	str	x8, [x23, #48]
@@ -24247,59 +24256,65 @@ _call_stub_entry:                       // @_call_stub_entry
 	.asciz	"unsupported reference to 'super'"
 	.size	.L__unnamed_6, 33
 
-	.type	.L__unnamed_5,@object           // @5
+	.type	.L__unnamed_8,@object           // @5
+	.p2align	3, 0x0
+.L__unnamed_8:
+	.asciz	"iterator does not have a throw method"
+	.size	.L__unnamed_8, 38
+
+	.type	.L__unnamed_5,@object           // @6
 	.p2align	3, 0x0
 .L__unnamed_5:
-	.asciz	"iterator does not have a throw method"
-	.size	.L__unnamed_5, 38
+	.asciz	"invalid assignment left-hand side"
+	.size	.L__unnamed_5, 34
 
-	.type	.L__unnamed_7,@object           // @6
+	.type	.L__unnamed_7,@object           // @7
 	.p2align	3, 0x0
 .L__unnamed_7:
 	.asciz	"invalid throw var type %d"
 	.size	.L__unnamed_7, 26
 
-	.type	.L__unnamed_8,@object           // @7
-	.p2align	3, 0x0
-.L__unnamed_8:
-	.asciz	"invalid ret value"
-	.size	.L__unnamed_8, 18
-
 	.type	.L__unnamed_9,@object           // @8
 	.p2align	3, 0x0
 .L__unnamed_9:
-	.asciz	"value has no property"
-	.size	.L__unnamed_9, 22
+	.asciz	"invalid ret value"
+	.size	.L__unnamed_9, 18
 
 	.type	.L__unnamed_10,@object          // @9
 	.p2align	3, 0x0
 .L__unnamed_10:
-	.asciz	"iterator_close_return"
+	.asciz	"value has no property"
 	.size	.L__unnamed_10, 22
 
 	.type	.L__unnamed_11,@object          // @10
 	.p2align	3, 0x0
 .L__unnamed_11:
-	.asciz	"invalid opcode: pc=%u opcode=0x%02x"
-	.size	.L__unnamed_11, 36
+	.asciz	"iterator_close_return"
+	.size	.L__unnamed_11, 22
 
 	.type	.L__unnamed_12,@object          // @11
 	.p2align	3, 0x0
 .L__unnamed_12:
-	.asciz	"value has no property"
-	.size	.L__unnamed_12, 22
+	.asciz	"invalid opcode: pc=%u opcode=0x%02x"
+	.size	.L__unnamed_12, 36
 
 	.type	.L__unnamed_13,@object          // @12
 	.p2align	3, 0x0
 .L__unnamed_13:
-	.asciz	"invalid opcode: pc=%u opcode=0x%02x"
-	.size	.L__unnamed_13, 36
+	.asciz	"value has no property"
+	.size	.L__unnamed_13, 22
 
 	.type	.L__unnamed_14,@object          // @13
 	.p2align	3, 0x0
 .L__unnamed_14:
+	.asciz	"invalid opcode: pc=%u opcode=0x%02x"
+	.size	.L__unnamed_14, 36
+
+	.type	.L__unnamed_15,@object          // @14
+	.p2align	3, 0x0
+.L__unnamed_15:
 	.asciz	"value has no property"
-	.size	.L__unnamed_14, 22
+	.size	.L__unnamed_15, 22
 
 	.hidden	primjs_dispatch_table           // @primjs_dispatch_table
 	.type	primjs_dispatch_table,@object

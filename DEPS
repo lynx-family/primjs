@@ -140,7 +140,7 @@ deps = {
             root_dir,
             "patches",
             "test262",
-            "0001-Avoid-excessive-U-in-error-messages.patch",
+            "*.patch",
         ),
     },
     "./tools_shared": {

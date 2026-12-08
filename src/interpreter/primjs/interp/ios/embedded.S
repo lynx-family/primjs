@@ -16294,44 +16294,48 @@ l_throw_var_0_asm_h:                    ; @throw_var_0_asm_h
 	ldrb	w8, [x19, #4]
 	ldr	w2, [x19]
 	str	x20, [x23, #48]
-	cmp	w8, #1
-	b.le	LBB418_5
-; %bb.1:                                ; %B3
 	cmp	w8, #2
-	b.eq	LBB418_8
+	b.gt	LBB418_5
+; %bb.1:                                ; %B3
+	cbz	w8, LBB418_9
 ; %bb.2:                                ; %B3
-	cmp	w8, #3
-	b.eq	LBB418_9
-; %bb.3:                                ; %B3
-	cmp	w8, #4
-	b.ne	LBB418_11
-; %bb.4:                                ; %B8
-Lloh8:
-	adrp	x1, l___unnamed_5@PAGE
-Lloh9:
-	add	x1, x1, l___unnamed_5@PAGEOFF
-	mov	x0, x24
-	bl	_LEPUS_ThrowTypeError
-	add	sp, sp, #16
-	b	l_exception_asm_h
-LBB418_5:                               ; %B3
-	cbz	w8, LBB418_10
-; %bb.6:                                ; %B3
 	cmp	w8, #1
+	b.eq	LBB418_12
+; %bb.3:                                ; %B3
+	cmp	w8, #2
 	b.ne	LBB418_11
-; %bb.7:                                ; %B5
-	mov	x0, x24
-	mov	w1, w2
-	bl	_JS_ThrowSyntaxErrorVarRedeclaration_GC
-	add	sp, sp, #16
-	b	l_exception_asm_h
-LBB418_8:                               ; %B6
+; %bb.4:                                ; %B6
 	mov	x0, x24
 	mov	w1, w2
 	bl	_JS_ThrowReferenceErrorUninitialized_GC
 	add	sp, sp, #16
 	b	l_exception_asm_h
-LBB418_9:                               ; %B7
+LBB418_5:                               ; %B3
+	cmp	w8, #3
+	b.eq	LBB418_10
+; %bb.6:                                ; %B3
+	cmp	w8, #4
+	b.eq	LBB418_13
+; %bb.7:                                ; %B3
+	cmp	w8, #5
+	b.ne	LBB418_11
+; %bb.8:                                ; %B9
+Lloh8:
+	adrp	x1, l___unnamed_5@PAGE
+Lloh9:
+	add	x1, x1, l___unnamed_5@PAGEOFF
+	mov	x0, x24
+	bl	_LEPUS_ThrowReferenceError
+	add	sp, sp, #16
+	b	l_exception_asm_h
+LBB418_9:                               ; %B4
+	mov	x0, x24
+	mov	w1, #16384                      ; =0x4000
+                                        ; kill: def $w2 killed $w2 killed $x2
+	bl	_JS_ThrowTypeErrorReadOnly
+	add	sp, sp, #16
+	b	l_exception_asm_h
+LBB418_10:                              ; %B7
 Lloh10:
 	adrp	x1, l___unnamed_6@PAGE
 Lloh11:
@@ -16340,14 +16344,7 @@ Lloh11:
 	bl	_LEPUS_ThrowReferenceError
 	add	sp, sp, #16
 	b	l_exception_asm_h
-LBB418_10:                              ; %B4
-	mov	x0, x24
-	mov	w1, #16384                      ; =0x4000
-                                        ; kill: def $w2 killed $w2 killed $x2
-	bl	_JS_ThrowTypeErrorReadOnly
-	add	sp, sp, #16
-	b	l_exception_asm_h
-LBB418_11:                              ; %B9
+LBB418_11:                              ; %B10
 Lloh12:
 	adrp	x1, l___unnamed_7@PAGE
 Lloh13:
@@ -16357,9 +16354,25 @@ Lloh13:
 	bl	_LEPUS_ThrowInternalError
 	add	sp, sp, #16
 	b	l_exception_asm_h
+LBB418_12:                              ; %B5
+	mov	x0, x24
+	mov	w1, w2
+	bl	_JS_ThrowSyntaxErrorVarRedeclaration_GC
+	add	sp, sp, #16
+	b	l_exception_asm_h
+LBB418_13:                              ; %B8
+Lloh14:
+	adrp	x1, l___unnamed_8@PAGE
+Lloh15:
+	add	x1, x1, l___unnamed_8@PAGEOFF
+	mov	x0, x24
+	bl	_LEPUS_ThrowTypeError
+	add	sp, sp, #16
+	b	l_exception_asm_h
 	.loh AdrpAdd	Lloh8, Lloh9
 	.loh AdrpAdd	Lloh10, Lloh11
 	.loh AdrpAdd	Lloh12, Lloh13
+	.loh AdrpAdd	Lloh14, Lloh15
                                         ; -- End function
 	.p2align	2                               ; -- Begin function eval_0_asm_h
 l_eval_0_asm_h:                         ; @eval_0_asm_h
@@ -17851,15 +17864,15 @@ l_ret_0_asm_h:                          ; @ret_0_asm_h
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
 LBB467_3:                               ; %B3
-Lloh14:
-	adrp	x1, l___unnamed_8@PAGE
-Lloh15:
-	add	x1, x1, l___unnamed_8@PAGEOFF
+Lloh16:
+	adrp	x1, l___unnamed_9@PAGE
+Lloh17:
+	add	x1, x1, l___unnamed_9@PAGEOFF
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	_LEPUS_ThrowInternalError
 	b	l_exception_asm_h
-	.loh AdrpAdd	Lloh14, Lloh15
+	.loh AdrpAdd	Lloh16, Lloh17
                                         ; -- End function
 	.p2align	2                               ; -- Begin function to_object_0_asm_h
 l_to_object_0_asm_h:                    ; @to_object_0_asm_h
@@ -17960,10 +17973,10 @@ LBB470_4:                               ; %B4
 	ldr	x1, [x8, #3888]
 	br	x1
 LBB470_5:                               ; %B19
-Lloh16:
-	adrp	x1, l___unnamed_9@PAGE
-Lloh17:
-	add	x1, x1, l___unnamed_9@PAGEOFF
+Lloh18:
+	adrp	x1, l___unnamed_10@PAGE
+Lloh19:
+	add	x1, x1, l___unnamed_10@PAGEOFF
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	_LEPUS_ThrowTypeError
@@ -17983,7 +17996,7 @@ LBB470_7:                               ; %B15
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-	.loh AdrpAdd	Lloh16, Lloh17
+	.loh AdrpAdd	Lloh18, Lloh19
                                         ; -- End function
 	.p2align	2                               ; -- Begin function with_get_var_0_asm_h
 l_with_get_var_0_asm_h:                 ; @with_get_var_0_asm_h
@@ -18667,15 +18680,15 @@ LBB489_3:                               ; %B7
 	ldr	x1, [x25, x8, lsl #3]
 	br	x1
 LBB489_5:                               ; %B8
-Lloh18:
-	adrp	x1, l___unnamed_10@PAGE
-Lloh19:
-	add	x1, x1, l___unnamed_10@PAGEOFF
+Lloh20:
+	adrp	x1, l___unnamed_11@PAGE
+Lloh21:
+	add	x1, x1, l___unnamed_11@PAGEOFF
 	mov	x0, x24
 	str	x20, [x23, #48]
 	bl	_LEPUS_ThrowInternalError
 	b	l_exception_asm_h
-	.loh AdrpAdd	Lloh18, Lloh19
+	.loh AdrpAdd	Lloh20, Lloh21
                                         ; -- End function
 	.p2align	2                               ; -- Begin function async_iterator_close_0_asm_h
 l_async_iterator_close_0_asm_h:         ; @async_iterator_close_0_asm_h
@@ -19074,10 +19087,10 @@ l_invalid_1_asm_h:                      ; @invalid_1_asm_h
 ; %bb.0:                                ; %B0
 	ldr	x8, [x23, #8]
 	mov	x0, x24
-Lloh20:
-	adrp	x1, l___unnamed_11@PAGE
-Lloh21:
-	add	x1, x1, l___unnamed_11@PAGEOFF
+Lloh22:
+	adrp	x1, l___unnamed_12@PAGE
+Lloh23:
+	add	x1, x1, l___unnamed_12@PAGEOFF
 	ldr	x8, [x8, #32]
 	ldr	x8, [x8, #8]
 	str	x20, [x23, #48]
@@ -19087,7 +19100,7 @@ Lloh21:
 	bl	_LEPUS_ThrowInternalError
 	add	sp, sp, #16
 	b	l_exception_asm_h
-	.loh AdrpAdd	Lloh20, Lloh21
+	.loh AdrpAdd	Lloh22, Lloh23
                                         ; -- End function
 	.p2align	2                               ; -- Begin function push_atom_value_1_asm_h
 l_push_atom_value_1_asm_h:              ; @push_atom_value_1_asm_h
@@ -19912,10 +19925,10 @@ LBB595_4:                               ; %B4
 	br	x1
 LBB595_5:                               ; %B19
 	mov	x8, x20
-Lloh22:
-	adrp	x1, l___unnamed_12@PAGE
-Lloh23:
-	add	x1, x1, l___unnamed_12@PAGEOFF
+Lloh24:
+	adrp	x1, l___unnamed_13@PAGE
+Lloh25:
+	add	x1, x1, l___unnamed_13@PAGEOFF
 	mov	x0, x24
 	str	x21, [x8], #8
 	str	x8, [x23, #48]
@@ -19938,7 +19951,7 @@ LBB595_7:                               ; %B15
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-	.loh AdrpAdd	Lloh22, Lloh23
+	.loh AdrpAdd	Lloh24, Lloh25
                                         ; -- End function
 	.p2align	2                               ; -- Begin function with_get_var_1_asm_h
 l_with_get_var_1_asm_h:                 ; @with_get_var_1_asm_h
@@ -20343,10 +20356,10 @@ l_invalid_2_asm_h:                      ; @invalid_2_asm_h
 ; %bb.0:                                ; %B0
 	ldr	x8, [x23, #8]
 	mov	x0, x24
-Lloh24:
-	adrp	x1, l___unnamed_13@PAGE
-Lloh25:
-	add	x1, x1, l___unnamed_13@PAGEOFF
+Lloh26:
+	adrp	x1, l___unnamed_14@PAGE
+Lloh27:
+	add	x1, x1, l___unnamed_14@PAGEOFF
 	ldr	x8, [x8, #32]
 	ldr	x8, [x8, #8]
 	str	x20, [x23, #48]
@@ -20356,7 +20369,7 @@ Lloh25:
 	bl	_LEPUS_ThrowInternalError
 	add	sp, sp, #16
 	b	l_exception_asm_h
-	.loh AdrpAdd	Lloh24, Lloh25
+	.loh AdrpAdd	Lloh26, Lloh27
                                         ; -- End function
 	.p2align	2                               ; -- Begin function push_atom_value_2_asm_h
 l_push_atom_value_2_asm_h:              ; @push_atom_value_2_asm_h
@@ -21284,10 +21297,10 @@ LBB720_4:                               ; %B4
 	br	x1
 LBB720_5:                               ; %B19
 	add	x8, x20, #16
-Lloh26:
-	adrp	x1, l___unnamed_14@PAGE
-Lloh27:
-	add	x1, x1, l___unnamed_14@PAGEOFF
+Lloh28:
+	adrp	x1, l___unnamed_15@PAGE
+Lloh29:
+	add	x1, x1, l___unnamed_15@PAGEOFF
 	mov	x0, x24
 	stp	x22, x21, [x20]
 	str	x8, [x23, #48]
@@ -21309,7 +21322,7 @@ LBB720_7:                               ; %B15
 	add	x8, x25, x8, lsl #3
 	ldr	x1, [x8, #3888]
 	br	x1
-	.loh AdrpAdd	Lloh26, Lloh27
+	.loh AdrpAdd	Lloh28, Lloh29
                                         ; -- End function
 	.p2align	2                               ; -- Begin function with_get_var_2_asm_h
 l_with_get_var_2_asm_h:                 ; @with_get_var_2_asm_h
@@ -21829,39 +21842,43 @@ l___unnamed_6:
 	.asciz	"unsupported reference to 'super'"
 
 	.p2align	3, 0x0                          ; @5
-l___unnamed_5:
+l___unnamed_8:
 	.asciz	"iterator does not have a throw method"
 
 	.p2align	3, 0x0                          ; @6
+l___unnamed_5:
+	.asciz	"invalid assignment left-hand side"
+
+	.p2align	3, 0x0                          ; @7
 l___unnamed_7:
 	.asciz	"invalid throw var type %d"
 
-	.p2align	3, 0x0                          ; @7
-l___unnamed_8:
-	.asciz	"invalid ret value"
-
 	.p2align	3, 0x0                          ; @8
 l___unnamed_9:
-	.asciz	"value has no property"
+	.asciz	"invalid ret value"
 
 	.p2align	3, 0x0                          ; @9
 l___unnamed_10:
-	.asciz	"iterator_close_return"
+	.asciz	"value has no property"
 
 	.p2align	3, 0x0                          ; @10
 l___unnamed_11:
-	.asciz	"invalid opcode: pc=%u opcode=0x%02x"
+	.asciz	"iterator_close_return"
 
 	.p2align	3, 0x0                          ; @11
 l___unnamed_12:
-	.asciz	"value has no property"
+	.asciz	"invalid opcode: pc=%u opcode=0x%02x"
 
 	.p2align	3, 0x0                          ; @12
 l___unnamed_13:
-	.asciz	"invalid opcode: pc=%u opcode=0x%02x"
+	.asciz	"value has no property"
 
 	.p2align	3, 0x0                          ; @13
 l___unnamed_14:
+	.asciz	"invalid opcode: pc=%u opcode=0x%02x"
+
+	.p2align	3, 0x0                          ; @14
+l___unnamed_15:
 	.asciz	"value has no property"
 
 	.private_extern	_primjs_dispatch_table  ; @primjs_dispatch_table
