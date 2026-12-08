@@ -6,6 +6,8 @@
 
 #include <cstring>
 #include <iostream>
+#include <map>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -6077,6 +6079,258 @@ TEST_F(CommonQjsTest, ExportDestructuringBindings) {
     Assert(exportedNames === "a,b,c,e,g,h,others,rest");
     Assert(exportedValues === "1,2,5,6,8,9,[object Object],3,4");
   )");
+}
+
+// Loads modules from an in-memory map keyed by the normalized module name.
+// The test owns the map; it is installed as the loader's opaque pointer.
+using ModuleSources = std::map<std::string, std::string>;
+
+static LEPUSModuleDef* LoadModuleFromMap(LEPUSContext* ctx,
+                                         const char* module_name,
+                                         void* opaque) {
+  auto* sources = static_cast<ModuleSources*>(opaque);
+  auto it = sources->find(module_name);
+  if (it == sources->end()) {
+    LEPUS_ThrowReferenceError(ctx, "could not load module %s", module_name);
+    return nullptr;
+  }
+  LEPUSValue func_val =
+      LEPUS_Eval(ctx, it->second.c_str(), it->second.size(), module_name,
+                 LEPUS_EVAL_TYPE_MODULE | LEPUS_EVAL_FLAG_COMPILE_ONLY);
+  if (LEPUS_IsException(func_val)) return nullptr;
+  auto* m = static_cast<LEPUSModuleDef*>(LEPUS_VALUE_GET_PTR(func_val));
+  if (!ctx->gc_enable) LEPUS_FreeValue(ctx, func_val);
+  return m;
+}
+
+// Evaluates `name` from `sources` as the main module, runs pending jobs and
+// returns the exception message, or "" on success.
+static std::string RunMainModule(LEPUSContext* ctx, ModuleSources* sources,
+                                 const char* name) {
+  LEPUS_SetModuleLoaderFunc(LEPUS_GetRuntime(ctx), nullptr, LoadModuleFromMap,
+                            sources);
+  const std::string& source = (*sources)[name];
+  LEPUSValue ret = LEPUS_Eval(ctx, source.c_str(), source.size(), name,
+                              LEPUS_EVAL_TYPE_MODULE);
+  std::string error;
+  if (LEPUS_IsException(ret)) {
+    error = js_get_exception_string(ctx);
+  } else {
+    if (!ctx->gc_enable) LEPUS_FreeValue(ctx, ret);
+    LEPUSContext* job_ctx;
+    while (LEPUS_ExecutePendingJob(LEPUS_GetRuntime(ctx), &job_ctx) > 0) {
+    }
+  }
+  LEPUS_SetModuleLoaderFunc(LEPUS_GetRuntime(ctx), nullptr, nullptr, nullptr);
+  return error;
+}
+
+// Function declarations of a module are initialized before any module code
+// runs, and are visible to importers.
+TEST_F(CommonQjsTest, ModuleFunctionDeclarationsAreHoisted) {
+  ModuleSources sources = {
+      {"lib.mjs", R"(
+        globalThis.before = typeof f + "," + typeof local + "," + typeof g;
+        export function f() { return 1; }
+        function local() {}
+        function* g() {}
+        export default function () { return 2; }
+        globalThis.after = typeof f + "," + typeof local + "," + typeof g;
+      )"},
+      {"main.mjs", R"(
+        import d, { f } from "./lib.mjs";
+        import * as lib from "./lib.mjs";
+        globalThis.imported = typeof f + "," + typeof lib.f + "," + f() +
+                              "," + d() + "," + lib.default.name;
+      )"},
+  };
+  EXPECT_EQ(RunMainModule(ctx_, &sources, "main.mjs"), "");
+  EvalOrFail(ctx_, R"(
+    Assert(before === "function,function,function");
+    Assert(after === "function,function,function");
+    Assert(imported === "function,function,1,2,default");
+  )");
+}
+
+// A cycle that reaches a function declaration before the module declaring it
+// has run still sees the function.
+TEST_F(CommonQjsTest, ModuleFunctionDeclarationVisibleThroughCycle) {
+  ModuleSources sources = {
+      {"a.mjs", R"(
+        import { b } from "./b.mjs";
+        export function a() { return "a"; }
+        globalThis.result = b();
+      )"},
+      {"b.mjs", R"(
+        import { a } from "./a.mjs";
+        export function b() { return typeof a === "function" ? a() : "none"; }
+        globalThis.early = b();
+      )"},
+  };
+  EXPECT_EQ(RunMainModule(ctx_, &sources, "a.mjs"), "");
+  EvalOrFail(ctx_, R"(
+    Assert(early === "a");
+    Assert(result === "a");
+  )");
+}
+
+// import() from a module rejects when the imported module throws.
+TEST_F(CommonQjsTest, DynamicImportOfThrowingModuleRejects) {
+  ModuleSources sources = {
+      {"main.mjs", R"(
+        import("./throws.mjs").then(
+            () => { globalThis.result = "resolved"; },
+            (e) => { globalThis.result = "caught " + e.message; });
+      )"},
+      {"throws.mjs", R"(throw new Error("x");)"},
+  };
+  EXPECT_EQ(RunMainModule(ctx_, &sources, "main.mjs"), "");
+  EvalOrFail(ctx_, R"(Assert(result === "caught x");)");
+}
+
+// A module that re-exports an imported binding can be imported back as a
+// namespace by the module it imports from.
+TEST_F(CommonQjsTest, ModuleCyclicReexportAsNamespace) {
+  ModuleSources sources = {
+      {"main.mjs", R"(
+        import { f } from "./lib.mjs";
+        export { f };
+        globalThis.result = "main ran " + f;
+      )"},
+      {"lib.mjs", R"(
+        import * as main from "./main.mjs";
+        export const f = 1;
+        globalThis.libNs = main;
+      )"},
+  };
+  EXPECT_EQ(RunMainModule(ctx_, &sources, "main.mjs"), "");
+  EvalOrFail(ctx_, R"(
+    Assert(result === "main ran 1");
+    Assert(libNs.f === 1);
+  )");
+}
+
+// A namespace built while linking a cycle can reach an indirect export of a
+// module that the cycle has not linked yet.
+TEST_F(CommonQjsTest, ModuleCycleNamespaceReachesUnlinkedModule) {
+  ModuleSources sources = {
+      {"main.mjs", R"(
+        import "./lib.mjs";
+        export { y } from "./other.mjs";
+        export function g() { return "g"; }
+      )"},
+      {"lib.mjs", R"(
+        import * as main from "./main.mjs";
+        globalThis.result = () => main.y + "," + main.g();
+      )"},
+      {"other.mjs", R"(export const y = "y";)"},
+  };
+  EXPECT_EQ(RunMainModule(ctx_, &sources, "main.mjs"), "");
+  EvalOrFail(ctx_, R"(Assert(result() === "y,g");)");
+}
+
+// import() loads and evaluates the module after the calling code finishes,
+// and rejects when its argument cannot be converted to a string.
+TEST_F(CommonQjsTest, DynamicImportRunsInAJob) {
+  ModuleSources sources = {
+      {"main.mjs", R"(
+        globalThis.order = [];
+        import("./dep.mjs").then((ns) => { order.push("resolved " + ns.v); });
+        order.push("after import");
+        import({ toString() { throw new Error("str"); } }).catch(
+            (e) => { order.push("rejected " + e.message); });
+        import("./missing.mjs").catch((e) => { order.push(e.name); });
+        order.push("end");
+      )"},
+      {"dep.mjs", R"(order.push("dep ran"); export const v = 1;)"},
+  };
+  EXPECT_EQ(RunMainModule(ctx_, &sources, "main.mjs"), "");
+  EvalOrFail(ctx_, R"(
+    Assert(order.join() ===
+           "after import,end,dep ran,rejected str,resolved 1,ReferenceError");
+  )");
+}
+
+// Two `export *` that reach the same binding are not ambiguous.
+TEST_F(CommonQjsTest, ModuleExportStarSameBindingIsNotAmbiguous) {
+  ModuleSources sources = {
+      {"x.mjs", R"(export const foo = 1;)"},
+      {"y.mjs", R"(export { foo } from "./x.mjs";)"},
+      {"z.mjs", R"(import { foo } from "./x.mjs"; export { foo };)"},
+      {"star.mjs", R"(export * from "./y.mjs"; export * from "./z.mjs";)"},
+      {"other.mjs", R"(export const foo = 2;)"},
+      {"ambiguous.mjs",
+       R"(export * from "./x.mjs"; export * from "./other.mjs";)"},
+      {"main.mjs", R"(
+        import { foo } from "./star.mjs";
+        import * as star from "./star.mjs";
+        import * as ambiguous from "./ambiguous.mjs";
+        globalThis.result = foo + "," + star.foo + "," + ("foo" in ambiguous);
+      )"},
+  };
+  EXPECT_EQ(RunMainModule(ctx_, &sources, "main.mjs"), "");
+  EvalOrFail(ctx_, R"(Assert(result === "1,1,false");)");
+
+  ModuleSources ambiguous = {
+      {"x.mjs", R"(export const foo = 1;)"},
+      {"other.mjs", R"(export const foo = 2;)"},
+      {"ambiguous.mjs",
+       R"(export * from "./x.mjs"; export * from "./other.mjs";)"},
+      {"main.mjs", R"(import { foo } from "./ambiguous.mjs";)"},
+  };
+  EXPECT_NE(RunMainModule(ctx_, &ambiguous, "main.mjs").find("SyntaxError"),
+            std::string::npos);
+}
+
+// A namespace object rejects definitions that would make an export
+// non-writable, so it cannot be frozen.
+TEST_F(CommonQjsTest, ModuleNamespaceCannotBeFrozen) {
+  ModuleSources sources = {
+      {"t.mjs", R"(export let x = 1; export function setX(v) { x = v; })"},
+      {"main.mjs", R"(
+        import * as ns from "./t.mjs";
+        const results = [];
+        try { Object.freeze(ns); results.push("frozen"); }
+        catch (e) { results.push(e.name); }
+        results.push(Reflect.defineProperty(ns, "x", { writable: false }));
+        results.push(Reflect.defineProperty(ns, "x", { value: 1 }));
+        results.push(Reflect.defineProperty(ns, "x", { value: 2 }));
+        results.push(Reflect.defineProperty(ns, "x", { writable: true }));
+        results.push(Object.isFrozen(ns));
+        ns.setX(3);
+        results.push(ns.x);
+        globalThis.result = results.join();
+      )"},
+  };
+  EXPECT_EQ(RunMainModule(ctx_, &sources, "main.mjs"), "");
+  EvalOrFail(
+      ctx_, R"(Assert(result === "TypeError,false,true,false,true,false,3");)");
+}
+
+// import() in eval code resolves names from the script that called eval.
+TEST_F(CommonQjsTest, DynamicImportInEvalUsesCallerName) {
+  ModuleSources sources = {
+      {"dir/x.mjs", R"(export default 7;)"},
+  };
+  LEPUS_SetModuleLoaderFunc(rt_, nullptr, LoadModuleFromMap, &sources);
+  const char* source = R"(
+    globalThis.results = [];
+    eval('import("./x.mjs")').then(
+        (ns) => { results.push(ns.default); },
+        (e) => { results.push(String(e)); });
+    (0, eval)('import("./x.mjs")').then(
+        (ns) => { results.push(ns.default); },
+        (e) => { results.push(String(e)); });
+  )";
+  LEPUSValue ret = LEPUS_Eval(ctx_, source, strlen(source), "dir/run.js",
+                              LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(ret)) << js_get_exception_string(ctx_);
+  if (!ctx_->gc_enable) LEPUS_FreeValue(ctx_, ret);
+  LEPUSContext* job_ctx;
+  while (LEPUS_ExecutePendingJob(rt_, &job_ctx) > 0) {
+  }
+  LEPUS_SetModuleLoaderFunc(rt_, nullptr, nullptr, nullptr);
+  EvalOrFail(ctx_, R"(Assert(results.join() === "7,7");)");
 }
 
 }  // namespace common_qjs_test

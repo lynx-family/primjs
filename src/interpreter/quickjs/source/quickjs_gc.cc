@@ -6056,14 +6056,20 @@ redo_prop_update:
                  spaces. */
               if (!js_same_value(ctx, val, *js_var_ref_gc_pvalue(gc_var_ref)))
                 goto not_configurable;
+            } else {
+              /* update the reference */
+              set_value_gc(ctx, js_var_ref_gc_pvalue(gc_var_ref), val);
             }
-            /* update the reference */
-            set_value_gc(ctx, js_var_ref_gc_pvalue(gc_var_ref), val);
           }
           /* Making mapped arguments read-only detaches their reference. */
           if ((flags & (LEPUS_PROP_HAS_WRITABLE | LEPUS_PROP_WRITABLE)) ==
               LEPUS_PROP_HAS_WRITABLE) {
             LEPUSValue val1;
+            /* module namespace exports always stay writable */
+            if (p->class_id == JS_CLASS_MODULE_NS)
+              return JS_ThrowTypeErrorOrFalse(
+                  ctx, flags,
+                  "module namespace properties have writable = false");
             if (js_shape_prepare_update(ctx, p, &prs)) return -1;
             val1 = *js_var_ref_gc_pvalue(gc_var_ref);
             HeapObjStore(ctx, &pr->u.value, val1);

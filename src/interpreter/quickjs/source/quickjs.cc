@@ -10644,15 +10644,21 @@ redo_prop_update:
                  spaces. */
               if (!js_same_value(ctx, val, *pr->u.var_ref->pvalue))
                 goto not_configurable;
+            } else {
+              /* update the reference, deferring release until after flags */
+              cleanup.value = *pr->u.var_ref->pvalue;
+              *pr->u.var_ref->pvalue = LEPUS_DupValue(ctx, val);
             }
-            /* update the reference, deferring release until after flags */
-            cleanup.value = *pr->u.var_ref->pvalue;
-            *pr->u.var_ref->pvalue = LEPUS_DupValue(ctx, val);
           }
           /* Making mapped arguments read-only detaches their reference. */
           if ((flags & (LEPUS_PROP_HAS_WRITABLE | LEPUS_PROP_WRITABLE)) ==
               LEPUS_PROP_HAS_WRITABLE) {
             LEPUSValue val1;
+            /* module namespace exports always stay writable */
+            if (p->class_id == JS_CLASS_MODULE_NS)
+              return JS_ThrowTypeErrorOrFalse(
+                  ctx, flags,
+                  "module namespace properties have writable = false");
             if (js_shape_prepare_update(ctx, p, &prs)) return -1;
             val1 = LEPUS_DupValue(ctx, *pr->u.var_ref->pvalue);
             cleanup.var_ref = pr->u.var_ref;
@@ -26048,7 +26054,20 @@ QJS_STATIC JSResolveResultEnum js_resolve_export1(
           return ret;
         } else if (ret == JS_RESOLVE_RES_FOUND) {
           if (*pme != NULL) {
-            if (*pmodule != res_m || res_me->local_name != (*pme)->local_name) {
+            BOOL same_binding;
+            if (res_me->local_name != (*pme)->local_name) {
+              same_binding = FALSE;
+            } else if ((*pme)->local_name == JS_ATOM__star_) {
+              /* namespace exports: compare the target modules */
+              same_binding =
+                  (*pmodule)
+                      ->req_module_entries[(*pme)->u.req_module_idx]
+                      .module ==
+                  res_m->req_module_entries[res_me->u.req_module_idx].module;
+            } else {
+              same_binding = (*pmodule == res_m);
+            }
+            if (!same_binding) {
               *pmodule = NULL;
               *pme = NULL;
               return JS_RESOLVE_RES_AMBIGUOUS;
@@ -26430,7 +26449,8 @@ JSVarRef *js_create_module_var(LEPUSContext *ctx, BOOL is_lexical) {
 }
 
 /* Create the <eval> function associated with the module */
-int js_create_module_function(LEPUSContext *ctx, LEPUSModuleDef *m) {
+QJS_STATIC int js_create_module_bytecode_function(LEPUSContext *ctx,
+                                                  LEPUSModuleDef *m) {
   LEPUSFunctionBytecode *b;
   int i;
   JSVarRef **var_refs;
@@ -26481,6 +26501,35 @@ fail:
   return -1;
 }
 
+/* Create the variables of 'm' and of all the modules it requires, so that
+   linking can reference the variables of any module of a cycle. */
+int js_create_module_function(LEPUSContext *ctx, LEPUSModuleDef *m) {
+  int i;
+
+  if (m->func_created) return 0;
+
+  if (m->init_func) {
+    /* C module: initialize the exported variables */
+    for (i = 0; i < m->export_entries_count; i++) {
+      JSExportEntry *me = &m->export_entries[i];
+      if (me->export_type == JS_EXPORT_TYPE_LOCAL) {
+        JSVarRef *var_ref = js_create_module_var(ctx, FALSE);
+        if (!var_ref) return -1;
+        HeapObjStore(ctx, &me->u.local.var_ref, var_ref);
+      }
+    }
+  } else {
+    if (js_create_module_bytecode_function(ctx, m) < 0) return -1;
+  }
+  m->func_created = TRUE;
+
+  for (i = 0; i < m->req_module_entries_count; i++) {
+    if (js_create_module_function(ctx, m->req_module_entries[i].module) < 0)
+      return -1;
+  }
+  return 0;
+}
+
 /* Prepare a module to be executed by resolving all the imported
    variables. */
 int js_link_module(LEPUSContext *ctx, LEPUSModuleDef *m) {
@@ -26497,19 +26546,7 @@ int js_link_module(LEPUSContext *ctx, LEPUSModuleDef *m) {
 
   is_c_module = (m->init_func != NULL);
 
-  if (is_c_module) {
-    /* initialize the exported variables */
-    for (i = 0; i < m->export_entries_count; i++) {
-      JSExportEntry *me = &m->export_entries[i];
-      if (me->export_type == JS_EXPORT_TYPE_LOCAL) {
-        var_ref = js_create_module_var(ctx, FALSE);
-        if (!var_ref) goto fail;
-        HeapObjStore(ctx, &me->u.local.var_ref, var_ref);
-      }
-    }
-  } else {
-    if (js_create_module_function(ctx, m) < 0) goto fail;
-  }
+  if (js_create_module_function(ctx, m) < 0) goto fail;
 
   for (i = 0; i < m->req_module_entries_count; i++) {
     JSReqModuleEntry *rme = &m->req_module_entries[i];
@@ -26641,6 +26678,13 @@ int js_link_module(LEPUSContext *ctx, LEPUSModuleDef *m) {
         HeapObjStore(ctx, &me->u.local.var_ref, var_ref);
       }
     }
+
+    /* initialize the module variables: with 'this' set to true, the
+       module function only instantiates the hoisted function declarations
+       and returns */
+    ret_val = LEPUS_Call(ctx, m->func_obj, LEPUS_TRUE, 0, NULL);
+    if (LEPUS_IsException(ret_val)) goto fail;
+    if (!ctx->gc_enable) LEPUS_FreeValue(ctx, ret_val);
   }
 
 #ifdef DUMP_MODULE_RESOLVE
@@ -26651,50 +26695,64 @@ fail:
   return -1;
 }
 
-LEPUSValue js_dynamic_import(LEPUSContext *ctx, LEPUSValueConst specifier) {
-  HandleScope func_scope(ctx);
+/* Returns the file name that import() resolves module names from: that of
+   the innermost script or module function on the stack. Eval code has no
+   file of its own, so it uses the code that called eval(). Returns
+   JS_ATOM_NULL without debug info. The atom is not duplicated. */
+QJS_STATIC JSAtom js_get_import_basename(LEPUSContext *ctx) {
   LEPUSStackFrame *sf;
-  LEPUSFunctionBytecode *b;
-  LEPUSObject *p;
-  LEPUSModuleDef *m;
+  LEPUSFunctionBytecode *caller = NULL;
+
+  for (sf = ctx->rt->current_stack_frame; sf; sf = sf->prev_frame) {
+    LEPUSObject *p;
+    LEPUSFunctionBytecode *b;
+    if (!LEPUS_VALUE_IS_OBJECT(sf->cur_func)) continue;
+    p = LEPUS_VALUE_GET_OBJ(sf->cur_func);
+    /* the frame of the eval() built-in, for an indirect eval */
+    if (!lepus_class_has_bytecode(p->class_id)) continue;
+    b = p->u.func.function_bytecode;
+    /* only eval code on the stack: keep the function calling import() */
+    if (!caller) caller = b;
+    if (!b->is_direct_or_indirect_eval) {
+      caller = b;
+      break;
+    }
+  }
+  if (!caller || !caller->has_debug) return JS_ATOM_NULL;
+  return caller->debug.filename;
+}
+
+/* Loads and evaluates the module of an import() call.
+   argv: the resolve and reject functions of the import() promise, the file
+   name to resolve from (a string, or null if unknown) and the module name
+   string. */
+QJS_STATIC LEPUSValue js_dynamic_import_job(LEPUSContext *ctx, int argc,
+                                            LEPUSValueConst *argv) {
+  HandleScope func_scope(ctx);
+  LEPUSValueConst *resolving_funcs = argv;
+  LEPUSValueConst basename_val = argv[2];
+  LEPUSValueConst specifier = argv[3];
+  LEPUSModuleDef *m = NULL;
   JSAtom basename, filename;
-  LEPUSValue promise, resolving_funcs[2];
-  func_scope.PushLEPUSValueArrayHandle(resolving_funcs, 2);
-  LEPUSValue specifierString, ret = LEPUS_UNDEFINED, func_obj, err, ns;
+  LEPUSValue ret = LEPUS_UNDEFINED, func_obj, err, ns = LEPUS_UNDEFINED;
   func_scope.PushHandle(&ret, HANDLE_TYPE_LEPUS_VALUE);
+  func_scope.PushHandle(&ns, HANDLE_TYPE_LEPUS_VALUE);
 
-  promise = LEPUS_NewPromiseCapability(ctx, resolving_funcs);
-  if (LEPUS_IsException(promise)) return promise;
-  func_scope.PushHandle(&promise, HANDLE_TYPE_LEPUS_VALUE);
-
-  /* XXX: currently we just use the filename of the englobing
-     function. It does not work for eval(). Need to add a
-     ScriptOrModule info in LEPUSFunctionBytecode */
-  sf = ctx->rt->current_stack_frame;
-  assert(sf != NULL);
-  assert(LEPUS_VALUE_IS_OBJECT(sf->cur_func));
-  p = LEPUS_VALUE_GET_OBJ(sf->cur_func);
-  assert(lepus_class_has_bytecode(p->class_id));
-  b = p->u.func.function_bytecode;
-  if (!b->has_debug) {
+  if (!LEPUS_IsString(basename_val)) {
     LEPUS_ThrowTypeError(ctx, "no function filename for import()");
     goto exception;
   }
-  basename = b->debug.filename;
-
-  specifierString = LEPUS_ToString(ctx, specifier);
-  if (LEPUS_IsException(specifierString)) goto exception;
-  func_scope.PushHandle(&specifierString, HANDLE_TYPE_LEPUS_VALUE);
-  filename = js_value_to_atom(ctx, specifierString);
-  if (!ctx->gc_enable) LEPUS_FreeValue(ctx, specifierString);
-  if (filename == JS_ATOM_NULL) goto exception;
-  func_scope.PushLEPUSAtom(filename);
-
-  m = js_host_resolve_imported_module(ctx, basename, filename);
-  if (!ctx->gc_enable) LEPUS_FreeAtom(ctx, filename);
-  if (!m) {
-    goto exception;
+  basename = js_value_to_atom(ctx, basename_val);
+  if (basename == JS_ATOM_NULL) goto exception;
+  func_scope.PushLEPUSAtom(basename);
+  filename = js_value_to_atom(ctx, specifier);
+  if (filename != JS_ATOM_NULL) {
+    func_scope.PushLEPUSAtom(filename);
+    m = js_host_resolve_imported_module(ctx, basename, filename);
+    if (!ctx->gc_enable) LEPUS_FreeAtom(ctx, filename);
   }
+  if (!ctx->gc_enable) LEPUS_FreeAtom(ctx, basename);
+  if (!m) goto exception;
 
   if (js_resolve_module(ctx, m) < 0) {
     if (!ctx->gc_enable) js_free_modules(ctx, JS_FREE_MODULE_NOT_RESOLVED);
@@ -26710,18 +26768,63 @@ LEPUSValue js_dynamic_import(LEPUSContext *ctx, LEPUSValueConst specifier) {
   if (LEPUS_IsException(ret)) goto exception;
   if (!ctx->gc_enable) LEPUS_FreeValue(ctx, ret);
 
-  /* return the module namespace */
+  /* resolve with the module namespace */
   ns = js_get_module_ns(ctx, m);
-  if (LEPUS_IsException(ret)) goto exception;
-  func_scope.PushHandle(&ns, HANDLE_TYPE_LEPUS_VALUE);
-
+  if (LEPUS_IsException(ns)) goto exception;
   ret = LEPUS_Call(ctx, resolving_funcs[0], LEPUS_UNDEFINED, 1,
                    (LEPUSValueConst *)&ns);
   if (!ctx->gc_enable) {
     LEPUS_FreeValue(ctx, ret); /* XXX: what to do if exception ? */
     LEPUS_FreeValue(ctx, ns);
-    LEPUS_FreeValue(ctx, resolving_funcs[0]);
-    LEPUS_FreeValue(ctx, resolving_funcs[1]);
+  }
+  return LEPUS_UNDEFINED;
+
+exception:
+  err = LEPUS_GetException(ctx);
+  func_scope.PushHandle(&err, HANDLE_TYPE_LEPUS_VALUE);
+  ret = LEPUS_Call(ctx, resolving_funcs[1], LEPUS_UNDEFINED, 1,
+                   (LEPUSValueConst *)&err);
+  if (!ctx->gc_enable) {
+    LEPUS_FreeValue(ctx, ret); /* XXX: what to do if exception ? */
+    LEPUS_FreeValue(ctx, err);
+  }
+  return LEPUS_UNDEFINED;
+}
+
+/* The module is loaded and evaluated in a job: evaluating it synchronously
+   would run it inside the code calling import(), whose module could be
+   freed if the imported module failed. */
+LEPUSValue js_dynamic_import(LEPUSContext *ctx, LEPUSValueConst specifier) {
+  HandleScope func_scope(ctx);
+  JSAtom basename;
+  LEPUSValue promise, resolving_funcs[2], err, ret;
+  LEPUSValue args[4] = {LEPUS_UNDEFINED, LEPUS_UNDEFINED, LEPUS_NULL,
+                        LEPUS_UNDEFINED};
+  func_scope.PushLEPUSValueArrayHandle(resolving_funcs, 2);
+  func_scope.PushLEPUSValueArrayHandle(args, 4);
+  int i, res;
+
+  promise = LEPUS_NewPromiseCapability(ctx, resolving_funcs);
+  if (LEPUS_IsException(promise)) return promise;
+  func_scope.PushHandle(&promise, HANDLE_TYPE_LEPUS_VALUE);
+
+  args[0] = resolving_funcs[0];
+  args[1] = resolving_funcs[1];
+  basename = js_get_import_basename(ctx);
+  if (basename != JS_ATOM_NULL) {
+    args[2] = LEPUS_AtomToString(ctx, basename);
+    if (LEPUS_IsException(args[2])) goto exception;
+  }
+  args[3] = LEPUS_ToString(ctx, specifier);
+  if (LEPUS_IsException(args[3])) goto exception;
+
+  res = LEPUS_EnqueueJob(ctx, js_dynamic_import_job, 4, args);
+  if (!ctx->gc_enable) {
+    for (i = 0; i < 4; i++) LEPUS_FreeValue(ctx, args[i]);
+  }
+  if (res < 0) {
+    if (!ctx->gc_enable) LEPUS_FreeValue(ctx, promise);
+    return LEPUS_EXCEPTION;
   }
   return promise;
 
@@ -26733,8 +26836,9 @@ exception:
   if (!ctx->gc_enable) {
     LEPUS_FreeValue(ctx, ret); /* XXX: what to do if exception ? */
     LEPUS_FreeValue(ctx, err);
-    LEPUS_FreeValue(ctx, resolving_funcs[0]);
-    LEPUS_FreeValue(ctx, resolving_funcs[1]);
+    for (i = 0; i < 4; i++) {
+      if (!LEPUS_IsException(args[i])) LEPUS_FreeValue(ctx, args[i]);
+    }
   }
   return promise;
 }
@@ -31433,6 +31537,16 @@ QJS_STATIC __exception int compute_stack_size(LEPUSContext *ctx,
   return ret;
 }
 
+QJS_STATIC int find_import_local(JSFunctionDef *fd, LEPUSModuleDef *m,
+                                 JSAtom name) {
+  int i;
+  for (i = 0; i < m->import_entries_count; i++) {
+    JSImportEntry *mi = &m->import_entries[i];
+    if (fd->closure_var[mi->var_idx].var_name == name) return i;
+  }
+  return -1;
+}
+
 QJS_STATIC int add_module_variables(LEPUSContext *ctx, JSFunctionDef *fd) {
   int i, idx;
   LEPUSModuleDef *m = fd->module;
@@ -31448,6 +31562,25 @@ QJS_STATIC int add_module_variables(LEPUSContext *ctx, JSFunctionDef *fd) {
     if (add_closure_var(ctx, fd, TRUE, FALSE, i, hf->var_name, hf->is_const,
                         hf->is_lexical, static_cast<JSVarKindEnum>(FALSE)) < 0)
       return -1;
+  }
+
+  /* An export of an imported name exports the imported binding: make it
+     an indirect export, so that it resolves to the module that declares
+     the binding. */
+  for (i = 0; i < m->export_entries_count; i++) {
+    me = &m->export_entries[i];
+    if (me->export_type == JS_EXPORT_TYPE_LOCAL) {
+      int import_idx = find_import_local(fd, m, me->local_name);
+      if (import_idx >= 0) {
+        JSImportEntry *mi = &m->import_entries[import_idx];
+        me->export_type = JS_EXPORT_TYPE_INDIRECT;
+        me->u.req_module_idx = mi->req_module_idx;
+        if (!ctx->gc_enable) LEPUS_FreeAtom(ctx, me->local_name);
+        /* a namespace import keeps the '*' import name */
+        me->local_name = ctx->gc_enable ? mi->import_name
+                                        : LEPUS_DupAtom(ctx, mi->import_name);
+      }
+    }
   }
 
   /* resolve the variable names of the local exports */
@@ -31783,6 +31916,9 @@ LEPUSValue js_create_function(LEPUSContext *ctx, JSFunctionDef *fd) {
   b->super_allowed = fd->super_allowed;
   b->arguments_allowed = fd->arguments_allowed;
   b->has_eval_call = fd->has_eval_call;
+  /* not serialized: read bytecode resolves import() from its own file */
+  b->is_direct_or_indirect_eval = (fd->eval_type == LEPUS_EVAL_TYPE_DIRECT ||
+                                   fd->eval_type == LEPUS_EVAL_TYPE_INDIRECT);
 
 #if defined(DUMP_BYTECODE) && (DUMP_BYTECODE & 1)
   if (!(fd->js_mode & JS_MODE_STRIP)) {
