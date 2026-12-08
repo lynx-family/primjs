@@ -38486,6 +38486,11 @@ QJS_STATIC int64_t JS_FlattenIntoArray(
   int64_t sourceIndex, elementLen;
   int present, is_array;
 
+  if (js_check_stack_overflow(ctx, 0)) {
+    JS_ThrowStackOverflow(ctx);
+    return -1;
+  }
+
   for (sourceIndex = 0; sourceIndex < sourceLen; sourceIndex++) {
     present = JS_TryGetPropertyInt64(ctx, source, sourceIndex, &element);
     if (present < 0) return -1;
@@ -43568,9 +43573,15 @@ LEPUSValue make_json_object(LEPUSContext *ctx, json_val *cur_val) {
   HandleScope func_scope(ctx, &lepus_val, HANDLE_TYPE_LEPUS_VALUE);
   json_val *val;
   int64_t type = unsafe_json_get_type(cur_val);
+  if ((type == JSON_TYPE_OBJ || type == JSON_TYPE_ARR) &&
+      js_check_stack_overflow(ctx, 0)) {
+    /* The same error as a parser that recurses while it reads the text. */
+    return LEPUS_ThrowSyntaxError(ctx, "stack overflow");
+  }
   switch (type) {
     case JSON_TYPE_OBJ: {
       LEPUSValue js_obj = LEPUS_NewObject(ctx);
+      if (LEPUS_IsException(js_obj)) return js_obj;
       func_scope.PushHandle(&js_obj, HANDLE_TYPE_LEPUS_VALUE);
       json_val *key;
       json_obj_iter iter;
@@ -43578,6 +43589,10 @@ LEPUSValue make_json_object(LEPUSContext *ctx, json_val *cur_val) {
       while ((key = json_obj_iter_next(&iter))) {
         val = key + 1;
         lepus_val = make_json_object(ctx, val);
+        if (LEPUS_IsException(lepus_val)) {
+          if (!ctx->gc_enable) LEPUS_FreeValue(ctx, js_obj);
+          return lepus_val;
+        }
         json_define_property(ctx, js_obj, key, lepus_val);
       }
       return js_obj;
@@ -43585,12 +43600,17 @@ LEPUSValue make_json_object(LEPUSContext *ctx, json_val *cur_val) {
 
     case JSON_TYPE_ARR: {
       LEPUSValue js_arr = LEPUS_NewArray(ctx);
+      if (LEPUS_IsException(js_arr)) return js_arr;
       func_scope.PushHandle(&js_arr, HANDLE_TYPE_LEPUS_VALUE);
       json_arr_iter iter;
       json_arr_iter_init(cur_val, &iter);
       size_t index = 0;
       while ((val = json_arr_iter_next(&iter))) {
         lepus_val = make_json_object(ctx, val);
+        if (LEPUS_IsException(lepus_val)) {
+          if (!ctx->gc_enable) LEPUS_FreeValue(ctx, js_arr);
+          return lepus_val;
+        }
         LEPUS_DefinePropertyValueUint32(ctx, js_arr, index, lepus_val,
                                         LEPUS_PROP_C_W_E);
         ++index;
@@ -44425,6 +44445,10 @@ static int make_json_val(LEPUSContext *ctx, LEPUSValue obj,
 #ifdef ENABLE_LEPUSNG
     do_object_stringify:
 #endif
+      if (js_check_stack_overflow(ctx, 0)) {
+        JS_ThrowStackOverflow(ctx);
+        goto exception;
+      }
       // check circular reference
       v = js_array_includes(ctx, jsc->stack, 1, (LEPUSValueConst *)&obj);
       if (LEPUS_IsException(v)) goto exception;

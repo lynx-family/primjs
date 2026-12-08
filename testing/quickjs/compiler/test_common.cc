@@ -5989,6 +5989,59 @@ TEST(StackOverflowQjsTest, DeepRecursionThrowsOnSmallThreadStack) {
   EXPECT_GT(depth, 0);
 }
 
+// On a 1MB thread, like the JS thread of a host app, deeply nested input ends
+// in a caught stack overflow.
+TEST(StackOverflowQjsTest, DeepNestingOnOneMegabyteThread) {
+  constexpr size_t kStackSize = 1024 * 1024;
+  auto run = [](void* result) -> void* {
+    LEPUSRuntime* rt = LEPUS_NewRuntime();
+    LEPUSContext* ctx = LEPUS_NewContext(rt);
+    const char* src = R"(
+      const N = 100000;
+      const errors = [];
+      function check(f) {
+        try { f(); } catch (e) {
+          if (e.message !== 'stack overflow') throw e;
+          errors.push(e.name);
+        }
+      }
+      check(() => JSON.parse('['.repeat(N) + ']'.repeat(N)));
+      check(() => JSON.parse('{"a":'.repeat(N) + '1' + '}'.repeat(N)));
+      let nested = [1];
+      for (let i = 0; i < N; i++) nested = [nested];
+      check(() => nested.flat(Infinity));
+      check(() => JSON.stringify(nested));
+      // Unlink one level at a time: reference counting frees a long chain
+      // dropped at once recursively.
+      while (nested) { const next = nested[0]; nested[0] = null; nested = next; }
+      errors.join();
+    )";
+    LEPUSValue ret = LEPUS_Eval(ctx, src, strlen(src), "test", 0);
+    std::string* out = static_cast<std::string*>(result);
+    if (LEPUS_IsException(ret)) {
+      *out = js_get_exception_string(ctx);
+    } else {
+      const char* str = LEPUS_ToCString(ctx, ret);
+      *out = str ? str : "";
+      if (!ctx->gc_enable) LEPUS_FreeCString(ctx, str);
+    }
+    if (!ctx->gc_enable) LEPUS_FreeValue(ctx, ret);
+    LEPUS_FreeContext(ctx);
+    LEPUS_FreeRuntime(rt);
+    return nullptr;
+  };
+  pthread_attr_t attr;
+  ASSERT_EQ(pthread_attr_init(&attr), 0);
+  EXPECT_EQ(pthread_attr_setstacksize(&attr, kStackSize), 0);
+  std::string result;
+  pthread_t thread;
+  int created = pthread_create(&thread, &attr, run, &result);
+  pthread_attr_destroy(&attr);
+  ASSERT_EQ(created, 0);
+  ASSERT_EQ(pthread_join(thread, nullptr), 0);
+  EXPECT_EQ(result, "SyntaxError,SyntaxError,InternalError,InternalError");
+}
+
 // The names bound by a binding pattern in `export const`, `export let` and
 // `export var` are exported.
 static LEPUSModuleDef* LoadDestructuringExportModule(LEPUSContext* ctx,

@@ -17477,6 +17477,11 @@ static int64_t JS_FlattenIntoArray(LEPUSContext *ctx, LEPUSValueConst target,
   int64_t sourceIndex, elementLen;
   int present, is_array;
 
+  if (js_check_stack_overflow(ctx, 0)) {
+    JS_ThrowStackOverflow_GC(ctx);
+    return -1;
+  }
+
   for (sourceIndex = 0; sourceIndex < sourceLen; sourceIndex++) {
     present = JS_TryGetPropertyInt64(ctx, source, sourceIndex, &element);
     if (present < 0) return -1;
