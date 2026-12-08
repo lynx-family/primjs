@@ -604,9 +604,7 @@ test/built-ins/TypedArray/prototype/at/returns-item-relative-index.js:25: Test26
 test/built-ins/TypedArray/prototype/at/returns-item.js:25: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
 test/built-ins/TypedArray/prototype/at/returns-undefined-for-holes-in-sparse-arrays.js:25: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
 test/built-ins/TypedArray/prototype/at/returns-undefined-for-out-of-range-index.js:16: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/TypedArray/prototype/set/array-arg-targetbuffer-detached-on-get-src-value-no-throw.js:30: TypeError: out-of-bound numeric index (Testing with Float64Array.)
 test/built-ins/TypedArray/prototype/sort/sort-tonumber.js:30: TypeError: ArrayBuffer is detached (Testing with Float64Array.)
-test/built-ins/TypedArray/prototype/sort/sorted-values.js:17: Test262Error: 0s (Testing with Float64Array.)
 test/built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/proto-from-ctor-realm-sab.js:30: TypeError: $262.createRealm is not a function
 test/built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/proto-from-ctor-realm.js:29: TypeError: $262.createRealm is not a function
 test/built-ins/TypedArrayConstructors/ctors-bigint/length-arg/proto-from-ctor-realm.js:28: TypeError: $262.createRealm is not a function
@@ -617,13 +615,10 @@ test/built-ins/TypedArrayConstructors/ctors/buffer-arg/proto-from-ctor-realm-sab
 test/built-ins/TypedArrayConstructors/ctors/buffer-arg/proto-from-ctor-realm.js:29: TypeError: $262.createRealm is not a function
 test/built-ins/TypedArrayConstructors/ctors/length-arg/proto-from-ctor-realm.js:28: TypeError: $262.createRealm is not a function
 test/built-ins/TypedArrayConstructors/ctors/no-args/proto-from-ctor-realm.js:28: TypeError: $262.createRealm is not a function
-test/built-ins/TypedArrayConstructors/ctors/no-species.js:16: Test262Error: unreachable
 test/built-ins/TypedArrayConstructors/ctors/object-arg/proto-from-ctor-realm.js:29: TypeError: $262.createRealm is not a function
 test/built-ins/TypedArrayConstructors/ctors/typedarray-arg/proto-from-ctor-realm.js:29: TypeError: $262.createRealm is not a function
 test/built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/detached-buffer-throws-realm.js:25: TypeError: $262.createRealm is not a function
-test/built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/tonumber-value-detached-buffer.js:40: Test262Error: Reflect.defineProperty(ta, 0, {value: {valueOf() {$DETACHBUFFER(ta.buffer); return 42n;}}}) must return true Expected SameValue(«false», «true») to be true (Testing with BigInt64Array.)
 test/built-ins/TypedArrayConstructors/internals/DefineOwnProperty/detached-buffer-throws-realm.js:25: TypeError: $262.createRealm is not a function
-test/built-ins/TypedArrayConstructors/internals/DefineOwnProperty/tonumber-value-detached-buffer.js:42: Test262Error: Reflect.defineProperty(ta, 0, {value: {valueOf() {$DETACHBUFFER(ta.buffer); return 42;}}} ) must return true Expected SameValue(«false», «true») to be true (Testing with Float64Array.)
 test/built-ins/TypedArrayConstructors/internals/Delete/BigInt/detached-buffer-realm.js:24: TypeError: $262.createRealm is not a function
 test/built-ins/TypedArrayConstructors/internals/Delete/detached-buffer-realm.js:24: TypeError: $262.createRealm is not a function
 test/built-ins/TypedArrayConstructors/internals/Get/BigInt/detached-buffer-realm.js:27: TypeError: $262.createRealm is not a function
@@ -633,12 +628,7 @@ test/built-ins/TypedArrayConstructors/internals/GetOwnProperty/detached-buffer-r
 test/built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/detached-buffer-realm.js:22: TypeError: $262.createRealm is not a function
 test/built-ins/TypedArrayConstructors/internals/HasProperty/detached-buffer-realm.js:21: TypeError: $262.createRealm is not a function
 test/built-ins/TypedArrayConstructors/internals/Set/BigInt/detached-buffer-realm.js:32: TypeError: $262.createRealm is not a function
-test/built-ins/TypedArrayConstructors/internals/Set/BigInt/tonumber-value-detached-buffer.js:24: Test262Error: Expected SameValue(«false», «true») to be true (Testing with BigInt64Array.)
 test/built-ins/TypedArrayConstructors/internals/Set/detached-buffer-realm.js:32: TypeError: $262.createRealm is not a function
-test/built-ins/TypedArrayConstructors/internals/Set/key-is-minus-zero.js:22: Test262Error: sample.hasOwnProperty("-0") must return false Expected SameValue(«true», «false») to be true (Testing with Float64Array.)
-test/built-ins/TypedArrayConstructors/internals/Set/key-is-not-integer.js:22: Test262Error: sample.hasOwnProperty("1.1") must return false Expected SameValue(«true», «false») to be true (Testing with Float64Array.)
-test/built-ins/TypedArrayConstructors/internals/Set/key-is-out-of-bounds.js:22: Test262Error: sample.hasOwnProperty("-1") must return false Expected SameValue(«true», «false») to be true (Testing with Float64Array.)
-test/built-ins/TypedArrayConstructors/internals/Set/tonumber-value-detached-buffer.js:39: Test262Error: Expected SameValue(«false», «true») to be true (Testing with Float64Array.)
 test/built-ins/WeakMap/proto-from-ctor-realm.js:23: TypeError: $262.createRealm is not a function
 test/built-ins/WeakRef/proto-from-ctor-realm.js:32: TypeError: $262.createRealm is not a function
 test/built-ins/WeakRef/prototype/deref/gc-cleanup-not-prevented-with-wr-deref.js:21: TypeError: $DONE() not called

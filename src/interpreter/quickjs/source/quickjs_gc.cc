@@ -1752,18 +1752,20 @@ static LEPUSValue JS_AtomIsNumericIndex1(LEPUSContext *ctx, JSAtom atom) {
     if (r >= r_end) return LEPUS_UNDEFINED;
     c = *r;
     if (c == '-') {
-      if (r >= r_end) return LEPUS_UNDEFINED;
+      if (r + 1 >= r_end) return LEPUS_UNDEFINED;
       r++;
       c = *r;
       /* -0 case is specific */
       if (c == '0' && len == 2) goto minus_zero;
     }
-    /* XXX: should test NaN, but the tests do not check it */
     if (!is_num(c)) {
       /* XXX: String should be normalized, therefore 8-bit only */
       const uint16_t nfinity16[7] = {'n', 'f', 'i', 'n', 'i', 't', 'y'};
+      const uint16_t aN16[2] = {'a', 'N'};
+      /* "NaN" is ToString(NaN), so it is a numeric key too */
       if (!(c == 'I' && (r_end - r) == 8 &&
-            !memcmp(r + 1, nfinity16, sizeof(nfinity16))))
+            !memcmp(r + 1, nfinity16, sizeof(nfinity16))) &&
+          !(c == 'N' && (r_end - r) == 3 && !memcmp(r + 1, aN16, sizeof(aN16))))
         return LEPUS_UNDEFINED;
     }
   } else {
@@ -1773,7 +1775,7 @@ static LEPUSValue JS_AtomIsNumericIndex1(LEPUSContext *ctx, JSAtom atom) {
     if (r >= r_end) return LEPUS_UNDEFINED;
     c = *r;
     if (c == '-') {
-      if (r >= r_end) return LEPUS_UNDEFINED;
+      if (r + 1 >= r_end) return LEPUS_UNDEFINED;
       r++;
       c = *r;
       /* -0 case is specific */
@@ -1783,7 +1785,8 @@ static LEPUSValue JS_AtomIsNumericIndex1(LEPUSContext *ctx, JSAtom atom) {
       }
     }
     if (!is_num(c)) {
-      if (!(c == 'I' && (r_end - r) == 8 && !memcmp(r + 1, "nfinity", 7)))
+      if (!(c == 'I' && (r_end - r) == 8 && !memcmp(r + 1, "nfinity", 7)) &&
+          !(c == 'N' && (r_end - r) == 3 && !memcmp(r + 1, "aN", 2)))
         return LEPUS_UNDEFINED;
     }
   }
@@ -5128,6 +5131,28 @@ int JS_SetPropertyGeneric_GC(LEPUSContext *ctx, LEPUSObject *p, JSAtom prop,
                                this_obj, flags);
         return ret;
       }
+      if (p->class_id >= JS_CLASS_UINT8C_ARRAY &&
+          p->class_id <= JS_CLASS_BIG_UINT64_ARRAY) {
+        /* typed array [[Set]] with a numeric key: never creates a property
+           on the typed array and never looks up the prototype chain */
+        ret = JS_AtomIsNumericIndex(ctx, prop);
+        if (ret != 0) {
+          if (ret < 0) return -1;
+          if (LEPUS_VALUE_IS_OBJECT(this_obj) &&
+              LEPUS_VALUE_GET_OBJ(this_obj) == p) {
+            /* TypedArraySetElement */
+            return JS_SetPropertyInternalImpl_GC(ctx, this_obj, prop, val,
+                                                 flags);
+          }
+          if (!__JS_AtomIsTaggedInt(prop) ||
+              __JS_AtomToUInt32(prop) >= p->u.array.count) {
+            /* not a valid integer index: nothing is written */
+            return TRUE;
+          }
+          /* valid integer index: OrdinarySet on the receiver */
+          break;
+        }
+      }
     }
 
     ret = JS_GetOwnPropertyInternal(ctx, &desc, p, prop);
@@ -5172,17 +5197,6 @@ int JS_SetPropertyGeneric_GC(LEPUSContext *ctx, LEPUSObject *p, JSAtom prop,
     ret = JS_DefineProperty_GC(ctx, this_obj, prop, val, LEPUS_UNDEFINED,
                                LEPUS_UNDEFINED, LEPUS_PROP_HAS_VALUE);
     return ret;
-  } else if (p->class_id == JS_CLASS_BIG_INT64_ARRAY ||
-             p->class_id == JS_CLASS_BIG_UINT64_ARRAY) {
-    ret = JS_AtomIsNumericIndex(ctx, prop);
-    if (ret != 0) {
-      if (ret < 0) {
-        return -1;
-      }
-      int64_t v;
-      if (JS_ToBigInt64Free(ctx, &v, val)) return -1;
-      return TRUE;
-    }
   }
 
   ret = JS_CreateProperty(ctx, p, prop, val, LEPUS_UNDEFINED, LEPUS_UNDEFINED,
@@ -5645,10 +5659,9 @@ int JS_SetPropertyValue_GC(LEPUSContext *ctx, LEPUSValueConst this_obj,
         if (JS_ToFloat64Free(ctx, &d, val)) return -1;
         if (unlikely(idx >= (uint32_t)p->u.array.count)) {
         ta_out_of_bound:
-          return JS_ThrowTypeErrorOrFalse(ctx, flags,
-                                          "out-of-bound numeric index");
-          /* Accroding to 10.4.5.11, if index is invalid, return
-           * NormalCompletion(undefined) */
+          /* TypedArraySetElement: an invalid index (for example after
+             the conversion detached the buffer) is ignored */
+          return TRUE;
         }
         p->u.array.u.double_ptr[idx] = d;
         break;
@@ -5787,9 +5800,10 @@ static int JS_CreateProperty(LEPUSContext *ctx, LEPUSObject *p, JSAtom prop,
       ret = JS_AtomIsNumericIndex(ctx, prop);
       if (ret != 0) {
         if (ret < 0) return -1;
-        /* 10.4.5.5: Always return true */
-        // return JS_ThrowTypeErrorOrFalse(
-        //     ctx, flags, "cannot create numeric index in typed array");
+        /* 10.4.5.3: a numeric key that is not a valid integer index
+           cannot be defined on a typed array */
+        return JS_ThrowTypeErrorOrFalse(
+            ctx, flags, "cannot create numeric index in typed array");
       }
     } else if (!(flags & LEPUS_PROP_NO_EXOTIC)) {
       const LEPUSClassExoticMethods *em =
@@ -28271,6 +28285,25 @@ static LEPUSValue js_typed_array_reverse(LEPUSContext *ctx,
   return this_val;
 }
 
+static inline BOOL typed_array_is_bigint(int class_id) {
+  return class_id == JS_CLASS_BIG_INT64_ARRAY ||
+         class_id == JS_CLASS_BIG_UINT64_ARRAY;
+}
+
+static void slice_memcpy(uint8_t *dst, const uint8_t *src, size_t len) {
+  /* compare addresses as integers: dst and src are usually in different
+     buffers */
+  uintptr_t d = reinterpret_cast<uintptr_t>(dst);
+  uintptr_t s = reinterpret_cast<uintptr_t>(src);
+  if (d + len <= s || d >= s + len) {
+    /* no overlap: can use memcpy */
+    memcpy(dst, src, len);
+  } else {
+    /* otherwise the spec mandates an ascending byte copy */
+    while (len-- != 0) *dst++ = *src++;
+  }
+}
+
 static LEPUSValue js_typed_array_slice(LEPUSContext *ctx,
                                        LEPUSValueConst this_val, int argc,
                                        LEPUSValueConst *argv) {
@@ -28311,8 +28344,8 @@ static LEPUSValue js_typed_array_slice(LEPUSContext *ctx,
     if (p1 != NULL && p->class_id == p1->class_id &&
         typed_array_get_length(ctx, p1) >= count &&
         typed_array_get_length(ctx, p) >= start + count) {
-      memmove(p1->u.array.u.uint8_ptr,
-              p->u.array.u.uint8_ptr + (start << shift), count << shift);
+      slice_memcpy(p1->u.array.u.uint8_ptr,
+                   p->u.array.u.uint8_ptr + (start << shift), count << shift);
     } else {
       for (n = 0; n < count; n++) {
         val = JS_GetPropertyValue_GC(ctx, this_val,
@@ -28379,7 +28412,7 @@ static int js_cmp_doubles(double x, double y) {
   if (signbit(x))
     return signbit(y) ? 0 : -1;
   else
-    return signbit(y) ? -1 : 0;
+    return signbit(y) ? 1 : 0;
 }
 
 static int js_TA_cmp_int8(const void *a, const void *b, void *opaque) {
@@ -28840,7 +28873,7 @@ static LEPUSValue js_typed_array_constructor_ta(LEPUSContext *ctx,
                                                 int classid) {
   LEPUSObject *p, *src_buffer;
   JSTypedArray *ta;
-  LEPUSValue ctor, obj, buffer;
+  LEPUSValue obj, buffer;
   uint32_t len, i;
   int size_log2;
   JSArrayBuffer *src_abuf, *abuf;
@@ -28857,22 +28890,21 @@ static LEPUSValue js_typed_array_constructor_ta(LEPUSContext *ctx,
   len = p->u.array.count;
   src_buffer = ta->buffer;
   src_abuf = src_buffer->u.array_buffer;
-  if (!src_abuf->shared) {
-    ctor = JS_SpeciesConstructor(ctx, LEPUS_MKPTR(LEPUS_TAG_OBJECT, src_buffer),
-                                 LEPUS_UNDEFINED);
-    if (LEPUS_IsException(ctor)) goto fail;
-  } else {
-    /* force ArrayBuffer default constructor */
-    ctor = LEPUS_UNDEFINED;
-  }
-  func_scope.PushHandle(&ctor, HANDLE_TYPE_LEPUS_VALUE);
   size_log2 = typed_array_size_log2(classid);
-  buffer = js_array_buffer_constructor1(ctx, ctor, (uint64_t)len << size_log2);
+  /* the new buffer is always an %ArrayBuffer%: the species of the source
+     buffer is not read */
+  buffer = js_array_buffer_constructor1(ctx, LEPUS_UNDEFINED,
+                                        (uint64_t)len << size_log2);
   if (LEPUS_IsException(buffer)) goto fail;
   func_scope.PushHandle(&buffer, HANDLE_TYPE_LEPUS_VALUE);
   /* necessary because it could have been detached */
   if (typed_array_is_detached(ctx, p)) {
     JS_ThrowTypeErrorDetachedArrayBuffer(ctx);
+    goto fail;
+  }
+  if (typed_array_is_bigint(p->class_id) != typed_array_is_bigint(classid)) {
+    /* even when the source is empty */
+    LEPUS_ThrowTypeError(ctx, "cannot mix BigInt and other types");
     goto fail;
   }
   abuf = static_cast<JSArrayBuffer *>(
