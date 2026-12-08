@@ -1393,7 +1393,8 @@ static inline int32_t JSRefHasOwnProperty(LEPUSContext *ctx, LEPUSValue obj,
 static inline int32_t JSRefHasProperty(LEPUSContext *ctx, LEPUSValue obj,
                                        JSAtom prop) {
   assert(LEPUS_IsLepusRef(obj));
-  if (JSRefHasOwnProperty(ctx, obj, prop)) return 1;
+  int32_t has = JSRefHasOwnProperty(ctx, obj, prop);
+  if (has != 0) return has;
   // if it's not found, find prop in the prototype
   if (JS_LepusRefIsArray(ctx->rt, obj)) {
     LEPUSValue array_proto = ctx->class_proto[JS_CLASS_ARRAY];
@@ -1405,6 +1406,12 @@ static inline int32_t JSRefHasProperty(LEPUSContext *ctx, LEPUSValue obj,
   return 0;
 }
 
+static inline int32_t JSRefDeleteProperty(LEPUSContext *ctx, LEPUSValue obj,
+                                          JSAtom prop) {
+  assert(LEPUS_IsLepusRef(obj));
+  return ctx->rt->primjs_callbacks_.js_delete_property(ctx, obj, prop,
+                                                       JS_GetIdxFromProp(prop));
+}
 #endif
 
 /* XXX: could use faster version ? */
@@ -6591,6 +6598,11 @@ int JS_SetGlobalVar_GC(LEPUSContext *ctx, JSAtom prop, LEPUSValue val,
    flags can be 0, LEPUS_PROP_THROW or LEPUS_PROP_THROW_STRICT */
 int JS_DeleteProperty_GC(LEPUSContext *ctx, LEPUSValueConst obj, JSAtom prop,
                          int flags) {
+#ifdef ENABLE_LEPUSNG
+  if (LEPUS_VALUE_IS_LEPUS_REF(obj)) {
+    return JSRefDeleteProperty(ctx, obj, prop);
+  }
+#endif
   obj = JS_ToObject_GC(ctx, obj);
   if (LEPUS_IsException(obj)) return -1;
   HandleScope func_scope(ctx, &obj, HANDLE_TYPE_LEPUS_VALUE);
@@ -7422,6 +7434,12 @@ static LEPUSValue JS_ToStringInternal(LEPUSContext *ctx, LEPUSValueConst val,
                       JS_DTOA_FORMAT_FREE);
     case LEPUS_TAG_BIG_INT:
       return js_bigint_to_string(ctx, val);
+#ifdef ENABLE_LEPUSNG
+    case LEPUS_TAG_LEPUS_REF:
+      if (ctx->rt->js_callbacks_.lepus_ref_tostring) {
+        return ctx->rt->js_callbacks_.lepus_ref_tostring(ctx, val);
+      }
+#endif
     default:
       str = "[unsupported type]";
     new_string:
@@ -17723,7 +17741,7 @@ static LEPUSValue js_create_array_iterator(LEPUSContext *ctx,
     arr = JS_ToStringCheckObject(ctx, this_val);
     class_id = JS_CLASS_STRING_ITERATOR;
   } else {
-    arr = JS_ToObject_GC(ctx, this_val);
+    arr = JS_ToObject_expect_lepusref(ctx, this_val);
     class_id = JS_CLASS_ARRAY_ITERATOR;
   }
   HandleScope func_scope(ctx, &arr, HANDLE_TYPE_LEPUS_VALUE);
@@ -17766,26 +17784,34 @@ static LEPUSValue js_array_iterator_next(LEPUSContext *ctx,
   /* the index is read before the length, whose getter can call next() on
      this iterator again */
   idx = it->idx;
-  p = LEPUS_VALUE_GET_OBJ(iter_obj);
-  if (p->class_id >= JS_CLASS_UINT8C_ARRAY &&
-      p->class_id <= JS_CLASS_BIG_UINT64_ARRAY) {
-    if (typed_array_is_detached(ctx, p)) {
-      JS_ThrowTypeErrorDetachedArrayBuffer(ctx);
-      goto fail1;
-    }
-    len = p->u.array.count;
-  } else if (p->class_id == JS_CLASS_ARRAY &&
-             LEPUS_VALUE_IS_INT(p->gc_prop[0].u.value)) {
-    /* An Array's length is always its first property. */
-    len = LEPUS_VALUE_GET_INT(p->gc_prop[0].u.value);
+#ifdef ENABLE_LEPUSNG
+  if (LEPUS_VALUE_IS_LEPUS_REF(iter_obj)) {
+    len = ctx->rt->js_callbacks_.get_length(ctx, iter_obj);
   } else {
-    if (js_get_length64(ctx, &len, iter_obj)) {
-    fail1:
-      *pdone = FALSE;
-      return LEPUS_EXCEPTION;
+#endif
+    p = LEPUS_VALUE_GET_OBJ(iter_obj);
+    if (p->class_id >= JS_CLASS_UINT8C_ARRAY &&
+        p->class_id <= JS_CLASS_BIG_UINT64_ARRAY) {
+      if (typed_array_is_detached(ctx, p)) {
+        JS_ThrowTypeErrorDetachedArrayBuffer(ctx);
+        goto fail1;
+      }
+      len = p->u.array.count;
+    } else if (p->class_id == JS_CLASS_ARRAY &&
+               LEPUS_VALUE_IS_INT(p->gc_prop[0].u.value)) {
+      /* An Array's length is always its first property. */
+      len = LEPUS_VALUE_GET_INT(p->gc_prop[0].u.value);
+    } else {
+      if (js_get_length64(ctx, &len, iter_obj)) {
+      fail1:
+        *pdone = FALSE;
+        return LEPUS_EXCEPTION;
+      }
+      if (LEPUS_IsUndefined(it->obj)) goto done;
     }
-    if (LEPUS_IsUndefined(it->obj)) goto done;
+#ifdef ENABLE_LEPUSNG
   }
+#endif
   if (idx >= len) {
     it->obj = LEPUS_UNDEFINED;
   done:

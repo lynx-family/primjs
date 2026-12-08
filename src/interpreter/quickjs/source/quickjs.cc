@@ -2904,7 +2904,8 @@ static inline int32_t JSRefHasOwnProperty(LEPUSContext *ctx, LEPUSValue obj,
 static inline int32_t JSRefHasProperty(LEPUSContext *ctx, LEPUSValue obj,
                                        JSAtom prop) {
   assert(LEPUS_IsLepusRef(obj));
-  if (JSRefHasOwnProperty(ctx, obj, prop)) return 1;
+  int32_t has = JSRefHasOwnProperty(ctx, obj, prop);
+  if (has != 0) return has;
   // if it's not found, find prop in the prototype
   if (JS_LepusRefIsArray(ctx->rt, obj)) {
     LEPUSValue array_proto = ctx->class_proto[JS_CLASS_ARRAY];
