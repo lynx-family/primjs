@@ -902,7 +902,8 @@ DEFINE_BYTECODE_HANDLER(get_ref_value) {
     ClearNewSp();
   }
 
-  auto desc = son::node::CallDescriptors::JS_GetPropertyValue_GC();
+  // GetBindingValue() checks again that the binding exists.
+  auto desc = son::node::CallDescriptors::prim_js_get_ref_value_gc();
   auto res = CallRuntime(desc, GetCtx(), obj, prop);
   PushSp(res);
   Dispatch(opcode);
@@ -986,6 +987,12 @@ DEFINE_BYTECODE_HANDLER(put_ref_value) {
       ClearNewSp();
 
       Bind(&add_property);
+      // In strict mode, SetMutableBinding() throws if the binding no longer
+      // exists: let the runtime check it.
+      auto add_js_mode = RestoreJsMode();
+      auto add_strict = Int32And(add_js_mode, IntValue(JS_MODE_STRICT));
+      BranchIf(NotEqual(add_strict, IntValue(0)), &slow_set,
+               son::node::BranchHint::kFalse);
       BranchIfFalse(LoadObjectIsExtensible(obj_raw), &slow_set,
                     son::node::BranchHint::kFalse);
       DispatchAddNamedProperty(atom);
@@ -993,7 +1000,8 @@ DEFINE_BYTECODE_HANDLER(put_ref_value) {
 
       Bind(&slow_set);
     }
-    auto desc = son::node::CallDescriptors::JS_SetPropertyValue_GC();
+    // SetMutableBinding() checks again that the binding exists.
+    auto desc = son::node::CallDescriptors::prim_js_put_ref_value_gc();
     CallIntRetRuntime(desc, GetCtx(), *obj_h, prop, val,
                       IntValue(LEPUS_PROP_THROW_STRICT));
     DecSp(3);

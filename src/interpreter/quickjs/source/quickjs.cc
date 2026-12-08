@@ -2795,6 +2795,11 @@ QJS_STATIC inline BOOL is_strict_mode(LEPUSContext *ctx) {
   return (sf && (sf->js_mode & JS_MODE_STRICT));
 }
 
+QJS_STATIC inline BOOL is_strip_mode(LEPUSContext *ctx) {
+  LEPUSStackFrame *sf = ctx->rt->current_stack_frame;
+  return (sf && (sf->js_mode & JS_MODE_STRIP));
+}
+
 LEPUSValue LEPUS_NewInt64(LEPUSContext *ctx, int64_t v) {
   CallGCFunc(JS_NewInt64_GC, ctx, v);
   if (v == (int32_t)v) {
@@ -9603,6 +9608,10 @@ int set_array_length(LEPUSContext *ctx, LEPUSObject *p, LEPUSValue val,
 
   ret = JS_ToArrayLengthFree(ctx, &len, val, FALSE);
   if (ret) return -1;
+  /* The conversion can call user code that makes 'length' read-only, so
+     check it after the conversion (ArraySetLength) */
+  if (unlikely(!(get_shape_prop(p->shape)[0].flags & LEPUS_PROP_WRITABLE)))
+    return JS_ThrowTypeErrorReadOnly(ctx, flags, JS_ATOM_length);
   if (likely(p->fast_array)) {
     uint32_t old_len = p->u.array.count;
     if (len < old_len) {
@@ -11246,7 +11255,12 @@ static int JS_SetGlobalVar_RC(LEPUSContext *ctx, JSAtom prop, LEPUSValue val,
   }
 
   flags = LEPUS_PROP_THROW_STRICT;
-  if (flag != 2 && is_strict_mode(ctx)) flags |= LEPUS_PROP_NO_ADD;
+  /* With flag 2, the binding existed at OP_check_var but may have been
+     deleted since, e.g. by a getter evaluated for a compound assignment:
+     SetMutableBinding() checks again that it exists in strict mode.
+     Stripped bytecode keeps the legacy behavior of creating it again. */
+  if (is_strict_mode(ctx) && (flag != 2 || !is_strip_mode(ctx)))
+    flags |= LEPUS_PROP_NO_ADD;
   return JS_SetPropertyInternal_RC(ctx, ctx->global_obj, prop, val, flags);
 }
 
@@ -13797,6 +13811,32 @@ QJS_STATIC __exception int js_has_unscopable(LEPUSContext *ctx,
   }
   LEPUS_FreeValue(ctx, arr);
   return ret;
+}
+
+/* GetBindingValue() of an object environment record: the binding may have
+   been deleted since HasBinding() found it */
+QJS_STATIC LEPUSValue js_get_binding_value(LEPUSContext *ctx,
+                                           LEPUSValueConst obj, JSAtom atom) {
+  int ret = LEPUS_HasProperty(ctx, obj, atom);
+  if (unlikely(ret <= 0)) {
+    if (ret < 0) return LEPUS_EXCEPTION;
+    if (is_strict_mode(ctx)) return JS_ThrowReferenceErrorNotDefined(ctx, atom);
+    return LEPUS_UNDEFINED;
+  }
+  return JS_GetPropertyInternal_RC(ctx, obj, atom, obj, 0);
+}
+
+/* first steps of SetMutableBinding() of an object environment record.
+   Return -1 if exception. */
+QJS_STATIC int js_check_binding_for_set(LEPUSContext *ctx, LEPUSValueConst obj,
+                                        JSAtom atom) {
+  int ret = LEPUS_HasProperty(ctx, obj, atom);
+  if (unlikely(ret < 0)) return -1;
+  if (unlikely(!ret && is_strict_mode(ctx))) {
+    JS_ThrowReferenceErrorNotDefined(ctx, atom);
+    return -1;
+  }
+  return 0;
 }
 
 QJS_STATIC __exception int js_operator_instanceof(LEPUSContext *ctx,
@@ -16979,7 +17019,13 @@ restart:
           }
           goto exception;
         }
-        val = JS_GetPropertyValue(ctx, sp[-2], LEPUS_DupValue(ctx, sp[-1]));
+        {
+          /* GetBindingValue() checks again that the binding exists */
+          JSAtom atom = js_value_to_atom(ctx, sp[-1]);
+          if (unlikely(atom == JS_ATOM_NULL)) goto exception;
+          val = js_get_binding_value(ctx, sp[-2], atom);
+          LEPUS_FreeAtom(ctx, atom);
+        }
         if (unlikely(LEPUS_IsException(val))) goto exception;
         sp[0] = val;
         sp++;
@@ -17027,6 +17073,13 @@ restart:
           } else {
             sp[-3] = LEPUS_DupValue(ctx, ctx->global_obj);
           }
+        } else {
+          /* SetMutableBinding() checks again that the binding exists */
+          JSAtom atom = js_value_to_atom(ctx, sp[-2]);
+          if (unlikely(atom == JS_ATOM_NULL)) goto exception;
+          ret = js_check_binding_for_set(ctx, sp[-3], atom);
+          LEPUS_FreeAtom(ctx, atom);
+          if (unlikely(ret < 0)) goto exception;
         }
         ret = JS_SetPropertyValue(ctx, sp[-3], sp[-2], sp[-1],
                                   LEPUS_PROP_THROW_STRICT);
@@ -17614,11 +17667,16 @@ restart:
           }
           switch (opcode) {
             case OP_with_get_var:
-              val = JS_GetPropertyInternal_RC(ctx, obj, atom, obj, 0);
+              /* GetBindingValue() of an object environment record checks
+                 again that the binding exists */
+              val = js_get_binding_value(ctx, obj, atom);
               if (unlikely(LEPUS_IsException(val))) goto exception;
               set_value(ctx, &sp[-1], val);
               break;
             case OP_with_put_var:
+              /* SetMutableBinding() checks again that the binding exists */
+              ret = js_check_binding_for_set(ctx, obj, atom);
+              if (unlikely(ret < 0)) goto exception;
               ret = JS_SetPropertyInternal_RC(ctx, obj, atom, sp[-2],
                                               LEPUS_PROP_THROW_STRICT);
               LEPUS_FreeValue(ctx, sp[-1]);
@@ -17637,13 +17695,13 @@ restart:
               break;
             case OP_with_get_ref:
               /* produce a pair object/method on the stack */
-              val = JS_GetPropertyInternal_RC(ctx, obj, atom, obj, 0);
+              val = js_get_binding_value(ctx, obj, atom);
               if (unlikely(LEPUS_IsException(val))) goto exception;
               *sp++ = val;
               break;
             case OP_with_get_ref_undef:
               /* produce a pair undefined/function on the stack */
-              val = JS_GetPropertyInternal_RC(ctx, obj, atom, obj, 0);
+              val = js_get_binding_value(ctx, obj, atom);
               if (unlikely(LEPUS_IsException(val))) goto exception;
               LEPUS_FreeValue(ctx, sp[-1]);
               sp[-1] = LEPUS_UNDEFINED;
@@ -24516,6 +24574,7 @@ QJS_STATIC void push_break_entry(JSFunctionDef *fd, BlockEnv *be,
   be->scope_level = fd->scope_level;
   be->has_iterator = FALSE;
   be->is_regular_stmt = FALSE;
+  be->is_async_iterator = FALSE;
 }
 
 QJS_STATIC void pop_break_entry(JSFunctionDef *fd) {
@@ -24620,7 +24679,10 @@ static void emit_return_internal(JSParseState *s, BOOL hasval,
         for (; drop_count > 0; drop_count--) emit_op(s, OP_nip);
       }
       emit_op(s, OP_iterator_close_return);
-      if (s->cur_func->func_kind == JS_FUNC_ASYNC_GENERATOR) {
+      /* only the iterator of a for await loop is closed asynchronously.
+         Other iterators, such as the one of an array destructuring, use
+         IteratorClose(), which checks that return() gives an object. */
+      if (top->is_async_iterator) {
         int label_next;
         emit_op(s, OP_async_iterator_close);
         label_next = emit_goto(s, OP_if_true, -1);
@@ -25024,6 +25086,7 @@ QJS_STATIC __exception int js_parse_for_in_of(JSParseState *s, int label_name,
        the iterator cleanup metadata until after OP_for_of_start so
        emit_return() does not try to close a non-existent iterator. */
     break_entry.has_iterator = TRUE;
+    break_entry.is_async_iterator = is_async;
     break_entry.label_iter = label_cont;
     break_entry.drop_count = 3;
     /* on stack: enum_rec */
