@@ -10309,8 +10309,6 @@ int seal_template_obj_GC(LEPUSContext *ctx, LEPUSValueConst obj) {
 #define PF_IN_ACCEPTED (1 << 0)
 /* allow function calls parsing in js_parse_postfix_expr() */
 #define PF_POSTFIX_CALL (1 << 1)
-/* allow arrow functions parsing in js_parse_postfix_expr() */
-#define PF_ARROW_FUNC (1 << 2)
 /* allow the exponentiation operator in js_parse_unary() */
 #define PF_POW_ALLOWED (1 << 3)
 /* forbid the exponentiation operator in js_parse_unary() */
@@ -11068,7 +11066,7 @@ typedef enum FuncCallType {
   FUNC_CALL_TEMPLATE,
 } FuncCallType;
 
-/* allowed parse_flags: PF_POSTFIX_CALL, PF_ARROW_FUNC */
+/* allowed parse_flags: PF_POSTFIX_CALL */
 static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags) {
   FuncCallType call_type;
   int optional_chaining_label;
@@ -11133,20 +11131,7 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags) {
       if (next_token(s)) return -1;
     } break;
     case '(':
-      if ((parse_flags & PF_ARROW_FUNC) &&
-          !((s->experimental_lookahead & primjs::kSkipWrappedExpression) &&
-            primjs::StartsWithUnambiguousArrowWrapper(s->token.ptr,
-                                                      s->buf_end)) &&
-          !((s->experimental_lookahead & primjs::kSkipAssignmentScan) &&
-            primjs::CanSkipAssignmentLookahead(s->token.ptr, s->buf_end)) &&
-          js_parse_skip_parens_token(s, NULL, TRUE) == TOK_ARROW) {
-        if (js_parse_function_decl(s, JS_PARSE_FUNC_ARROW, JS_FUNC_NORMAL,
-                                   JS_ATOM_NULL, s->token.ptr,
-                                   s->token.line_num))
-          return -1;
-      } else {
-        if (js_parse_expr_paren(s)) return -1;
-      }
+      if (js_parse_expr_paren(s)) return -1;
       break;
     case TOK_FUNCTION:
       if (js_parse_function_decl(s, JS_PARSE_FUNC_EXPR, JS_FUNC_NORMAL,
@@ -11179,13 +11164,8 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags) {
       if (s->token.u.ident.is_reserved) {
         return js_parse_error_reserved_identifier(s);
       }
-      if ((parse_flags & PF_ARROW_FUNC) && peek_token(s, TRUE) == TOK_ARROW) {
-        if (js_parse_function_decl(s, JS_PARSE_FUNC_ARROW, JS_FUNC_NORMAL,
-                                   JS_ATOM_NULL, s->token.ptr,
-                                   s->token.line_num))
-          return -1;
-      } else if (token_is_pseudo_keyword(s, JS_ATOM_async) &&
-                 peek_token(s, TRUE) != '\n') {
+      if (token_is_pseudo_keyword(s, JS_ATOM_async) &&
+          peek_token(s, TRUE) != '\n') {
         const uint8_t *source_ptr;
         int source_line_num;
 
@@ -11194,15 +11174,6 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags) {
         if (next_token(s)) return -1;
         if (s->token.val == TOK_FUNCTION) {
           if (js_parse_function_decl(s, JS_PARSE_FUNC_EXPR, JS_FUNC_ASYNC,
-                                     JS_ATOM_NULL, source_ptr, source_line_num))
-            return -1;
-        } else if ((parse_flags & PF_ARROW_FUNC) &&
-                   ((s->token.val == '(' &&
-                     js_parse_skip_parens_token(s, NULL, TRUE) == TOK_ARROW) ||
-                    (s->token.val == TOK_IDENT &&
-                     !s->token.u.ident.is_reserved &&
-                     peek_token(s, TRUE) == TOK_ARROW))) {
-          if (js_parse_function_decl(s, JS_PARSE_FUNC_ARROW, JS_FUNC_ASYNC,
                                      JS_ATOM_NULL, source_ptr, source_line_num))
             return -1;
         } else {
@@ -11270,6 +11241,10 @@ static __exception int js_parse_postfix_expr(JSParseState *s, int parse_flags) {
         if (!s->cur_func->super_call_allowed)
           return js_parse_error(
               s, "super() is only valid in a derived class constructor");
+        /* 'new super()': SuperCall is not a MemberExpression, so 'new'
+           cannot take it */
+        if (!accept_lparen)
+          return js_parse_error(s, "'super' keyword unexpected here");
         call_type = FUNC_CALL_SUPER_CTOR;
       } else if (s->token.val == '.' || s->token.val == '[') {
         if (!s->cur_func->super_allowed)
@@ -11782,7 +11757,7 @@ static __exception int js_parse_delete(JSParseState *s) {
   return 0;
 }
 
-/* allowed parse_flags: PF_ARROW_FUNC, PF_POW_ALLOWED, PF_POW_FORBIDDEN */
+/* allowed parse_flags: PF_POW_ALLOWED, PF_POW_FORBIDDEN */
 __exception int js_parse_unary_GC(JSParseState *s, int parse_flags) {
   int op;
 
@@ -11860,9 +11835,7 @@ __exception int js_parse_unary_GC(JSParseState *s, int parse_flags) {
       parse_flags = 0;
       break;
     default:
-      if (js_parse_postfix_expr(
-              s, (parse_flags & PF_ARROW_FUNC) | PF_POSTFIX_CALL))
-        return -1;
+      if (js_parse_postfix_expr(s, PF_POSTFIX_CALL)) return -1;
       if (!s->got_lf && (s->token.val == TOK_DEC || s->token.val == TOK_INC)) {
         int opcode, op, scope, label;
         JSAtom name;
@@ -12030,6 +12003,10 @@ static __exception int js_parse_for_in_of(JSParseState *s, int label_name,
       emit_atom(s, var_name);
       emit_u16(s, fd->scope_level);
     }
+  } else if (!is_async && token_is_pseudo_keyword(s, JS_ATOM_async) &&
+             peek_token(s, FALSE) == TOK_OF) {
+    /* 'for (async of' could start an async arrow function */
+    return js_parse_error(s, "'for of' expression cannot start with 'async'");
   } else {
     int skip_bits;
     if ((s->token.val == '[' || s->token.val == '{') &&
