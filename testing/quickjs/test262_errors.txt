@@ -818,12 +818,9 @@ test/language/expressions/prefix-increment/operator-prefix-increment-x-calls-put
 test/language/expressions/super/call-proto-not-ctor.js:33: Test262Error: performs ArgumentsListEvaluation
 test/language/expressions/super/realm.js:25: TypeError: $262.createRealm is not a function
 test/language/expressions/tagged-template/cache-realm.js:33: TypeError: $262.createRealm is not a function
-test/language/expressions/tagged-template/invalid-escape-sequences.js:8: Test262Error: Cooked template value should be undefined for illegal escape sequences Expected SameValue(«8», «undefined») to be true
 test/language/expressions/tagged-template/tco-call.js:21: strict mode: InternalError: stack overflow
 test/language/expressions/tagged-template/tco-member.js:13: strict mode: InternalError: stack overflow
 test/language/expressions/tco-pos.js:12: strict mode: InternalError: stack overflow
-test/language/expressions/template-literal/invalid-legacy-octal-escape-sequence-8.js:25: unexpected error type: Test262: This statement should not be evaluated.
-test/language/expressions/template-literal/invalid-legacy-octal-escape-sequence-9.js:25: unexpected error type: Test262: This statement should not be evaluated.
 test/language/identifiers/part-unicode-13.0.0-class-escaped.js:19: SyntaxError: expecting ';'
 test/language/identifiers/part-unicode-13.0.0-class.js:16: SyntaxError: unexpected character
 test/language/identifiers/part-unicode-13.0.0-escaped.js:16: SyntaxError: expecting ';'
@@ -869,10 +866,6 @@ test/language/import/json-value-number.js:18: SyntaxError: expecting ';'
 test/language/import/json-value-object.js:23: SyntaxError: expecting ';'
 test/language/import/json-value-string.js:18: SyntaxError: expecting ';'
 test/language/import/json-via-namespace.js:10: SyntaxError: expecting ';'
-test/language/literals/string/legacy-non-octal-escape-sequence-8-strict-explicit-pragma.js:24: unexpected error type: Test262: This statement should not be evaluated.
-test/language/literals/string/legacy-non-octal-escape-sequence-8-strict.js:29: strict mode: unexpected error type: Test262: This statement should not be evaluated.
-test/language/literals/string/legacy-non-octal-escape-sequence-9-strict-explicit-pragma.js:24: unexpected error type: Test262: This statement should not be evaluated.
-test/language/literals/string/legacy-non-octal-escape-sequence-9-strict.js:29: strict mode: unexpected error type: Test262: This statement should not be evaluated.
 test/language/module-code/eval-gtbndng-indirect-faux-assertion.js:38: TypeError: property is not configurable
 test/language/module-code/eval-gtbndng-indirect-update-dflt.js:23: TypeError: val is not a function
 test/language/module-code/export-default-asyncfunction-declaration-binding.js:18: TypeError: cannot set property 'foo' of undefined
@@ -1159,10 +1152,6 @@ test/language/statements/class/cpn-class-decl-fields-methods-computed-property-n
 test/language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-assignment-expression-logical-and.js:40: SyntaxError: unexpected token in expression: '='
 test/language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-assignment-expression-logical-or.js:40: SyntaxError: unexpected token in expression: '='
 test/language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-await-expression.js:40: SyntaxError: unexpected 'await' keyword
-test/language/statements/class/private-non-static-getter-static-setter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
-test/language/statements/class/private-non-static-setter-static-getter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
-test/language/statements/class/private-static-getter-non-static-setter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
-test/language/statements/class/private-static-setter-non-static-getter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
 test/language/statements/class/static-init-abrupt.js:30: SyntaxError: invalid property name
 test/language/statements/class/static-init-arguments-functions.js:20: SyntaxError: invalid property name
 test/language/statements/class/static-init-arguments-methods.js:23: SyntaxError: invalid property name
@@ -1182,7 +1171,6 @@ test/language/statements/class/static-init-super-property.js:19: SyntaxError: in
 test/language/statements/const/static-init-await-binding-valid.js:15: SyntaxError: invalid property name
 test/language/statements/do-while/tco-body.js:12: strict mode: InternalError: stack overflow
 test/language/statements/for-await-of/async-gen-decl-dstr-array-elem-iter-rtrn-close-null.js:81: TypeError: $DONE() not called
-test/language/statements/for-of/head-lhs-async-invalid.js:14: unexpected error type: Test262: This statement should not be evaluated.
 test/language/statements/for/tco-const-body.js:12: strict mode: InternalError: stack overflow
 test/language/statements/for/tco-let-body.js:12: strict mode: InternalError: stack overflow
 test/language/statements/for/tco-lhs-body.js:12: strict mode: InternalError: stack overflow
