@@ -17798,6 +17798,12 @@ QJS_STATIC LEPUSValue js_get_prototype_from_ctor(LEPUSContext *ctx,
   if (LEPUS_IsException(proto)) return proto;
   if (!LEPUS_IsObject(proto)) {
     LEPUS_FreeValue(ctx, proto);
+    /* GetFunctionRealm throws for a revoked proxy */
+    {
+      JSProxyData *s =
+          static_cast<JSProxyData *>(LEPUS_GetOpaque(ctor, JS_CLASS_PROXY));
+      if (s && s->is_revoked) return JS_ThrowTypeErrorRevokedProxy(ctx);
+    }
     proto = LEPUS_DupValue(ctx, def_proto);
   }
   return proto;
@@ -21959,6 +21965,17 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
   /* drop the prototype */
   emit_op(s, OP_drop);
 
+  if (class_name != JS_ATOM_NULL) {
+    /* store the class name in the scoped class name variable (it
+       is independent from the class statement variable
+       definition). It must be initialized before the static field
+       initializers run so that they can reference the class. */
+    emit_op(s, OP_dup);
+    emit_op(s, OP_scope_put_var_init);
+    emit_atom(s, class_name);
+    emit_u16(s, fd->scope_level);
+  }
+
   /* initialize the static fields */
   if (class_fields[1].fields_init_fd != NULL) {
     ClassFieldsDef *cf = &class_fields[1];
@@ -21967,16 +21984,6 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
     emit_op(s, OP_call_method);
     emit_u16(s, 0);
     emit_op(s, OP_drop);
-  }
-
-  if (class_name != JS_ATOM_NULL) {
-    /* store the class name in the scoped class name variable (it
-       is independent from the class statement variable
-       definition) */
-    emit_op(s, OP_dup);
-    emit_op(s, OP_scope_put_var_init);
-    emit_atom(s, class_name);
-    emit_u16(s, fd->scope_level);
   }
   pop_scope(s);
   pop_scope(s);
@@ -23664,6 +23671,10 @@ QJS_STATIC __exception int js_parse_delete(JSParseState *s) {
     case OP_scope_get_private_field:
       return js_parse_error(s, "cannot delete a private class field");
     case OP_get_super_value:
+      /* 'delete super[key]' throws before the key is converted to a
+         property key, so the super property access is not emitted */
+      fd->byte_code.size = fd->last_opcode_pos;
+      fd->last_opcode_pos = -1;
       emit_op(s, OP_throw_var);
       emit_atom(s, JS_ATOM_NULL);
       emit_u8(s, JS_THROW_ERROR_DELETE_SUPER);
@@ -36806,6 +36817,7 @@ QJS_STATIC void free_arg_list(LEPUSContext *ctx, LEPUSValue *tab,
 QJS_STATIC LEPUSValue *build_arg_list(LEPUSContext *ctx, uint32_t *plen,
                                       LEPUSValueConst array_arg) {
   uint32_t len, i;
+  int64_t len64;
   LEPUSValue *tab, ret;
   LEPUSObject *p;
 
@@ -36813,7 +36825,13 @@ QJS_STATIC LEPUSValue *build_arg_list(LEPUSContext *ctx, uint32_t *plen,
     LEPUS_ThrowTypeError(ctx, "not an object");
     return NULL;
   }
-  if (lepus_get_length32(ctx, &len, array_arg)) return NULL;
+  /* CreateListFromArrayLike uses LengthOfArrayLike (ToLength) */
+  if (js_get_length64(ctx, &len64, array_arg)) return NULL;
+  if (len64 > UINT32_MAX) {
+    LEPUS_ThrowRangeError(ctx, "too many arguments in function call");
+    return NULL;
+  }
+  len = (uint32_t)len64;
   /* avoid allocating 0 bytes */
   tab = static_cast<LEPUSValue *>(lepus_mallocz(
       ctx, sizeof(tab[0]) * max_uint32(1, len), ALLOC_TAG_JSValueArray));
@@ -37104,6 +37122,12 @@ LEPUSValue js_error_constructor(LEPUSContext *ctx, LEPUSValueConst new_target,
   if (!LEPUS_IsObject(proto)) {
     LEPUSValueConst proto1;
     if (!ctx->gc_enable) LEPUS_FreeValue(ctx, proto);
+    /* GetFunctionRealm throws for a revoked proxy */
+    {
+      JSProxyData *s = static_cast<JSProxyData *>(
+          LEPUS_GetOpaque(new_target, JS_CLASS_PROXY));
+      if (s && s->is_revoked) return JS_ThrowTypeErrorRevokedProxy(ctx);
+    }
     if (magic < 0) {
       proto1 = ctx->class_proto[JS_CLASS_ERROR];
     } else {
