@@ -4808,6 +4808,8 @@ JSPropertyGC *add_property_gc(LEPUSContext *ctx, LEPUSObject *p, JSAtom prop,
       /*  the property array may need to be resized */
       if (new_sh->prop_size != sh->prop_size) {
         JSPropertyGC *new_prop;
+        // realloc may free the old array before p->gc_prop is updated.
+        ProfilerUnsafeScope profiler_unsafe(ctx->rt);
         if (IS_IN_OBJECT_PROP(p, p->gc_prop)) {
           if (likely(new_sh->prop_size <= LEPUS_IN_OBJECT_PROPERTY_SIZE)) {
             new_prop = p->gc_prop;
@@ -31850,10 +31852,7 @@ void Finalizer::BytecodeListFinalizer() noexcept {
       list_for_each_safe(el2, el3, &ctx->debugger_info->bytecode_list) {
         b = list_entry(el2, LEPUSFunctionBytecode, link);
         if (rt_->ros_->IsObjectMarked((address_t)b - kHeaderSize)) continue;
-        if (b->func_level_state != NO_DEBUGGER && b->link.next &&
-            b->link.prev) {
-          list_del(&b->link);
-        }
+        DebuggerCleanupFunctionBytecode(rt_, b);
       }
     }
   }

@@ -64,6 +64,13 @@ struct hash_func {
 // send protocol response to fontend
 void SendResponse(LEPUSContext *ctx, LEPUSValue message, LEPUSValue result);
 
+// JSON-RPC server error code used by CDP for failed commands.
+constexpr int32_t kProtocolServerError = -32000;
+
+// send a protocol error response: {"id": ..., "error": {code, message}}
+void SendErrorResponse(LEPUSContext *ctx, LEPUSValue message, int32_t code,
+                       const char *error_message);
+
 // send protocol notification to frontend
 void SendNotification(LEPUSContext *ctx, const char *method, LEPUSValue params,
                       int32_t view_id = -1);

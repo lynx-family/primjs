@@ -921,16 +921,24 @@ TEST_F(QjsDebugMethods, QJSDebugTestGetRemoteObjectObj) {
   LEPUS_SetPropertyStr(ctx_, obj, "b", str);
   LEPUSValue obj_obj = GetRemoteObject(ctx_, obj, true, true);  // free obj
   func_scope.PushHandle(&obj_obj, HANDLE_TYPE_LEPUS_VALUE);
+  LEPUSValue obj_id_prop = LEPUS_GetPropertyStr(ctx_, obj_obj, "objectId");
+  const char* oid_cstr = LEPUS_ToCString(ctx_, obj_id_prop);
+  std::string object_id = oid_cstr ? oid_cstr : "";
+  if (!ctx_->rt->gc_enable) {
+    LEPUS_FreeCString(ctx_, oid_cstr);
+    LEPUS_FreeValue(ctx_, obj_id_prop);
+  }
   LEPUSValue obj_json = LEPUS_ToJSON(ctx_, obj_obj, 0);
   func_scope.PushHandle(&obj_json, HANDLE_TYPE_LEPUS_VALUE);
   const char* obj_str = LEPUS_ToCString(ctx_, obj_json);
   if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, obj_obj);
   if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, obj_json);
   uint64_t obj_ptr = (uint64_t)(LEPUS_VALUE_GET_OBJ(obj));
-  std::string object_id = std::to_string(obj_ptr);
+  ASSERT_FALSE(object_id.empty());
+  ASSERT_NE(object_id, std::to_string(obj_ptr));
   std::string obj_gt_part1 =
       R"({"value":{"a":1,"b":"test"},"type":"object","objectId":")";
-  std::string obj_gt_part2 = std::to_string(obj_ptr);
+  std::string obj_gt_part2 = object_id;
   std::string obj_gt_part3 =
       R"(","className":"Object","description":"Object","preview":{"overflow":false,"type":"object","description":"Object","properties":[{"description":"1","value":1,"type":"number","name":"a"},{"value":"test","type":"string","name":"b"}]}})";
   std::string obj_gt = obj_gt_part1 + obj_gt_part2 + obj_gt_part3;
@@ -970,8 +978,13 @@ TEST_F(QjsDebugMethods, QJSDebugTestGetRemoteArray) {
   LEPUSValue array_obj =
       GetRemoteObject(ctx_, array, true, true);  // free array
   func_scope.PushHandle(&array_obj, HANDLE_TYPE_LEPUS_VALUE);
-  uint64_t array_ptr = (uint64_t)(LEPUS_VALUE_GET_OBJ(array));
-  std::cout << "array_ptr: " << array_ptr << std::endl;
+  LEPUSValue array_id_prop = LEPUS_GetPropertyStr(ctx_, array_obj, "objectId");
+  const char* array_id_cstr = LEPUS_ToCString(ctx_, array_id_prop);
+  std::string array_id = array_id_cstr ? array_id_cstr : "";
+  if (!ctx_->rt->gc_enable) {
+    LEPUS_FreeCString(ctx_, array_id_cstr);
+    LEPUS_FreeValue(ctx_, array_id_prop);
+  }
   LEPUSValue array_json = LEPUS_ToJSON(ctx_, array_obj, 0);
   func_scope.PushHandle(&array_json, HANDLE_TYPE_LEPUS_VALUE);
   const char* array_str = LEPUS_ToCString(ctx_, array_json);
@@ -980,7 +993,7 @@ TEST_F(QjsDebugMethods, QJSDebugTestGetRemoteArray) {
   std::string array_gt =
       "{\"subtype\":\"array\",\"value\":[1,\"test\"],\"type\":\"object\","
       "\"objectId\":\"" +
-      std::to_string(array_ptr) +
+      array_id +
       "\",\"className\":\"Array\",\"description\":"
       "\"Array(2)\",\"preview\":{\"overflow\":false,\"type\":\"object\","
       "\"subtype\":\"array\",\"description\":\"Array(2)\",\"properties\":[{"
@@ -1002,13 +1015,19 @@ TEST_F(QjsDebugMethods, QJSDebugTestGetRemoteFunction) {
   func_scope.PushHandle(&func, HANDLE_TYPE_LEPUS_VALUE);
   LEPUSValue func_obj = GetRemoteObject(ctx_, func, true, true);  // free func
   func_scope.PushHandle(&func_obj, HANDLE_TYPE_LEPUS_VALUE);
-  uint64_t func_ptr = (uint64_t)(LEPUS_VALUE_GET_OBJ(func));
+  LEPUSValue func_id_prop = LEPUS_GetPropertyStr(ctx_, func_obj, "objectId");
+  const char* func_id_cstr = LEPUS_ToCString(ctx_, func_id_prop);
+  std::string func_id = func_id_cstr ? func_id_cstr : "";
+  if (!ctx_->rt->gc_enable) {
+    LEPUS_FreeCString(ctx_, func_id_cstr);
+    LEPUS_FreeValue(ctx_, func_id_prop);
+  }
   LEPUSValue func_json = LEPUS_ToJSON(ctx_, func_obj, 0);
   func_scope.PushHandle(&func_json, HANDLE_TYPE_LEPUS_VALUE);
   const char* func_str = LEPUS_ToCString(ctx_, func_json);
   std::cout << func_str << std::endl;
   std::string func_gt1 = R"({"type":"function","objectId":")";
-  std::string func_gt2 = std::to_string(func_ptr);
+  std::string func_gt2 = func_id;
   std::string func_gt3 =
       R"(","className":"Function","description":"function test() {let a = 1;} test();"})";
   std::string func_gt = func_gt1 + func_gt2 + func_gt3;
@@ -5488,8 +5507,14 @@ TEST_F(QjsDebugMethods, TestReleaseObjectClearsAllDuplicateSlots) {
   // The group should have at least 2 entries (same object registered twice)
   ASSERT_GE(info->object_group_lengths["dupGroup"], 2u);
 
-  // Parse the pointer value
+  // Parse the monotonic ID and resolve the live target object
   uint64_t obj_ptr = strtoull(object_id.c_str(), nullptr, 10);
+  uint64_t resolved_id = 0;
+  LEPUSValue target_val =
+      GetObjFromObjectId(ctx_, object_id.c_str(), &resolved_id);
+  ASSERT_TRUE(LEPUS_IsObject(target_val));
+  LEPUSObject* target_obj_ptr = LEPUS_VALUE_GET_OBJ(target_val);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, target_val);
 
   // Count how many slots in the group array hold our object BEFORE release
   LEPUSValue group_array_before =
@@ -5500,7 +5525,7 @@ TEST_F(QjsDebugMethods, TestReleaseObjectClearsAllDuplicateSlots) {
     LEPUSValue elem = LEPUS_GetPropertyUint32(ctx_, group_array_before, i);
     if (LEPUS_IsObject(elem)) {
       LEPUSObject* p = LEPUS_VALUE_GET_OBJ(elem);
-      if ((uint64_t)p == obj_ptr) match_count_before++;
+      if (p == target_obj_ptr) match_count_before++;
     }
     if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, elem);
   }
@@ -6446,6 +6471,352 @@ TEST_F(QjsDebugMethods, TestRuntimeDisableClearsObjectGroupState) {
       LEPUS_GetPropertyStr(ctx_, info->object_group_registry, "groupB");
   ASSERT_TRUE(LEPUS_IsUndefined(group_b));
   if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, group_b);
+}
+
+TEST_F(QjsDebugMethods, CpuProfilerSignalHandlerDoesNotInvokeNameGetter) {
+  const char* setup = R"(
+    globalThis.__profGetterCalls = 0;
+    const origDesc = Object.getOwnPropertyDescriptor(Function.prototype, 'name');
+    Object.defineProperty(Function.prototype, 'name', {
+      configurable: true,
+      get() {
+        globalThis.__profGetterCalls++;
+        return 'from_getter';
+      }
+    });
+    function hotLoop(n) {
+      let s = 0;
+      for (let i = 0; i < n; ++i) s += (i & 7);
+      return s;
+    }
+    delete hotLoop.name;
+    globalThis.__runHot = () => hotLoop(200000);
+    globalThis.__restoreNameDesc = () => {
+      if (origDesc) Object.defineProperty(Function.prototype, 'name', origDesc);
+    };
+  )";
+  LEPUSValue ret = LEPUS_Eval(ctx_, setup, strlen(setup), "prof_setup.js",
+                              LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(ret));
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
+
+  SetCpuProfilerInterval(ctx_, 50);
+  StartCpuProfiler(ctx_);
+  for (int i = 0; i < 5; ++i) {
+    const char* run = "globalThis.__runHot();";
+    LEPUSValue r = LEPUS_Eval(ctx_, run, strlen(run), "prof_run.js",
+                              LEPUS_EVAL_TYPE_GLOBAL);
+    ASSERT_FALSE(LEPUS_IsException(r));
+    if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, r);
+  }
+  LEPUSValue profile = StopCpuProfiler(ctx_);
+  HandleScope scope(ctx_, &profile, HANDLE_TYPE_LEPUS_VALUE);
+  EXPECT_TRUE(LEPUS_IsString(profile));
+
+  const char* restore =
+      "globalThis.__restoreNameDesc(); globalThis.__profGetterCalls;";
+  LEPUSValue calls_val = LEPUS_Eval(ctx_, restore, strlen(restore),
+                                    "prof_restore.js", LEPUS_EVAL_TYPE_GLOBAL);
+  int32_t getter_calls = -1;
+  ASSERT_EQ(LEPUS_ToInt32(ctx_, &getter_calls, calls_val), 0);
+  EXPECT_EQ(getter_calls, 0);
+  if (!ctx_->rt->gc_enable) {
+    LEPUS_FreeValue(ctx_, calls_val);
+    LEPUS_FreeValue(ctx_, profile);
+  }
+}
+
+// The SIGPROF handler skips atom/shape reads while this counter is non-zero, so
+// every table reallocation must leave it balanced.
+TEST_F(QjsDebugMethods, ProfilerUnsafeDepthStaysBalanced) {
+  ASSERT_EQ(ctx_->rt->profiler_unsafe_depth, 0);
+  const char* src = R"(
+    // New atoms grow rt->atom_array; many properties grow shapes and
+    // property arrays; same-order objects reuse hashed shapes.
+    const objs = [];
+    for (let i = 0; i < 4000; ++i) {
+      const o = {};
+      o['unsafe_depth_key_' + i] = i;
+      objs.push(o);
+    }
+    const big = {};
+    for (let i = 0; i < 300; ++i) big['k' + i] = i;
+    for (let j = 0; j < 50; ++j) {
+      const o = {};
+      for (let i = 0; i < 40; ++i) o['k' + i] = i;
+    }
+    objs.length + Object.keys(big).length;
+  )";
+  LEPUSValue ret = LEPUS_Eval(ctx_, src, strlen(src), "unsafe_depth.js",
+                              LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(ret));
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
+  EXPECT_EQ(ctx_->rt->profiler_unsafe_depth, 0);
+}
+
+TEST_F(QjsDebugMethods, ReleasedObjectIdAndFreedBytecodeDoNotUAF) {
+  QjsDebugQueue::GetSendMessageQueue().push(
+      "{\"id\":0,\"method\":\"Runtime.enable\",\"params\":{}}");
+  QjsDebugQueue::GetSendMessageQueue().push(
+      "{\"id\":1,\"method\":\"Debugger.enable\",\"params\":{"
+      "\"maxScriptsCacheSize\":100000000}}");
+  const char* init_src = "function init() {} init();\n";
+  LEPUSValue ret = LEPUS_Eval(ctx_, init_src, strlen(init_src), "init.js",
+                              LEPUS_EVAL_TYPE_GLOBAL);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
+  while (!QjsDebugQueue::GetReceiveMessageQueue().empty())
+    QjsDebugQueue::GetReceiveMessageQueue().pop();
+
+  // 1. Evaluate temporary object, capture objectId, release it, churn heap, and
+  // reuse stale objectId in callFunctionOn and getProperties.
+  QjsDebugQueue::GetSendMessageQueue().push(
+      "{\"id\":10,\"method\":\"Runtime.evaluate\",\"params\":{"
+      "\"expression\":\"({secret: 99})\",\"objectGroup\":\"staleGrp\"}}");
+  ret = LEPUS_Eval(ctx_, init_src, strlen(init_src), "t1.js",
+                   LEPUS_EVAL_TYPE_GLOBAL);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
+
+  std::string stale_id;
+  while (!QjsDebugQueue::GetReceiveMessageQueue().empty()) {
+    std::string msg = QjsDebugQueue::GetReceiveMessageQueue().front();
+    QjsDebugQueue::GetReceiveMessageQueue().pop();
+    LEPUSValue json = LEPUS_ParseJSON(ctx_, msg.c_str(), msg.size(), "");
+    HandleScope scope(ctx_, &json, HANDLE_TYPE_LEPUS_VALUE);
+    LEPUSValue id_v = LEPUS_GetPropertyStr(ctx_, json, "id");
+    int32_t id = -1;
+    if (LEPUS_IsNumber(id_v)) LEPUS_ToInt32(ctx_, &id, id_v);
+    if (id == 10) {
+      LEPUSValue r1 = LEPUS_GetPropertyStr(ctx_, json, "result");
+      LEPUSValue r2 = LEPUS_GetPropertyStr(ctx_, r1, "result");
+      LEPUSValue oid = LEPUS_GetPropertyStr(ctx_, r2, "objectId");
+      const char* s = LEPUS_ToCString(ctx_, oid);
+      if (s) stale_id = s;
+      if (!ctx_->rt->gc_enable) {
+        if (s) LEPUS_FreeCString(ctx_, s);
+        LEPUS_FreeValue(ctx_, oid);
+        LEPUS_FreeValue(ctx_, r2);
+        LEPUS_FreeValue(ctx_, r1);
+      }
+    }
+    if (!ctx_->rt->gc_enable) {
+      LEPUS_FreeValue(ctx_, id_v);
+      LEPUS_FreeValue(ctx_, json);
+    }
+  }
+  ASSERT_FALSE(stale_id.empty());
+
+  QjsDebugQueue::GetSendMessageQueue().push(
+      "{\"id\":11,\"method\":\"Runtime.releaseObject\",\"params\":{"
+      "\"objectId\":\"" +
+      stale_id + "\"}}");
+  const char* churn =
+      "for (let i = 0; i < 20000; ++i) ({ a: i, b: 's' + i }); init();\n";
+  ret = LEPUS_Eval(ctx_, churn, strlen(churn), "churn.js",
+                   LEPUS_EVAL_TYPE_GLOBAL);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
+  LEPUS_RunGC(rt_);
+  while (!QjsDebugQueue::GetReceiveMessageQueue().empty())
+    QjsDebugQueue::GetReceiveMessageQueue().pop();
+
+  uint64_t parsed_id = 0;
+  LEPUSValue lookup = GetObjFromObjectId(ctx_, stale_id.c_str(), &parsed_id);
+  EXPECT_TRUE(LEPUS_IsUndefined(lookup));
+
+  QjsDebugQueue::GetSendMessageQueue().push(
+      "{\"id\":12,\"method\":\"Runtime.callFunctionOn\",\"params\":{"
+      "\"functionDeclaration\":\"function(){ return this.secret; }\","
+      "\"objectId\":\"" +
+      stale_id + "\"}}");
+  QjsDebugQueue::GetSendMessageQueue().push(
+      "{\"id\":13,\"method\":\"Runtime.getProperties\",\"params\":{"
+      "\"objectId\":\"" +
+      stale_id + "\"}}");
+  ret = LEPUS_Eval(ctx_, init_src, strlen(init_src), "t2.js",
+                   LEPUS_EVAL_TYPE_GLOBAL);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
+  // A stale objectId must fail with a CDP error instead of an empty result.
+  std::string stale_call_resp = PopResponseById(ctx_, 12);
+  EXPECT_NE(stale_call_resp.find("\"error\":{\"code\":-32000"),
+            std::string::npos)
+      << stale_call_resp;
+  EXPECT_EQ(stale_call_resp.find("\"result\""), std::string::npos)
+      << stale_call_resp;
+  while (!QjsDebugQueue::GetReceiveMessageQueue().empty())
+    QjsDebugQueue::GetReceiveMessageQueue().pop();
+
+  // 2. Set breakpoint on ephemeral function, drop it, collect, and verify
+  // break_bytecode_map and bp->b are cleaned up.
+  const char* ephem_src =
+      "globalThis.ephemFn = function() {\n  return 123;\n};\n";
+  ret = LEPUS_Eval(ctx_, ephem_src, strlen(ephem_src), "ephem_bp.js",
+                   LEPUS_EVAL_TYPE_GLOBAL);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
+  QjsDebugQueue::GetSendMessageQueue().push(
+      "{\"id\":14,\"method\":\"Debugger.setBreakpointByUrl\",\"params\":{"
+      "\"lineNumber\":1,\"url\":\"ephem_bp.js\",\"columnNumber\":0}}");
+  ret = LEPUS_Eval(ctx_, init_src, strlen(init_src), "t3.js",
+                   LEPUS_EVAL_TYPE_GLOBAL);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
+
+  LEPUSDebuggerInfo* info = GetDebuggerInfo(ctx_);
+  ASSERT_FALSE(info->break_bytecode_map.empty());
+
+  const char* drop_src = "delete globalThis.ephemFn;\n";
+  ret = LEPUS_Eval(ctx_, drop_src, strlen(drop_src), "drop.js",
+                   LEPUS_EVAL_TYPE_GLOBAL);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
+  LEPUS_RunGC(rt_);
+
+  EXPECT_TRUE(info->break_bytecode_map.empty());
+  for (int32_t i = 0; i < info->breakpoints_num; ++i) {
+    EXPECT_EQ(info->bps[i].b, nullptr);
+    EXPECT_EQ(info->bps[i].pc, nullptr);
+  }
+  while (!QjsDebugQueue::GetReceiveMessageQueue().empty())
+    QjsDebugQueue::GetReceiveMessageQueue().pop();
+}
+
+static void RunMessageLoopForSetVarSecurity(LEPUSContext* ctx) {
+  // 1) Attempt code injection via variableName
+  ProcessPausedMessages(
+      ctx,
+      R"({"id":2,"method":"Debugger.setVariableValue","params":{"scopeNumber":0,"variableName":"a;globalThis.__injected__=41;var a","newValue":{"value":9},"callFrameId":"0"}})");
+  // 2) Attempt quote breakout via string newValue
+  ProcessPausedMessages(
+      ctx,
+      R"({"id":3,"method":"Debugger.setVariableValue","params":{"scopeNumber":0,"variableName":"s","newValue":{"value":"ok\"+(globalThis.__injected2__=99)+\""},"callFrameId":"0"}})");
+  // 3) Missing / malformed params should not crash
+  ProcessPausedMessages(
+      ctx, R"({"id":4,"method":"Debugger.setVariableValue","params":{}})");
+  // 4) Legitimate update on local variable 'a'
+  ProcessPausedMessages(
+      ctx,
+      R"({"id":5,"method":"Debugger.setVariableValue","params":{"scopeNumber":0,"variableName":"a","newValue":{"value":77},"callFrameId":"0"}})");
+  ProcessPausedMessages(ctx,
+                        R"({"id":6,"method":"Debugger.resume","params":{}})");
+}
+
+TEST_F(QjsDebugMethods, SetVariableValueUpdatesScopeWithoutCodeInjection) {
+  auto prev_pause_cb = ctx_->rt->debugger_callbacks_.run_message_loop_on_pause;
+  ctx_->rt->debugger_callbacks_.run_message_loop_on_pause =
+      &RunMessageLoopForSetVarSecurity;
+  QjsDebugQueue::GetSendMessageQueue().push(
+      "{\"id\":0,\"method\":\"Runtime.enable\",\"params\":{}}");
+  QjsDebugQueue::GetSendMessageQueue().push(
+      "{\"id\":1,\"method\":\"Debugger.enable\",\"params\":{"
+      "\"maxScriptsCacheSize\":100000000}}");
+  const char* src = R"(
+    function targetFn() {
+      let a = 1;
+      let s = 'init';
+      debugger;
+      return { a, s };
+    }
+    globalThis.__setVarOut = targetFn();
+  )";
+  LEPUSValue ret = LEPUS_Eval(ctx_, src, strlen(src), "setvar_sec.js",
+                              LEPUS_EVAL_TYPE_GLOBAL);
+  ctx_->rt->debugger_callbacks_.run_message_loop_on_pause = prev_pause_cb;
+  ASSERT_FALSE(LEPUS_IsException(ret));
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
+
+  const char* verify = R"(
+    if (typeof globalThis.__injected__ !== 'undefined') {
+      throw new Error('variableName injection executed');
+    }
+    if (typeof globalThis.__injected2__ !== 'undefined') {
+      throw new Error('string value injection executed');
+    }
+    if (globalThis.__setVarOut.a !== 77) {
+      throw new Error('expected a === 77, got ' + globalThis.__setVarOut.a);
+    }
+    if (globalThis.__setVarOut.s !== 'ok"+(globalThis.__injected2__=99)+"') {
+      throw new Error('unexpected s: ' + globalThis.__setVarOut.s);
+    }
+  )";
+  LEPUSValue v_ret = LEPUS_Eval(ctx_, verify, strlen(verify), "verify.js",
+                                LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(v_ret));
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, v_ret);
+  while (!QjsDebugQueue::GetReceiveMessageQueue().empty())
+    QjsDebugQueue::GetReceiveMessageQueue().pop();
+}
+
+static void RunMessageLoopForClosureSetVar(LEPUSContext* ctx) {
+  ProcessPausedMessages(
+      ctx,
+      R"({"id":2,"method":"Debugger.setVariableValue","params":{"scopeNumber":1,"variableName":"a","newValue":{"value":42},"callFrameId":"0"}})");
+  ProcessPausedMessages(
+      ctx,
+      R"({"id":3,"method":"Debugger.setVariableValue","params":{"scopeNumber":1,"variableName":"k","newValue":{"value":999},"callFrameId":"0"}})");
+  ProcessPausedMessages(ctx,
+                        R"({"id":4,"method":"Debugger.resume","params":{}})");
+}
+
+TEST_F(QjsDebugMethods, SetVariableValueClosureDoesNotCorruptCallerLocal) {
+  auto prev_pause_cb = ctx_->rt->debugger_callbacks_.run_message_loop_on_pause;
+  ctx_->rt->debugger_callbacks_.run_message_loop_on_pause =
+      &RunMessageLoopForClosureSetVar;
+  QjsDebugQueue::GetSendMessageQueue().push(
+      "{\"id\":0,\"method\":\"Runtime.enable\",\"params\":{}}");
+  QjsDebugQueue::GetSendMessageQueue().push(
+      "{\"id\":1,\"method\":\"Debugger.enable\",\"params\":{"
+      "\"maxScriptsCacheSize\":100000000}}");
+  const char* src = R"(
+    function make() {
+      let a = 1;
+      const k = 7;
+      return function inner() {
+        debugger;
+        return [a, k];
+      };
+    }
+    function run(fn) {
+      let z = 99;
+      const out = fn();
+      return { a: out[0], k: out[1], z };
+    }
+    function outerActive() {
+      let a = 10;
+      const k = 5;
+      function innerActive() {
+        debugger;
+        return [a, k];
+      }
+      function helper() {
+        let z = 88;
+        const out = innerActive();
+        return { innerA: out[0], k: out[1], z };
+      }
+      const h = helper();
+      return { outerA: a, innerA: h.innerA, k: h.k, z: h.z };
+    }
+    globalThis.__detachedClosureOut = run(make());
+    globalThis.__activeClosureOut = outerActive();
+  )";
+  LEPUSValue ret = LEPUS_Eval(ctx_, src, strlen(src), "closure_setvar.js",
+                              LEPUS_EVAL_TYPE_GLOBAL);
+  ctx_->rt->debugger_callbacks_.run_message_loop_on_pause = prev_pause_cb;
+  ASSERT_FALSE(LEPUS_IsException(ret));
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
+
+  const char* verify = R"(
+    const d = globalThis.__detachedClosureOut;
+    if (d.a !== 42 || d.k !== 7 || d.z !== 99) {
+      throw new Error('detached mismatch: ' + JSON.stringify(d));
+    }
+    const act = globalThis.__activeClosureOut;
+    if (act.outerA !== 42 || act.innerA !== 42 || act.k !== 5 || act.z !== 88) {
+      throw new Error('active mismatch: ' + JSON.stringify(act));
+    }
+  )";
+  LEPUSValue v_ret =
+      LEPUS_Eval(ctx_, verify, strlen(verify), "verify_closure_setvar.js",
+                 LEPUS_EVAL_TYPE_GLOBAL);
+  ASSERT_FALSE(LEPUS_IsException(v_ret));
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, v_ret);
+  while (!QjsDebugQueue::GetReceiveMessageQueue().empty())
+    QjsDebugQueue::GetReceiveMessageQueue().pop();
 }
 
 }  // namespace qjs_debug_test
