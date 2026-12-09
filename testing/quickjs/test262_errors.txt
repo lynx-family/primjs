@@ -58,51 +58,10 @@ test/built-ins/Array/of/proto-from-ctor-realm.js:23: TypeError: $262.createRealm
 test/built-ins/Array/proto-from-ctor-realm-one.js:28: TypeError: $262.createRealm is not a function
 test/built-ins/Array/proto-from-ctor-realm-two.js:28: TypeError: $262.createRealm is not a function
 test/built-ins/Array/proto-from-ctor-realm-zero.js:26: TypeError: $262.createRealm is not a function
-test/built-ins/Array/prototype/at/index-argument-tointeger.js:17: Test262Error: The value of `typeof Array.prototype.at` is expected to be "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/Array/prototype/at/index-non-numeric-argument-tointeger-invalid.js:17: Test262Error: The value of `typeof Array.prototype.at` is expected to be "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/Array/prototype/at/index-non-numeric-argument-tointeger.js:17: Test262Error: The value of `typeof Array.prototype.at` is expected to be "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/Array/prototype/at/length.js:18: Test262Error: The value of `typeof Array.prototype.at` is expected to be "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/Array/prototype/at/name.js:18: Test262Error: The value of `typeof Array.prototype.at` is expected to be "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/Array/prototype/at/prop-desc.js:17: Test262Error: The value of `typeof Array.prototype.at` is expected to be "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/Array/prototype/at/return-abrupt-from-this.js:17: Test262Error: The value of `typeof Array.prototype.at` is expected to be "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/Array/prototype/at/returns-item-relative-index.js:25: Test262Error: The value of `typeof Array.prototype.at` is expected to be "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/Array/prototype/at/returns-item.js:25: Test262Error: The value of `typeof Array.prototype.at` is expected to be "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/Array/prototype/at/returns-undefined-for-holes-in-sparse-arrays.js:25: Test262Error: The value of `typeof Array.prototype.at` is expected to be "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/Array/prototype/at/returns-undefined-for-out-of-range-index.js:16: Test262Error: The value of `typeof Array.prototype.at` is expected to be "function" Expected SameValue(«undefined», «function») to be true
 test/built-ins/Array/prototype/concat/create-proto-from-ctor-realm-array.js:27: TypeError: $262.createRealm is not a function
 test/built-ins/Array/prototype/concat/create-proto-from-ctor-realm-non-array.js:28: TypeError: $262.createRealm is not a function
 test/built-ins/Array/prototype/filter/create-proto-from-ctor-realm-array.js:28: TypeError: $262.createRealm is not a function
 test/built-ins/Array/prototype/filter/create-proto-from-ctor-realm-non-array.js:29: TypeError: $262.createRealm is not a function
-test/built-ins/Array/prototype/findLast/array-altered-during-loop.js:27: TypeError: arr.findLast is not a function
-test/built-ins/Array/prototype/findLast/call-with-boolean.js:11: TypeError: cannot read property 'call' of undefined
-test/built-ins/Array/prototype/findLast/length.js:13: TypeError: cannot read property 'length' of undefined
-test/built-ins/Array/prototype/findLast/name.js:17: TypeError: cannot read property 'name' of undefined
-test/built-ins/Array/prototype/findLast/predicate-call-parameters.js:26: TypeError: arr.findLast is not a function
-test/built-ins/Array/prototype/findLast/predicate-call-this-non-strict.js:24: TypeError: [1].findLast is not a function
-test/built-ins/Array/prototype/findLast/predicate-call-this-strict.js:24: strict mode: TypeError: [1].findLast is not a function
-test/built-ins/Array/prototype/findLast/predicate-called-for-each-array-property.js:24: TypeError: arr.findLast is not a function
-test/built-ins/Array/prototype/findLast/predicate-not-called-on-empty-array.js:27: TypeError: [].findLast is not a function
-test/built-ins/Array/prototype/findLast/prop-desc.js:12: Test262Error: `typeof Array.prototype.findLast` is `function` Expected SameValue(«undefined», «function») to be true
-test/built-ins/Array/prototype/findLast/return-abrupt-from-predicate-call.js:21: Test262Error: Expected a Test262Error but got a TypeError
-test/built-ins/Array/prototype/findLast/return-abrupt-from-property.js:27: Test262Error: Expected a Test262Error but got a TypeError
-test/built-ins/Array/prototype/findLast/return-abrupt-from-this-length.js:19: Test262Error: Expected a Test262Error but got a TypeError
-test/built-ins/Array/prototype/findLast/return-found-value-predicate-result-is-true.js:25: TypeError: arr.findLast is not a function
-test/built-ins/Array/prototype/findLast/return-undefined-if-predicate-returns-false-value.js:25: TypeError: arr.findLast is not a function
-test/built-ins/Array/prototype/findLastIndex/array-altered-during-loop.js:27: TypeError: arr.findLastIndex is not a function
-test/built-ins/Array/prototype/findLastIndex/call-with-boolean.js:11: TypeError: cannot read property 'call' of undefined
-test/built-ins/Array/prototype/findLastIndex/length.js:13: TypeError: cannot read property 'length' of undefined
-test/built-ins/Array/prototype/findLastIndex/name.js:17: TypeError: cannot read property 'name' of undefined
-test/built-ins/Array/prototype/findLastIndex/predicate-call-parameters.js:25: TypeError: arr.findLastIndex is not a function
-test/built-ins/Array/prototype/findLastIndex/predicate-call-this-non-strict.js:24: TypeError: [1].findLastIndex is not a function
-test/built-ins/Array/prototype/findLastIndex/predicate-call-this-strict.js:24: strict mode: TypeError: [1].findLastIndex is not a function
-test/built-ins/Array/prototype/findLastIndex/predicate-called-for-each-array-property.js:24: TypeError: arr.findLastIndex is not a function
-test/built-ins/Array/prototype/findLastIndex/predicate-not-called-on-empty-array.js:26: TypeError: [].findLastIndex is not a function
-test/built-ins/Array/prototype/findLastIndex/prop-desc.js:12: Test262Error: `typeof Array.prototype.findLastIndex` is `function` Expected SameValue(«undefined», «function») to be true
-test/built-ins/Array/prototype/findLastIndex/return-abrupt-from-predicate-call.js:21: Test262Error: Expected a Test262Error but got a TypeError
-test/built-ins/Array/prototype/findLastIndex/return-abrupt-from-property.js:25: Test262Error: Expected a Test262Error but got a TypeError
-test/built-ins/Array/prototype/findLastIndex/return-abrupt-from-this-length.js:19: Test262Error: Expected a Test262Error but got a TypeError
-test/built-ins/Array/prototype/findLastIndex/return-index-predicate-result-is-true.js:25: TypeError: arr.findLastIndex is not a function
-test/built-ins/Array/prototype/findLastIndex/return-negative-one-if-predicate-returns-false-value.js:25: TypeError: arr.findLastIndex is not a function
 test/built-ins/Array/prototype/map/create-proto-from-ctor-realm-array.js:28: TypeError: $262.createRealm is not a function
 test/built-ins/Array/prototype/map/create-proto-from-ctor-realm-non-array.js:29: TypeError: $262.createRealm is not a function
 test/built-ins/Array/prototype/slice/create-proto-from-ctor-realm-array.js:28: TypeError: $262.createRealm is not a function
@@ -523,17 +482,6 @@ test/built-ins/ShadowRealm/prototype/importValue/validates-realm-object.js:11: R
 test/built-ins/ShadowRealm/prototype/proto.js:15: ReferenceError: ShadowRealm is not defined
 test/built-ins/SharedArrayBuffer/proto-from-ctor-realm.js:23: TypeError: $262.createRealm is not a function
 test/built-ins/String/proto-from-ctor-realm.js:22: TypeError: $262.createRealm is not a function
-test/built-ins/String/prototype/at/index-argument-tointeger.js:27: Test262Error: Expected SameValue(«undefined», «function») to be true
-test/built-ins/String/prototype/at/index-non-numeric-argument-tointeger-invalid.js:18: Test262Error: Expected SameValue(«undefined», «function») to be true
-test/built-ins/String/prototype/at/index-non-numeric-argument-tointeger.js:14: Test262Error: Expected SameValue(«undefined», «function») to be true
-test/built-ins/String/prototype/at/length.js:19: Test262Error: Expected SameValue(«undefined», «function») to be true
-test/built-ins/String/prototype/at/name.js:19: Test262Error: Expected SameValue(«undefined», «function») to be true
-test/built-ins/String/prototype/at/prop-desc.js:19: Test262Error: Expected SameValue(«undefined», «function») to be true
-test/built-ins/String/prototype/at/return-abrupt-from-this.js:16: Test262Error: Expected SameValue(«undefined», «function») to be true
-test/built-ins/String/prototype/at/returns-code-unit.js:22: Test262Error: Expected SameValue(«undefined», «function») to be true
-test/built-ins/String/prototype/at/returns-item-relative-index.js:22: Test262Error: Expected SameValue(«undefined», «function») to be true
-test/built-ins/String/prototype/at/returns-item.js:22: Test262Error: Expected SameValue(«undefined», «function») to be true
-test/built-ins/String/prototype/at/returns-undefined-for-out-of-range-index.js:13: Test262Error: Expected SameValue(«undefined», «function») to be true
 test/built-ins/String/prototype/localeCompare/15.5.4.9_CE.js:62: Test262Error: String.prototype.localeCompare considers ö (\u006f\u0308) ≠ ö (\u00f6).
 test/built-ins/String/prototype/toString/non-generic-realm.js:21: TypeError: $262.createRealm is not a function
 test/built-ins/String/prototype/valueOf/non-generic-realm.js:21: TypeError: $262.createRealm is not a function
@@ -553,17 +501,6 @@ test/built-ins/Symbol/toPrimitive/cross-realm.js:12: TypeError: $262.createRealm
 test/built-ins/Symbol/toStringTag/cross-realm.js:12: TypeError: $262.createRealm is not a function
 test/built-ins/Symbol/unscopables/cross-realm.js:12: TypeError: $262.createRealm is not a function
 test/built-ins/ThrowTypeError/distinct-cross-realm.js:15: TypeError: $262.createRealm is not a function
-test/built-ins/TypedArray/prototype/at/index-argument-tointeger.js:16: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/TypedArray/prototype/at/index-non-numeric-argument-tointeger-invalid.js:16: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/TypedArray/prototype/at/index-non-numeric-argument-tointeger.js:16: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/TypedArray/prototype/at/length.js:16: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/TypedArray/prototype/at/name.js:16: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/TypedArray/prototype/at/prop-desc.js:15: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/TypedArray/prototype/at/return-abrupt-from-this.js:17: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/TypedArray/prototype/at/returns-item-relative-index.js:25: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/TypedArray/prototype/at/returns-item.js:25: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/TypedArray/prototype/at/returns-undefined-for-holes-in-sparse-arrays.js:25: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
-test/built-ins/TypedArray/prototype/at/returns-undefined-for-out-of-range-index.js:16: Test262Error: The value of `typeof TypedArray.prototype.at` is "function" Expected SameValue(«undefined», «function») to be true
 test/built-ins/TypedArray/prototype/sort/sort-tonumber.js:30: TypeError: ArrayBuffer is detached (Testing with Float64Array.)
 test/built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/proto-from-ctor-realm-sab.js:30: TypeError: $262.createRealm is not a function
 test/built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/proto-from-ctor-realm.js:29: TypeError: $262.createRealm is not a function
@@ -636,7 +573,6 @@ test/language/expressions/class/private-static-field-multiple-evaluations-of-cla
 test/language/expressions/class/private-static-getter-multiple-evaluations-of-class-realm.js:26: TypeError: $262.createRealm is not a function
 test/language/expressions/class/private-static-method-brand-check-multiple-evaluations-of-class-realm.js:26: TypeError: $262.createRealm is not a function
 test/language/expressions/class/private-static-setter-multiple-evaluations-of-class-realm.js:26: TypeError: $262.createRealm is not a function
-test/language/expressions/class/static-init-await-reference.js:18: SyntaxError: invalid property name
 test/language/expressions/coalesce/tco-pos-null.js:24: strict mode: InternalError: stack overflow
 test/language/expressions/coalesce/tco-pos-undefined.js:24: strict mode: InternalError: stack overflow
 test/language/expressions/comma/tco-final.js:12: strict mode: InternalError: stack overflow
@@ -676,11 +612,7 @@ test/language/expressions/compound-assignment/compound-assignment-operator-calls
 test/language/expressions/conditional/tco-cond.js:17: strict mode: InternalError: stack overflow
 test/language/expressions/conditional/tco-pos.js:17: strict mode: InternalError: stack overflow
 test/language/expressions/delete/super-property-null-base.js:26: Test262Error: Expected a ReferenceError but got a TypeError
-test/language/expressions/function/static-init-await-binding.js:15: SyntaxError: invalid property name
-test/language/expressions/function/static-init-await-reference.js:18: SyntaxError: invalid property name
 test/language/expressions/generators/eval-body-proto-realm.js:24: TypeError: $262.createRealm is not a function
-test/language/expressions/generators/static-init-await-binding.js:15: SyntaxError: invalid property name
-test/language/expressions/generators/static-init-await-reference.js:18: SyntaxError: invalid property name
 test/language/expressions/import.meta/distinct-for-each-module.js:28: SyntaxError: expecting '('
 test/language/expressions/import.meta/import-meta-is-an-ordinary-object.js:27: SyntaxError: expecting '('
 test/language/expressions/import.meta/same-object-returned.js:27: SyntaxError: expecting '('
@@ -759,14 +691,6 @@ test/language/expressions/object/cpn-obj-lit-computed-property-name-from-assignm
 test/language/expressions/object/cpn-obj-lit-computed-property-name-from-assignment-expression-logical-and.js:29: SyntaxError: unexpected token in expression: '='
 test/language/expressions/object/cpn-obj-lit-computed-property-name-from-assignment-expression-logical-or.js:29: SyntaxError: unexpected token in expression: '='
 test/language/expressions/object/cpn-obj-lit-computed-property-name-from-await-expression.js:29: SyntaxError: unexpected 'await' keyword
-test/language/expressions/object/ident-name-prop-name-literal-await-static-init.js:18: SyntaxError: invalid property name
-test/language/expressions/object/identifier-shorthand-static-init-await-valid.js:15: SyntaxError: invalid property name
-test/language/expressions/object/method-definition/static-init-await-binding-accessor.js:15: SyntaxError: invalid property name
-test/language/expressions/object/method-definition/static-init-await-binding-generator.js:15: SyntaxError: invalid property name
-test/language/expressions/object/method-definition/static-init-await-binding-normal.js:15: SyntaxError: invalid property name
-test/language/expressions/object/method-definition/static-init-await-reference-accessor.js:18: SyntaxError: invalid property name
-test/language/expressions/object/method-definition/static-init-await-reference-generator.js:18: SyntaxError: invalid property name
-test/language/expressions/object/method-definition/static-init-await-reference-normal.js:18: SyntaxError: invalid property name
 test/language/expressions/postfix-decrement/operator-x-postfix-decrement-calls-putvalue-lhs-newvalue--1.js:19: Test262Error: Expected a ReferenceError to be thrown but no exception was thrown at all
 test/language/expressions/postfix-decrement/operator-x-postfix-decrement-calls-putvalue-lhs-newvalue-.js:19: Test262Error: Expected a ReferenceError to be thrown but no exception was thrown at all
 test/language/expressions/postfix-increment/operator-x-postfix-increment-calls-putvalue-lhs-newvalue--1.js:19: Test262Error: Expected a ReferenceError to be thrown but no exception was thrown at all
@@ -1116,23 +1040,6 @@ test/language/statements/class/private-non-static-getter-static-setter-early-err
 test/language/statements/class/private-non-static-setter-static-getter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
 test/language/statements/class/private-static-getter-non-static-setter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
 test/language/statements/class/private-static-setter-non-static-getter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
-test/language/statements/class/static-init-abrupt.js:30: SyntaxError: invalid property name
-test/language/statements/class/static-init-arguments-functions.js:20: SyntaxError: invalid property name
-test/language/statements/class/static-init-arguments-methods.js:23: SyntaxError: invalid property name
-test/language/statements/class/static-init-await-binding-valid.js:15: SyntaxError: invalid property name
-test/language/statements/class/static-init-expr-new-target.js:18: SyntaxError: invalid property name
-test/language/statements/class/static-init-expr-this.js:18: SyntaxError: invalid property name
-test/language/statements/class/static-init-scope-lex-close.js:19: SyntaxError: invalid property name
-test/language/statements/class/static-init-scope-lex-derived.js:18: SyntaxError: invalid property name
-test/language/statements/class/static-init-scope-lex-open.js:19: SyntaxError: invalid property name
-test/language/statements/class/static-init-scope-private.js:20: SyntaxError: invalid property name
-test/language/statements/class/static-init-scope-var-close.js:19: SyntaxError: invalid property name
-test/language/statements/class/static-init-scope-var-derived.js:19: SyntaxError: invalid property name
-test/language/statements/class/static-init-scope-var-open.js:19: SyntaxError: invalid property name
-test/language/statements/class/static-init-sequence.js:26: SyntaxError: invalid property name
-test/language/statements/class/static-init-statement-list-optional.js:17: SyntaxError: invalid property name
-test/language/statements/class/static-init-super-property.js:19: SyntaxError: invalid property name
-test/language/statements/const/static-init-await-binding-valid.js:15: SyntaxError: invalid property name
 test/language/statements/do-while/tco-body.js:12: strict mode: InternalError: stack overflow
 test/language/statements/for-await-of/async-gen-decl-dstr-array-elem-iter-rtrn-close-null.js:81: TypeError: $DONE() not called
 test/language/statements/for-of/head-lhs-async-invalid.js:14: unexpected error type: Test262: This statement should not be evaluated.
@@ -1140,22 +1047,16 @@ test/language/statements/for/tco-const-body.js:12: strict mode: InternalError: s
 test/language/statements/for/tco-let-body.js:12: strict mode: InternalError: stack overflow
 test/language/statements/for/tco-lhs-body.js:12: strict mode: InternalError: stack overflow
 test/language/statements/for/tco-var-body.js:12: strict mode: InternalError: stack overflow
-test/language/statements/function/static-init-await-binding-valid.js:15: SyntaxError: invalid property name
 test/language/statements/if/tco-else-body.js:12: strict mode: InternalError: stack overflow
 test/language/statements/if/tco-if-body.js:12: strict mode: InternalError: stack overflow
 test/language/statements/labeled/tco.js:12: strict mode: InternalError: stack overflow
-test/language/statements/let/static-init-await-binding-valid.js:15: SyntaxError: invalid property name
 test/language/statements/return/tco.js:12: strict mode: InternalError: stack overflow
 test/language/statements/switch/tco-case-body-dflt.js:12: strict mode: InternalError: stack overflow
 test/language/statements/switch/tco-case-body.js:12: strict mode: InternalError: stack overflow
 test/language/statements/switch/tco-dftl-body.js:12: strict mode: InternalError: stack overflow
-test/language/statements/try/static-init-await-binding-valid.js:15: SyntaxError: invalid property name
 test/language/statements/try/tco-catch-finally.js:12: strict mode: InternalError: stack overflow
 test/language/statements/try/tco-catch.js:20: strict mode: InternalError: stack overflow
 test/language/statements/try/tco-finally.js:12: strict mode: InternalError: stack overflow
-test/language/statements/variable/dstr/ary-ptrn-elem-id-static-init-await-valid.js:15: SyntaxError: invalid property name
-test/language/statements/variable/dstr/obj-ptrn-elem-id-static-init-await-valid.js:15: SyntaxError: invalid property name
-test/language/statements/variable/static-init-await-binding-valid.js:15: SyntaxError: invalid property name
 test/language/statements/while/tco-body.js:12: strict mode: InternalError: stack overflow
 test/language/types/reference/get-value-prop-base-primitive-realm.js:20: TypeError: $262.createRealm is not a function
 test/language/types/reference/put-value-prop-base-primitive-realm.js:24: TypeError: $262.createRealm is not a function

@@ -3,6 +3,11 @@
  *
  * Copyright (c) 2017-2019 Fabrice Bellard
  * Copyright (c) 2017-2019 Charlie Gordon
+ * Relative indexing adapted from QuickJS-ng:
+ * Copyright (c) 2017-2026 Fabrice Bellard
+ * Copyright (c) 2017-2025 Charlie Gordon
+ * Copyright (c) 2023-2026 Ben Noordhuis
+ * Copyright (c) 2023-2026 Saúl Ibarra Corretgé
  *
  * Permission is hereby granted, free of charge, to any person
  * obtaining a copy of this software and associated documentation
@@ -19295,6 +19300,15 @@ fail:
 QJS_STATIC void js_gen_debugger_statement(JSParseState *s, LEPUSContext *ctx);
 #endif
 
+/* a class static block reserves 'await' in its own statements and in the
+   parameters of the arrow functions written there, but not in their bodies */
+QJS_STATIC BOOL js_in_class_static_block(JSFunctionDef *fd) {
+  if (!fd) return FALSE;
+  if (fd->func_type == JS_PARSE_FUNC_ARROW && !fd->in_function_body)
+    fd = fd->parent;
+  return fd && fd->func_type == JS_PARSE_FUNC_CLASS_STATIC_INIT;
+}
+
 /* classify the current identifier token as a keyword according to the
    current function type. Precondition: s->token.val == TOK_IDENT and
    s->token.u.ident.{atom,has_escape} are set. */
@@ -19321,8 +19335,10 @@ void update_token_ident(JSParseState *s, int forced_func_kind) {
        func_has_ancestor_kind(s->cur_func, forced_func_kind,
                               JS_FUNC_GENERATOR)) ||
       (s->token.u.ident.atom == JS_ATOM_await &&
-       (s->is_module || func_has_ancestor_kind(s->cur_func, forced_func_kind,
-                                               JS_FUNC_ASYNC)))) {
+       (s->is_module ||
+        (forced_func_kind < 0 && js_in_class_static_block(s->cur_func)) ||
+        func_has_ancestor_kind(s->cur_func, forced_func_kind,
+                               JS_FUNC_ASYNC)))) {
     if (s->token.u.ident.has_escape) {
       s->token.u.ident.is_reserved = TRUE;
       s->token.val = TOK_IDENT;
@@ -21666,6 +21682,26 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
     prop_type = -1;
     if (is_static) {
       if (next_token(s)) goto fail;
+      if (s->token.val == '{') {
+        /* class static block: its statements form a function with the
+           bindings of an arrow function, called when the static fields
+           around it are initialized */
+        ClassFieldsDef *cf = &class_fields[1];
+        if (!cf->fields_init_fd) {
+          if (emit_class_init_start(s, cf)) goto fail;
+        }
+        HeapObjStore(ctx, &s->cur_func, cf->fields_init_fd);
+        if (js_parse_function_decl2(s, JS_PARSE_FUNC_CLASS_STATIC_INIT,
+                                    JS_FUNC_NORMAL, JS_ATOM_NULL, s->token.ptr,
+                                    s->token.line_num, JS_PARSE_EXPORT_NONE,
+                                    NULL))
+          goto fail;
+        emit_op(s, OP_call);
+        emit_u16(s, 0);
+        emit_op(s, OP_drop);
+        HeapObjStore(ctx, &s->cur_func, s->cur_func->parent);
+        continue;
+      }
       /* allow "static" field name */
       if (s->token.val == ';' || s->token.val == '=') {
         is_static = FALSE;
@@ -21959,6 +21995,16 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
   /* drop the prototype */
   emit_op(s, OP_drop);
 
+  if (class_name != JS_ATOM_NULL) {
+    /* store the class name in the scoped class name variable (it
+       is independent from the class statement variable
+       definition). The static fields and blocks may refer to it. */
+    emit_op(s, OP_dup);
+    emit_op(s, OP_scope_put_var_init);
+    emit_atom(s, class_name);
+    emit_u16(s, fd->scope_level);
+  }
+
   /* initialize the static fields */
   if (class_fields[1].fields_init_fd != NULL) {
     ClassFieldsDef *cf = &class_fields[1];
@@ -21967,16 +22013,6 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
     emit_op(s, OP_call_method);
     emit_u16(s, 0);
     emit_op(s, OP_drop);
-  }
-
-  if (class_name != JS_ATOM_NULL) {
-    /* store the class name in the scoped class name variable (it
-       is independent from the class statement variable
-       definition) */
-    emit_op(s, OP_dup);
-    emit_op(s, OP_scope_put_var_init);
-    emit_atom(s, class_name);
-    emit_u16(s, fd->scope_level);
   }
   pop_scope(s);
   pop_scope(s);
@@ -25008,7 +25044,8 @@ QJS_STATIC __exception int js_parse_statement_or_decl(JSParseState *s,
       if (js_parse_block(s)) goto fail;
       break;
     case TOK_RETURN:
-      if (s->cur_func->is_eval) {
+      if (s->cur_func->is_eval ||
+          s->cur_func->func_type == JS_PARSE_FUNC_CLASS_STATIC_INIT) {
         js_parse_error(s, "return not in a function");
         goto fail;
       }
@@ -32214,11 +32251,13 @@ QJS_STATIC __exception int js_parse_function_decl2(
        func_type == JS_PARSE_FUNC_SETTER ||
        func_type == JS_PARSE_FUNC_CLASS_CONSTRUCTOR ||
        func_type == JS_PARSE_FUNC_DERIVED_CLASS_CONSTRUCTOR);
-  fd->has_arguments_binding = (func_type != JS_PARSE_FUNC_ARROW);
+  fd->has_arguments_binding = (func_type != JS_PARSE_FUNC_ARROW &&
+                               func_type != JS_PARSE_FUNC_CLASS_STATIC_INIT);
   fd->has_this_binding = fd->has_arguments_binding;
   fd->is_derived_class_constructor =
       (func_type == JS_PARSE_FUNC_DERIVED_CLASS_CONSTRUCTOR);
-  if (func_type == JS_PARSE_FUNC_ARROW) {
+  if (func_type == JS_PARSE_FUNC_ARROW ||
+      func_type == JS_PARSE_FUNC_CLASS_STATIC_INIT) {
     fd->new_target_allowed = fd->parent->new_target_allowed;
     fd->super_call_allowed = fd->parent->super_call_allowed;
     fd->super_allowed = fd->parent->super_allowed;
@@ -32267,7 +32306,7 @@ QJS_STATIC __exception int js_parse_function_decl2(
     name = s->token.u.ident.atom;
     if (add_arg(ctx, fd, name) < 0) goto fail;
     fd->defined_arg_count = 1;
-  } else {
+  } else if (func_type != JS_PARSE_FUNC_CLASS_STATIC_INIT) {
     if (s->token.val == '(') {
       int skip_bits;
       BOOL has_ellipsis = FALSE;
@@ -32447,7 +32486,8 @@ QJS_STATIC __exception int js_parse_function_decl2(
     fd->scope_first = fd->scopes[fd->scope_level].first;
   }
 
-  if (next_token(s)) goto fail;
+  /* a class static block has no parameter list to leave */
+  if (func_type != JS_PARSE_FUNC_CLASS_STATIC_INIT && next_token(s)) goto fail;
 
   /* generator function: yield after the parameters are evaluated */
   if (func_kind == JS_FUNC_GENERATOR || func_kind == JS_FUNC_ASYNC_GENERATOR)
@@ -32488,7 +32528,8 @@ QJS_STATIC __exception int js_parse_function_decl2(
 
   if (js_parse_expect(s, '{')) goto fail;
 
-  if (js_parse_directives(s)) goto fail;
+  if (func_type != JS_PARSE_FUNC_CLASS_STATIC_INIT && js_parse_directives(s))
+    goto fail;
 
   /* in strict_mode, check function and argument names */
   if (js_parse_function_check_names(s, fd, func_name)) goto fail;
@@ -37816,6 +37857,30 @@ exception:
   return LEPUS_EXCEPTION;
 }
 
+QJS_STATIC LEPUSValue js_array_at(LEPUSContext *ctx, LEPUSValueConst this_val,
+                                  int argc, LEPUSValueConst *argv) {
+  LEPUSValue obj, ret = LEPUS_EXCEPTION;
+  int64_t len;
+  double index;
+
+  obj = LEPUS_ToObject(ctx, this_val);
+  if (LEPUS_IsException(obj)) return obj;
+  if (js_get_length64(ctx, &len, obj)) goto exception;
+  if (LEPUS_ToFloat64(ctx, &index, argv[0])) goto exception;
+  index = isnan(index) ? 0 : trunc(index);
+  if (index < 0) index += len;
+  // ToLength bounds len to 2^53 - 1. Convert only an in-range index so
+  // infinities and numbers outside int64_t never reach an integer cast.
+  if (index < 0 || index >= len)
+    ret = LEPUS_UNDEFINED;
+  else
+    ret = JS_GetPropertyInt64(ctx, obj, static_cast<int64_t>(index));
+
+exception:
+  LEPUS_FreeValue(ctx, obj);
+  return ret;
+}
+
 QJS_STATIC LEPUSValue js_array_fill(LEPUSContext *ctx, LEPUSValueConst this_val,
                                     int argc, LEPUSValueConst *argv) {
   LEPUSValue obj;
@@ -37981,12 +38046,12 @@ exception:
 }
 
 QJS_STATIC LEPUSValue js_array_find(LEPUSContext *ctx, LEPUSValueConst this_val,
-                                    int argc, LEPUSValueConst *argv,
-                                    int findIndex) {
+                                    int argc, LEPUSValueConst *argv, int mode) {
   LEPUSValueConst func, this_arg;
   LEPUSValueConst args[3];
   LEPUSValue obj, val, index_val, res;
-  int64_t len, k;
+  int64_t len, k, end, dir;
+  bool findIndex = mode == ArrayFindIndex || mode == ArrayFindLastIndex;
 
   index_val = LEPUS_UNDEFINED;
   val = LEPUS_UNDEFINED;
@@ -37999,7 +38064,16 @@ QJS_STATIC LEPUSValue js_array_find(LEPUSContext *ctx, LEPUSValueConst this_val,
   this_arg = LEPUS_UNDEFINED;
   if (argc > 1) this_arg = argv[1];
 
-  for (k = 0; k < len; k++) {
+  k = 0;
+  dir = 1;
+  end = len;
+  if (mode == ArrayFindLast || mode == ArrayFindLastIndex) {
+    k = len - 1;
+    dir = -1;
+    end = -1;
+  }
+
+  for (; k != end; k += dir) {
     index_val = LEPUS_NewInt64(ctx, k);
     if (LEPUS_IsException(index_val)) goto exception;
     val = JS_GetPropertyValue(ctx, obj, index_val);
@@ -38728,6 +38802,170 @@ fail:
   return LEPUS_EXCEPTION;
 }
 
+QJS_STATIC LEPUSValue js_array_toReversed(LEPUSContext *ctx,
+                                          LEPUSValueConst this_val, int argc,
+                                          LEPUSValueConst *argv) {
+  LEPUSValue obj, arr, val;
+  int64_t i, len;
+
+  arr = LEPUS_UNDEFINED;
+  obj = LEPUS_ToObject(ctx, this_val);
+  if (js_get_length64(ctx, &len, obj)) goto exception;
+  if (len > UINT32_MAX) {
+    LEPUS_ThrowRangeError(ctx, "invalid array length");
+    goto exception;
+  }
+  arr = LEPUS_NewArray(ctx);
+  if (LEPUS_IsException(arr)) goto exception;
+  for (i = 0; i < len; i++) {
+    val = JS_GetPropertyInt64(ctx, obj, len - 1 - i);
+    if (LEPUS_IsException(val)) goto exception;
+    if (JS_DefinePropertyValueInt64(ctx, arr, i, val,
+                                    LEPUS_PROP_C_W_E | LEPUS_PROP_THROW) < 0)
+      goto exception;
+  }
+  LEPUS_FreeValue(ctx, obj);
+  return arr;
+
+exception:
+  LEPUS_FreeValue(ctx, arr);
+  LEPUS_FreeValue(ctx, obj);
+  return LEPUS_EXCEPTION;
+}
+
+QJS_STATIC LEPUSValue js_array_with(LEPUSContext *ctx, LEPUSValueConst this_val,
+                                    int argc, LEPUSValueConst *argv) {
+  LEPUSValue obj, arr, val;
+  int64_t i, len, actual;
+  double index;
+
+  arr = LEPUS_UNDEFINED;
+  obj = LEPUS_ToObject(ctx, this_val);
+  if (js_get_length64(ctx, &len, obj)) goto exception;
+  if (LEPUS_ToFloat64(ctx, &index, argv[0])) goto exception;
+  index = isnan(index) ? 0 : trunc(index);
+  if (index < 0) index += len;
+  // The index is validated before the copy is created.
+  if (index < 0 || index >= len) {
+    LEPUS_ThrowRangeError(ctx, "invalid array index");
+    goto exception;
+  }
+  if (len > UINT32_MAX) {
+    LEPUS_ThrowRangeError(ctx, "invalid array length");
+    goto exception;
+  }
+  actual = static_cast<int64_t>(index);
+  arr = LEPUS_NewArray(ctx);
+  if (LEPUS_IsException(arr)) goto exception;
+  for (i = 0; i < len; i++) {
+    if (i == actual)
+      val = LEPUS_DupValue(ctx, argv[1]);
+    else
+      val = JS_GetPropertyInt64(ctx, obj, i);
+    if (LEPUS_IsException(val)) goto exception;
+    if (JS_DefinePropertyValueInt64(ctx, arr, i, val,
+                                    LEPUS_PROP_C_W_E | LEPUS_PROP_THROW) < 0)
+      goto exception;
+  }
+  LEPUS_FreeValue(ctx, obj);
+  return arr;
+
+exception:
+  LEPUS_FreeValue(ctx, arr);
+  LEPUS_FreeValue(ctx, obj);
+  return LEPUS_EXCEPTION;
+}
+
+QJS_STATIC LEPUSValue js_array_toSpliced(LEPUSContext *ctx,
+                                         LEPUSValueConst this_val, int argc,
+                                         LEPUSValueConst *argv) {
+  LEPUSValue obj, arr, val;
+  int64_t i, j, len, start, skip, new_len, item_count;
+
+  arr = LEPUS_UNDEFINED;
+  obj = LEPUS_ToObject(ctx, this_val);
+  if (js_get_length64(ctx, &len, obj)) goto exception;
+  start = 0;
+  skip = 0;
+  if (argc > 0 && JS_ToInt64Clamp(ctx, &start, argv[0], 0, len, len))
+    goto exception;
+  if (argc == 1) {
+    skip = len - start;
+  } else if (argc > 1 &&
+             JS_ToInt64Clamp(ctx, &skip, argv[1], 0, len - start, 0)) {
+    goto exception;
+  }
+  item_count = argc > 2 ? argc - 2 : 0;
+  new_len = len + item_count - skip;
+  if (new_len > MAX_SAFE_INTEGER) {
+    LEPUS_ThrowTypeError(ctx, "invalid array length");
+    goto exception;
+  }
+  if (new_len > UINT32_MAX) {
+    LEPUS_ThrowRangeError(ctx, "invalid array length");
+    goto exception;
+  }
+  arr = LEPUS_NewArray(ctx);
+  if (LEPUS_IsException(arr)) goto exception;
+  for (i = 0, j = 0; i < new_len; i++) {
+    if (i < start) {
+      val = JS_GetPropertyInt64(ctx, obj, i);
+    } else if (i < start + item_count) {
+      val = LEPUS_DupValue(ctx, argv[2 + (i - start)]);
+    } else {
+      val = JS_GetPropertyInt64(ctx, obj, start + skip + j++);
+    }
+    if (LEPUS_IsException(val)) goto exception;
+    if (JS_DefinePropertyValueInt64(ctx, arr, i, val,
+                                    LEPUS_PROP_C_W_E | LEPUS_PROP_THROW) < 0)
+      goto exception;
+  }
+  LEPUS_FreeValue(ctx, obj);
+  return arr;
+
+exception:
+  LEPUS_FreeValue(ctx, arr);
+  LEPUS_FreeValue(ctx, obj);
+  return LEPUS_EXCEPTION;
+}
+
+QJS_STATIC LEPUSValue js_array_toSorted(LEPUSContext *ctx,
+                                        LEPUSValueConst this_val, int argc,
+                                        LEPUSValueConst *argv) {
+  LEPUSValue obj, arr, val, ret;
+  int64_t i, len;
+
+  // The comparator is validated before the receiver is converted.
+  if (!LEPUS_IsUndefined(argv[0]) && check_function(ctx, argv[0]))
+    return LEPUS_EXCEPTION;
+  arr = LEPUS_UNDEFINED;
+  obj = LEPUS_ToObject(ctx, this_val);
+  if (js_get_length64(ctx, &len, obj)) goto exception;
+  if (len > UINT32_MAX) {
+    LEPUS_ThrowRangeError(ctx, "invalid array length");
+    goto exception;
+  }
+  arr = LEPUS_NewArray(ctx);
+  if (LEPUS_IsException(arr)) goto exception;
+  // Holes are read through the prototype chain, so the copy is dense.
+  for (i = 0; i < len; i++) {
+    val = JS_GetPropertyInt64(ctx, obj, i);
+    if (LEPUS_IsException(val)) goto exception;
+    if (JS_DefinePropertyValueInt64(ctx, arr, i, val,
+                                    LEPUS_PROP_C_W_E | LEPUS_PROP_THROW) < 0)
+      goto exception;
+  }
+  LEPUS_FreeValue(ctx, obj);
+  ret = js_array_sort(ctx, arr, argc, argv);
+  LEPUS_FreeValue(ctx, arr);
+  return ret;
+
+exception:
+  LEPUS_FreeValue(ctx, arr);
+  LEPUS_FreeValue(ctx, obj);
+  return LEPUS_EXCEPTION;
+}
+
 QJS_STATIC void js_array_iterator_finalizer(LEPUSRuntime *rt, LEPUSValue val) {
   LEPUSObject *p = LEPUS_VALUE_GET_OBJ(val);
   JSArrayIteratorData *it = p->u.array_iterator_data;
@@ -38921,6 +39159,7 @@ static const LEPUSCFunctionListEntry js_array_unscopables_funcs[] = {
 };
 
 static const LEPUSCFunctionListEntry js_array_proto_funcs[] = {
+    LEPUS_CFUNC_DEF("at", 1, js_array_at),
     LEPUS_CFUNC_DEF("concat", 1, js_array_concat),
     LEPUS_CFUNC_MAGIC_DEF("every", 1, js_array_every, special_every),
     LEPUS_CFUNC_MAGIC_DEF("some", 1, js_array_every, special_some),
@@ -38931,8 +39170,11 @@ static const LEPUSCFunctionListEntry js_array_proto_funcs[] = {
     LEPUS_CFUNC_MAGIC_DEF("reduceRight", 1, js_array_reduce,
                           special_reduceRight),
     LEPUS_CFUNC_DEF("fill", 1, js_array_fill),
-    LEPUS_CFUNC_MAGIC_DEF("find", 1, js_array_find, 0),
-    LEPUS_CFUNC_MAGIC_DEF("findIndex", 1, js_array_find, 1),
+    LEPUS_CFUNC_MAGIC_DEF("find", 1, js_array_find, ArrayFind),
+    LEPUS_CFUNC_MAGIC_DEF("findIndex", 1, js_array_find, ArrayFindIndex),
+    LEPUS_CFUNC_MAGIC_DEF("findLast", 1, js_array_find, ArrayFindLast),
+    LEPUS_CFUNC_MAGIC_DEF("findLastIndex", 1, js_array_find,
+                          ArrayFindLastIndex),
     LEPUS_CFUNC_DEF("indexOf", 1, js_array_indexOf),
     LEPUS_CFUNC_DEF("lastIndexOf", 1, js_array_lastIndexOf),
     LEPUS_CFUNC_DEF("includes", 1, js_array_includes),
@@ -38945,6 +39187,10 @@ static const LEPUSCFunctionListEntry js_array_proto_funcs[] = {
     LEPUS_CFUNC_MAGIC_DEF("unshift", 1, js_array_push, 1),
     LEPUS_CFUNC_DEF("reverse", 0, js_array_reverse),
     LEPUS_CFUNC_DEF("sort", 1, js_array_sort),
+    LEPUS_CFUNC_DEF("toSorted", 1, js_array_toSorted),
+    LEPUS_CFUNC_DEF("toReversed", 0, js_array_toReversed),
+    LEPUS_CFUNC_DEF("toSpliced", 2, js_array_toSpliced),
+    LEPUS_CFUNC_DEF("with", 2, js_array_with),
     LEPUS_CFUNC_MAGIC_DEF("slice", 2, js_array_slice, 0),
     LEPUS_CFUNC_MAGIC_DEF("splice", 2, js_array_slice, 1),
     LEPUS_CFUNC_DEF("copyWithin", 2, js_array_copyWithin),
@@ -39615,6 +39861,28 @@ QJS_STATIC LEPUSValue js_string_charCodeAt(LEPUSContext *ctx,
       c = p->u.str8[idx];
     ret = LEPUS_NewInt32(ctx, c);
   }
+  LEPUS_FreeValue(ctx, val);
+  return ret;
+}
+
+QJS_STATIC LEPUSValue js_string_at(LEPUSContext *ctx, LEPUSValueConst this_val,
+                                   int argc, LEPUSValueConst *argv) {
+  LEPUSValue val, ret;
+  int index;
+
+  val = JS_ToStringCheckObject(ctx, this_val);
+  if (LEPUS_IsException(val)) return val;
+  if (JS_ToInt32Sat(ctx, &index, argv[0])) {
+    LEPUS_FreeValue(ctx, val);
+    return LEPUS_EXCEPTION;
+  }
+  JSString *p = LEPUS_VALUE_GET_STRING(val);
+  if (index < 0) index += p->len;
+  if (index < 0 || index >= p->len)
+    ret = LEPUS_UNDEFINED;
+  else
+    ret = js_new_string_char(
+        ctx, p->is_wide_char ? p->u.str16[index] : p->u.str8[index]);
   LEPUS_FreeValue(ctx, val);
   return ret;
 }
@@ -40824,6 +41092,7 @@ static const LEPUSCFunctionListEntry js_string_funcs[] = {
 };
 
 static const LEPUSCFunctionListEntry js_string_proto_funcs[] = {
+    LEPUS_CFUNC_DEF("at", 1, js_string_at),
     LEPUS_PROP_INT32_DEF("length", 0, LEPUS_PROP_CONFIGURABLE),
     LEPUS_CFUNC_DEF("charCodeAt", 1, js_string_charCodeAt),
     LEPUS_CFUNC_DEF("charAt", 1, js_string_charAt),
@@ -52189,6 +52458,22 @@ QJS_STATIC LEPUSValue js_typed_array_copyWithin(LEPUSContext *ctx,
   return LEPUS_DupValue(ctx, this_val);
 }
 
+QJS_STATIC LEPUSValue js_typed_array_at(LEPUSContext *ctx,
+                                        LEPUSValueConst this_val, int argc,
+                                        LEPUSValueConst *argv) {
+  int64_t idx;
+  int len;
+
+  len = js_typed_array_get_length_internal(ctx, this_val);
+  if (len < 0) return LEPUS_EXCEPTION;
+  if (JS_ToInt64Sat(ctx, &idx, argv[0])) return LEPUS_EXCEPTION;
+  if (idx < 0) idx += len;
+  // len is read before the index conversion, as the spec requires. If
+  // valueOf detaches the buffer, the element read returns undefined.
+  if (idx < 0 || idx >= len) return LEPUS_UNDEFINED;
+  return JS_GetPropertyInt64(ctx, this_val, idx);
+}
+
 QJS_STATIC LEPUSValue js_typed_array_fill(LEPUSContext *ctx,
                                           LEPUSValueConst this_val, int argc,
                                           LEPUSValueConst *argv) {
@@ -53062,6 +53347,7 @@ static const LEPUSCFunctionListEntry js_typed_array_base_funcs[] = {
 
 static const LEPUSCFunctionListEntry js_typed_array_base_proto_funcs[] = {
     LEPUS_CGETSET_DEF("length", js_typed_array_get_length, NULL),
+    LEPUS_CFUNC_DEF("at", 1, js_typed_array_at),
     LEPUS_CGETSET_MAGIC_DEF("buffer", js_typed_array_get_buffer, NULL, 0),
     LEPUS_CGETSET_MAGIC_DEF("byteLength", js_typed_array_get_byteLength, NULL,
                             0),

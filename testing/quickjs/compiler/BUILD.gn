@@ -41,6 +41,10 @@ unittest_set("quickjs_testset") {
 
   sources = [
     "test_allocation_failure_sweep.cc",
+    "test_array_copy_methods.cc",
+    "test_array_find_last.cc",
+    "test_array_to_sorted.cc",
+    "test_class_static_block.cc",
     "test_common.cc",
     "test_coverage.cc",
     "test_coverage_perf.cc",
@@ -52,7 +56,9 @@ unittest_set("quickjs_testset") {
     "test_primjs_version.cc",
     "test_promise_rejection.cc",
     "test_read_function_overflow.cc",
+    "test_relative_indexing.cc",
     "test_string_replace_all.cc",
+    "test_typed_array_at.cc",
     "test_unicode_normalization.cc",
     "test_varinfo_outside.cc",
     "test_weak_ref.cc",
@@ -89,6 +95,38 @@ unit_test("finalization_registry_unittest") {
 unit_test("string_replace_all_unittest") {
   testonly = true
   sources = [ "test_string_replace_all.cc" ]
+  public_configs = [ ":config" ]
+  public_deps = [ "../../../src:quickjs_lib" ]
+  cflags = [ "-Wno-c99-designator" ]
+}
+
+unit_test("class_static_block_unittest") {
+  testonly = true
+  sources = [ "test_class_static_block.cc" ]
+  public_configs = [ ":config" ]
+  public_deps = [ "../../../src:quickjs_lib" ]
+  cflags = [ "-Wno-c99-designator" ]
+}
+
+unit_test("array_find_last_unittest") {
+  testonly = true
+  sources = [ "test_array_find_last.cc" ]
+  public_configs = [ ":config" ]
+  public_deps = [ "../../../src:quickjs_lib" ]
+  cflags = [ "-Wno-c99-designator" ]
+}
+
+unit_test("array_to_sorted_unittest") {
+  testonly = true
+  sources = [ "test_array_to_sorted.cc" ]
+  public_configs = [ ":config" ]
+  public_deps = [ "../../../src:quickjs_lib" ]
+  cflags = [ "-Wno-c99-designator" ]
+}
+
+unit_test("array_copy_methods_unittest") {
+  testonly = true
+  sources = [ "test_array_copy_methods.cc" ]
   public_configs = [ ":config" ]
   public_deps = [ "../../../src:quickjs_lib" ]
   cflags = [ "-Wno-c99-designator" ]
