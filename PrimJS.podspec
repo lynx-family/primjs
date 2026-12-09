@@ -35,6 +35,8 @@ Pod::Spec.new do |s|
       source_hash[:commit] = ENV['PRIMJS_COMMIT_ID']
   end
   s.compiler_flags = "-Wall", "-Wno-shorten-64-to-32", "-Os"
+  # Static linkage leaves libc++ to the app, which may have no C++ sources.
+  s.libraries = "c++"
   s.ios.deployment_target = "9.0"
   s.pod_target_xcconfig = {
     "GCC_PREPROCESSOR_DEFINITIONS" => "OS_IOS=1 JSC_OBJC_API_ENABLED=1 ENABLE_CODECACHE ENABLE_VIRTUAL_STACK=1",
@@ -43,6 +45,14 @@ Pod::Spec.new do |s|
                               \"${PODS_TARGET_SRCROOT}/src/interpreter\"",
   }
   s.default_subspecs = "quickjs"
+  # The generated module map would cover the C++ headers too. Every subspec
+  # must pull in "umbrella", which provides the header this map names.
+  s.module_map = "PrimJS.modulemap"
+
+  s.subspec "umbrella" do |sp|
+    sp.source_files = "PrimJS-umbrella.h"
+    sp.public_header_files = "PrimJS-umbrella.h"
+  end
 
   $enable_compatible_mm = 1
   $enable_primjs_snapshot = 1
@@ -106,6 +116,7 @@ Pod::Spec.new do |s|
         "src/napi/internal/primjs_napi_defines.h",
         "src/napi/internal/primjs_napi_undefs.h",
       ]
+      ssp.dependency "PrimJS/umbrella"
     end
 
     sp.subspec "env" do |ssp|
@@ -156,5 +167,6 @@ Pod::Spec.new do |s|
     sp.source_files = ["src/basic/log/logging.*",
                        "src/basic/log/primjs_logging.cc",
                        "src/interpreter/quickjs/include/base_export.h"]
+    sp.dependency "PrimJS/umbrella"
   end
 end

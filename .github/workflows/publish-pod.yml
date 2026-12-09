@@ -96,7 +96,6 @@ jobs:
 
           bundle exec pod spec lint PrimJS.podspec.json \
             --sources=https://github.com/lynx-family/Specs.git,https://cdn.cocoapods.org/ \
-            --skip-import-validation \
             --allow-warnings
 
           spec_path="PrimJS/$POD_VERSION/PrimJS.podspec.json"

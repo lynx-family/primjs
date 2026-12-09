@@ -89,7 +89,7 @@ jobs:
           # the full repository from GitHub again. Encode spaces in file URLs.
           PRIMJS_GIT_URL="$(python3 -c 'from pathlib import Path; print(Path.cwd().as_uri())')"
           export PRIMJS_GIT_URL
-          bundle exec pod spec lint PrimJS.podspec --verbose --skip-import-validation --allow-warnings
+          bundle exec pod spec lint PrimJS.podspec --verbose --allow-warnings
   
   check-unittests-linux:
     runs-on: lynx-ubuntu-22.04-medium

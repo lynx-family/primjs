@@ -35,6 +35,7 @@ extern "C" {
 #endif
 
 #include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/types.h>
@@ -198,7 +199,7 @@ typedef struct LEPUSRefCountHeader {
 
 #define LEPUS_FLOAT64_NAN_BITS UINT64_C(0x7ff8000000000000)
 
-static inline double pure_nan() {
+static inline double pure_nan(void) {
   double d;
   uint64_t bits = LEPUS_FLOAT64_NAN_BITS;
   __builtin_memcpy(&d, &bits, sizeof(d));
@@ -280,7 +281,7 @@ typedef union LEPUSValue {
 
 #define LEPUSValueConst LEPUSValue
 
-inline int64_t LEPUS_VALUE_GET_TAG(LEPUSValue v) {
+static inline int64_t LEPUS_VALUE_GET_TAG(LEPUSValue v) {
   if ((v.as_int64 & NUMBER_TAG) == 0 && (v.as_int64 & OTHER_PTR_TAG)) {
     return v.as_int64 & NOT_OTHER_PTR_MASK;
   } else if ((v.as_int64 & NOT_CELL_MASK) == 0) {
@@ -405,7 +406,7 @@ static inline LEPUSValue __JS_NewFloat64(LEPUSContext *ctx, double d) {
 // #undef isnan
 // #define isnan(d) ((*(int64_t*)&d) == LEPUS_FLOAT64_NAN_BITS)
 
-inline bool LEPUS_VALUE_IS_NAN(LEPUSValue v) {
+static inline bool LEPUS_VALUE_IS_NAN(LEPUSValue v) {
   return v.as_int64 == LEPUS_NAN.as_int64;
 }
 
@@ -899,7 +900,7 @@ void LEPUS_FreeRuntime(LEPUSRuntime *rt);
 void LEPUS_MarkValue(LEPUSRuntime *rt, LEPUSValueConst val,
                      LEPUS_MarkFunc *mark_func, uint64_t trace_tool);
 void LEPUS_RunGC(LEPUSRuntime *rt);
-void LEPUS_RunAllGC();
+void LEPUS_RunAllGC(void);
 LEPUS_BOOL LEPUS_IsInGCSweep(LEPUSRuntime *rt);
 
 // <Primjs begin>
@@ -1221,7 +1222,7 @@ void LEPUS_FreeValue(LEPUSContext *ctx, LEPUSValue v);
 QJS_HIDE void __JS_FreeValueRT(LEPUSRuntime *rt, LEPUSValue v);
 void LEPUS_FreeValueRT(LEPUSRuntime *rt, LEPUSValue v);
 
-bool LEPUS_IsGCModeDefault();
+bool LEPUS_IsGCModeDefault(void);
 bool LEPUS_IsGCMode(LEPUSContext *ctx);
 bool LEPUS_IsGCModeRT(LEPUSRuntime *rt);
 bool LEPUS_IsMarkedLEPUSValue(LEPUSRuntime *rt, LEPUSValue *val);
@@ -1540,7 +1541,7 @@ int LEPUS_EnqueueJob(LEPUSContext *ctx, LEPUSJobFunc *job_func, int argc,
 LEPUS_BOOL LEPUS_IsJobPending(LEPUSRuntime *rt);
 int LEPUS_ExecutePendingJob(LEPUSRuntime *rt, LEPUSContext **pctx);
 
-uint64_t LEPUS_GetPrimjsVersion();
+uint64_t LEPUS_GetPrimjsVersion(void);
 
 /* Object Writer/Reader (currently only used to handle precompiled code) */
 #define LEPUS_WRITE_OBJ_BYTECODE (1 << 0) /* allow function/module */
