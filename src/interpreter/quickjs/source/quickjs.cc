@@ -18646,7 +18646,7 @@ QJS_STATIC void js_async_generator_resume_next(LEPUSContext *ctx,
         } else {
           js_async_generator_reject(ctx, s, next->result);
         }
-        goto done;
+        break;
       case JS_ASYNC_GENERATOR_STATE_SUSPENDED_YIELD:
       case JS_ASYNC_GENERATOR_STATE_SUSPENDED_YIELD_STAR:
         value = LEPUS_DupValue(ctx, next->result);
@@ -18738,6 +18738,8 @@ QJS_STATIC LEPUSValue js_async_generator_resolve_function(
     } else {
       js_async_generator_resolve(ctx, s, arg, TRUE);
     }
+    /* AsyncGeneratorDrainQueue: serve the requests queued behind this one */
+    js_async_generator_resume_next(ctx, s);
   } else {
     /* restart function execution after await() */
     if (s->state != JS_ASYNC_GENERATOR_STATE_EXECUTING) {

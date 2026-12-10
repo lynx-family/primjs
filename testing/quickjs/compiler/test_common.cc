@@ -426,6 +426,65 @@ TEST_F(CommonQjsTest, ForAwaitOverSyncIterableAwaitsValues) {
   if (!ctx_->gc_enable) LEPUS_FreeValue(ctx_, ret);
 }
 
+TEST_F(CommonQjsTest, AsyncGeneratorDrainsQueuedRequests) {
+  std::string src = R"js(
+    var drainResults = {};
+    function track(name, promises) {
+      const log = drainResults[name] = [];
+      for (const promise of promises) {
+        promise.then(r => log.push(`${r.value}:${r.done}`),
+                     e => log.push(`throw ${e}`));
+      }
+    }
+    async function* empty() {}
+    async function* awaits() { await 0; }
+
+    // Requests queued behind a return() that awaits its argument.
+    let g = empty();
+    track("return", [g.return(Promise.resolve(1)), g.next(), g.return(2),
+                     g.throw("a"), g.next()]);
+    g = empty();
+    track("rejected return", [g.return(Promise.reject("b")), g.next()]);
+    // Several requests left when the generator function completes.
+    g = awaits();
+    track("next", [g.next(), g.next(), g.next()]);
+    g = awaits();
+    track("throw", [g.next(), g.throw("c"), g.throw("d"), g.next()]);
+    g = awaits();
+    track("mixed", [g.next(), g.return(3), g.return(4), g.next()]);
+  )js";
+  auto ret = LEPUS_Eval(ctx_, src.c_str(), src.size(), "test.js",
+                        LEPUS_EVAL_TYPE_GLOBAL);
+  if (LEPUS_IsException(ret)) {
+    FAIL() << js_get_exception_string(ctx_);
+  }
+  if (!ctx_->gc_enable) LEPUS_FreeValue(ctx_, ret);
+  LEPUSContext* job_ctx;
+  int result;
+  while ((result = LEPUS_ExecutePendingJob(rt_, &job_ctx)) > 0) {
+    LEPUS_RunGC(rt_);
+  }
+  ASSERT_EQ(result, 0);
+  std::string verify = R"js(
+    const expectedDrain = {
+      "return": ["1:true", "undefined:true", "2:true", "throw a",
+                 "undefined:true"],
+      "rejected return": ["throw b", "undefined:true"],
+      "next": ["undefined:true", "undefined:true", "undefined:true"],
+      "throw": ["undefined:true", "throw c", "throw d", "undefined:true"],
+      "mixed": ["undefined:true", "3:true", "4:true", "undefined:true"],
+    };
+    const actual = JSON.stringify(drainResults);
+    if (actual !== JSON.stringify(expectedDrain)) throw new Error(actual);
+  )js";
+  ret = LEPUS_Eval(ctx_, verify.c_str(), verify.size(), "verify.js",
+                   LEPUS_EVAL_TYPE_GLOBAL);
+  if (LEPUS_IsException(ret)) {
+    FAIL() << js_get_exception_string(ctx_);
+  }
+  if (!ctx_->gc_enable) LEPUS_FreeValue(ctx_, ret);
+}
+
 TEST_F(CommonQjsTest, WStringTest) {
   const char* buf = "testWstring";
   uint16_t* wbuf = (uint16_t*)malloc(24);
