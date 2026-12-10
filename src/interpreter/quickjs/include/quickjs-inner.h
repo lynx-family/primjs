@@ -3383,7 +3383,8 @@ typedef struct BlockEnv {
   int label_catch;   /* catch handler of a try block, -1 if none */
   int label_iter;    /* the iterator values are the stack top, -1 if none */
   int scope_level;
-  int has_iterator;
+  uint8_t has_iterator : 1;
+  uint8_t is_regular_stmt : 1; /* labelled statement that is not a loop */
 } BlockEnv;
 
 typedef struct RelocEntry {

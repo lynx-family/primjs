@@ -9327,6 +9327,15 @@ LEPUSValue JS_GetPropertyValue(LEPUSContext *ctx, LEPUSValueConst this_obj,
     }
   } else {
   slow_path:
+    /* ToObject(this_obj) comes before ToPropertyKey(prop). A primitive key is
+       converted without side effects and is part of the error message. */
+    if (unlikely((LEPUS_IsNull(this_obj) || LEPUS_IsUndefined(this_obj)) &&
+                 LEPUS_VALUE_IS_OBJECT(prop) && !ctx->no_lepus_strict_mode)) {
+      LEPUS_FreeValue(ctx, prop);
+      return LEPUS_ThrowTypeError(
+          ctx, "cannot read property of %s",
+          LEPUS_IsNull(this_obj) ? "null" : "undefined");
+    }
     atom = js_value_to_atom(ctx, prop);
     LEPUS_FreeValue(ctx, prop);
     if (unlikely(atom == JS_ATOM_NULL)) return LEPUS_EXCEPTION;
@@ -13868,6 +13877,12 @@ QJS_STATIC __exception int js_operator_delete(LEPUSContext *ctx,
 
   op1 = sp[-2];
   op2 = sp[-1];
+  /* ToObject() comes before ToPropertyKey() and throws here */
+  if (unlikely((LEPUS_IsNull(op1) || LEPUS_IsUndefined(op1)) &&
+               LEPUS_VALUE_IS_OBJECT(op2))) {
+    LEPUS_ToObject(ctx, op1);
+    return -1;
+  }
   atom = js_value_to_atom(ctx, op2);
   if (unlikely(atom == JS_ATOM_NULL)) return -1;
   ret = LEPUS_DeleteProperty(ctx, op1, atom, LEPUS_PROP_THROW_STRICT);
@@ -16042,11 +16057,7 @@ restart:
         LEPUSValue proto;
         proto = LEPUS_DupValue(ctx, JS_GetPrototype_RC(ctx, sp[-1]));
         if (LEPUS_IsException(proto)) goto exception;
-        if (!LEPUS_IsConstructor(ctx, proto)) {
-          LEPUS_FreeValue(ctx, proto);
-          LEPUS_ThrowTypeError(ctx, "not a constructor");
-          goto exception;
-        }
+        /* the constructor call checks it, after the arguments are evaluated */
         LEPUS_FreeValue(ctx, sp[-1]);
         sp[-1] = proto;
       }
@@ -23736,6 +23747,8 @@ QJS_STATIC __exception int js_parse_delete(JSParseState *s) {
     case OP_scope_get_private_field:
       return js_parse_error(s, "cannot delete a private class field");
     case OP_get_super_value:
+      fd->byte_code.size = fd->last_opcode_pos;
+      fd->last_opcode_pos = -1;
       emit_op(s, OP_throw_var);
       emit_atom(s, JS_ATOM_NULL);
       emit_u8(s, JS_THROW_ERROR_DELETE_SUPER);
@@ -24487,6 +24500,7 @@ QJS_STATIC void push_break_entry(JSFunctionDef *fd, BlockEnv *be,
   be->label_iter = -1;
   be->scope_level = fd->scope_level;
   be->has_iterator = FALSE;
+  be->is_regular_stmt = FALSE;
 }
 
 QJS_STATIC void pop_break_entry(JSFunctionDef *fd) {
@@ -24511,7 +24525,8 @@ __exception int emit_break(JSParseState *s, JSAtom name, int is_cont) {
       return 0;
     }
     if (!is_cont && top->label_break != -1 &&
-        (name == JS_ATOM_NULL || top->label_name == name)) {
+        ((name == JS_ATOM_NULL && !top->is_regular_stmt) ||
+         top->label_name == name)) {
       emit_goto(s, OP_goto, top->label_break);
       return 0;
     }
@@ -25124,6 +25139,7 @@ QJS_STATIC __exception int js_parse_statement_or_decl(JSParseState *s,
       label_break = new_label(s);
       push_break_entry(s->cur_func, &break_entry, label_name, label_break, -1,
                        0);
+      break_entry.is_regular_stmt = TRUE;
       if (!(s->cur_func->js_mode & JS_MODE_STRICT) &&
           (decl_mask & DECL_MASK_FUNC_WITH_LABEL)) {
         mask = DECL_MASK_FUNC | DECL_MASK_FUNC_WITH_LABEL;
@@ -29884,10 +29900,11 @@ QJS_STATIC BOOL code_has_label(CodeContext *s, int pos, int label) {
 /* return the target label, following the OP_goto jumps
    the first opcode at destination is stored in *pop
  */
-int find_jump_target(JSFunctionDef *s, int label, int *pop,
+int find_jump_target(JSFunctionDef *s, int label0, int *pop,
                      /* <Primjs begin> */ int64_t *pline /* <Primjs end>*/) {
-  int i, pos, op;
+  int i, pos, op, label;
 
+  label = label0;
   update_label(s, label, -1);
   for (i = 0; i < 10; i++) {
     assert(label >= 0 && label < s->label_count);
@@ -29916,7 +29933,10 @@ int find_jump_target(JSFunctionDef *s, int label, int *pop,
       break;
     }
   }
-  /* cycle detected, could issue a warning */
+  /* Cycle detected: keep the original target. Any other label of the cycle can
+     be reached by the code that follows every jump of the cycle, which would
+     remove all of these jumps. */
+  label = label0;
 done:
   *pop = op;
   update_label(s, label, +1);

@@ -4688,6 +4688,13 @@ LEPUSValue JS_GetPropertyValue_GC(LEPUSContext *ctx, LEPUSValueConst this_obj,
   }
 
 slow_path:
+  /* ToObject(this_obj) comes before ToPropertyKey(prop). A primitive key is
+     converted without side effects and is part of the error message. */
+  if (unlikely((LEPUS_IsNull(this_obj) || LEPUS_IsUndefined(this_obj)) &&
+               LEPUS_VALUE_IS_OBJECT(prop) && !ctx->no_lepus_strict_mode)) {
+    return LEPUS_ThrowTypeError(ctx, "cannot read property of %s",
+                                LEPUS_IsNull(this_obj) ? "null" : "undefined");
+  }
   atom = js_value_to_atom_gc(ctx, prop);
   if (unlikely(atom == JS_ATOM_NULL)) return LEPUS_EXCEPTION;
   HandleScope block_scope(ctx->rt);
@@ -7986,6 +7993,12 @@ static __exception int js_operator_delete(LEPUSContext *ctx, LEPUSValue *sp) {
 
   op1 = sp[-2];
   op2 = sp[-1];
+  /* ToObject() comes before ToPropertyKey() and throws here */
+  if (unlikely((LEPUS_IsNull(op1) || LEPUS_IsUndefined(op1)) &&
+               LEPUS_VALUE_IS_OBJECT(op2))) {
+    LEPUS_ToObject(ctx, op1);
+    return -1;
+  }
   atom = js_value_to_atom_gc(ctx, op2);
   if (unlikely(atom == JS_ATOM_NULL)) return -1;
   func_scope.PushLEPUSAtom(atom);
@@ -11829,6 +11842,8 @@ static __exception int js_parse_delete(JSParseState *s) {
     case OP_scope_get_private_field:
       return js_parse_error(s, "cannot delete a private class field");
     case OP_get_super_value:
+      fd->byte_code.size = fd->last_opcode_pos;
+      fd->last_opcode_pos = -1;
       emit_op(s, OP_throw_var);
       emit_atom(s, JS_ATOM_NULL);
       emit_u8(s, JS_THROW_ERROR_DELETE_SUPER);
@@ -11973,6 +11988,7 @@ static void push_break_entry(JSFunctionDef *fd, BlockEnv *be, JSAtom label_name,
   be->label_iter = -1;
   be->scope_level = fd->scope_level;
   be->has_iterator = FALSE;
+  be->is_regular_stmt = FALSE;
 }
 
 static void pop_break_entry(JSFunctionDef *fd) {
@@ -12301,6 +12317,7 @@ static __exception int js_parse_statement_or_decl(JSParseState *s,
       label_break = new_label(s);
       push_break_entry(s->cur_func, &break_entry, label_name, label_break, -1,
                        0);
+      break_entry.is_regular_stmt = TRUE;
       if (!(s->cur_func->js_mode & JS_MODE_STRICT) &&
           (decl_mask & DECL_MASK_FUNC_WITH_LABEL)) {
         mask = DECL_MASK_FUNC | DECL_MASK_FUNC_WITH_LABEL;
@@ -29946,10 +29963,7 @@ LEPUSValue primjs_get_super_ctor_gc(LEPUSContext *ctx, LEPUSValue op) {
   if (LEPUS_IsException(proto)) {
     return LEPUS_EXCEPTION;
   }
-  if (!LEPUS_IsConstructor(ctx, proto)) {
-    LEPUS_ThrowTypeError(ctx, "not a constructor");
-    return LEPUS_EXCEPTION;
-  }
+  /* the constructor call checks it, after the arguments are evaluated */
   return proto;
 }
 
@@ -30699,6 +30713,12 @@ LEPUSValue prim_js_operator_in_gc(LEPUSContext *ctx, LEPUSValue op1,
 
 LEPUSValue prim_js_operator_delete_gc(LEPUSContext *ctx, LEPUSValue op1,
                                       LEPUSValue op2) {
+  /* ToObject() comes before ToPropertyKey() and throws here */
+  if (unlikely((LEPUS_IsNull(op1) || LEPUS_IsUndefined(op1)) &&
+               LEPUS_VALUE_IS_OBJECT(op2))) {
+    LEPUS_ToObject(ctx, op1);
+    return LEPUS_EXCEPTION;
+  }
   JSAtom atom = LEPUS_ValueToAtom(ctx, op2);
   if (unlikely(atom == JS_ATOM_NULL)) {
     return LEPUS_EXCEPTION;

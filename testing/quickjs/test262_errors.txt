@@ -598,7 +598,6 @@ test/language/expressions/compound-assignment/compound-assignment-operator-calls
 test/language/expressions/compound-assignment/compound-assignment-operator-calls-putvalue-lref--v-.js:19: Test262Error: Expected a ReferenceError to be thrown but no exception was thrown at all
 test/language/expressions/conditional/tco-cond.js:17: strict mode: InternalError: stack overflow
 test/language/expressions/conditional/tco-pos.js:17: strict mode: InternalError: stack overflow
-test/language/expressions/delete/super-property-null-base.js:26: Test262Error: Expected a ReferenceError but got a TypeError
 test/language/expressions/function/static-init-await-binding.js:15: SyntaxError: invalid property name
 test/language/expressions/function/static-init-await-reference.js:18: SyntaxError: invalid property name
 test/language/expressions/generators/eval-body-proto-realm.js:24: TypeError: $262.createRealm is not a function
@@ -629,7 +628,6 @@ test/language/expressions/prefix-decrement/operator-prefix-decrement-x-calls-put
 test/language/expressions/prefix-decrement/operator-prefix-decrement-x-calls-putvalue-lhs-newvalue-.js:19: Test262Error: Expected a ReferenceError to be thrown but no exception was thrown at all
 test/language/expressions/prefix-increment/operator-prefix-increment-x-calls-putvalue-lhs-newvalue--1.js:19: Test262Error: Expected a ReferenceError to be thrown but no exception was thrown at all
 test/language/expressions/prefix-increment/operator-prefix-increment-x-calls-putvalue-lhs-newvalue-.js:19: Test262Error: Expected a ReferenceError to be thrown but no exception was thrown at all
-test/language/expressions/super/call-proto-not-ctor.js:33: Test262Error: performs ArgumentsListEvaluation
 test/language/expressions/super/realm.js:25: TypeError: $262.createRealm is not a function
 test/language/expressions/tagged-template/cache-realm.js:33: TypeError: $262.createRealm is not a function
 test/language/expressions/tagged-template/tco-call.js:21: strict mode: InternalError: stack overflow
