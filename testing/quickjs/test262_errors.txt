@@ -623,7 +623,6 @@ test/language/expressions/compound-assignment/compound-assignment-operator-calls
 test/language/expressions/compound-assignment/compound-assignment-operator-calls-putvalue-lref--v-.js:19: Test262Error: Expected a ReferenceError to be thrown but no exception was thrown at all
 test/language/expressions/conditional/tco-cond.js:17: strict mode: InternalError: stack overflow
 test/language/expressions/conditional/tco-pos.js:17: strict mode: InternalError: stack overflow
-test/language/expressions/delete/super-property-null-base.js:26: Test262Error: Expected a ReferenceError but got a TypeError
 test/language/expressions/function/static-init-await-binding.js:15: SyntaxError: invalid property name
 test/language/expressions/function/static-init-await-reference.js:18: SyntaxError: invalid property name
 test/language/expressions/generators/eval-body-proto-realm.js:24: TypeError: $262.createRealm is not a function

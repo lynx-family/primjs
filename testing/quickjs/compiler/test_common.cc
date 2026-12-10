@@ -6079,4 +6079,85 @@ TEST_F(CommonQjsTest, ExportDestructuringBindings) {
   )");
 }
 
+// ClassDefinitionEvaluation initializes the inner class binding before the
+// static fields are defined, so a static field initializer can read it.
+TEST_F(CommonQjsTest, StaticFieldReadsClassBinding) {
+  EvalOrFail(ctx_, R"(
+    class C { static self = C; static viaArrow = [1].map(() => C)[0]; }
+    Assert(C.self === C && C.viaArrow === C);
+    var E = class Inner { static self = Inner; static t = this; };
+    Assert(E.self === E && E.t === E);
+    class S { static x = 42; static y = S.x; }
+    Assert(S.y === 42);
+  )");
+}
+
+// CreateListFromArrayLike uses LengthOfArrayLike, i.e. ToLength.
+TEST_F(CommonQjsTest, ApplyArrayLikeLengthToLength) {
+  EvalOrFail(ctx_, R"(
+    var reads = 0;
+    var arrayLike = new Proxy({ length: -1 }, {
+      get(t, k) { if (k !== "length") reads++; return Reflect.get(t, k); }
+    });
+    function count() { return arguments.length; }
+    Assert(Reflect.apply(count, null, arrayLike) === 0);
+    Assert(count.apply(null, arrayLike) === 0);
+    Assert(Reflect.construct(function () { this.n = arguments.length; },
+                             arrayLike).n === 0);
+    Assert(reads === 0);
+    Assert(Reflect.apply(count, null, { length: 2.7 }) === 2);
+    Assert(Math.max.apply(null, new Array(100000).fill(1)) === 1);
+  )");
+}
+
+// 'delete super[key]' throws a ReferenceError before the key is converted
+// and without reading the super property.
+TEST_F(CommonQjsTest, DeleteSuperElementDoesNotConvertKey) {
+  EvalOrFail(ctx_, R"(
+    var conversions = 0, getterCalls = 0;
+    class B { get k() { getterCalls++; return 1; } }
+    class D extends B {
+      m() {
+        try {
+          delete super[{ toString() { conversions++; return "k"; } }];
+        } catch (e) { return e instanceof ReferenceError; }
+        return false;
+      }
+      n() {
+        try { delete super.k; } catch (e) { return e instanceof ReferenceError; }
+        return false;
+      }
+    }
+    Assert(new D().m() && conversions === 0);
+    Assert(new D().n() && getterCalls === 0);
+  )");
+}
+
+// GetPrototypeFromConstructor throws for a revoked proxy newTarget whose
+// 'prototype' is not an object (GetFunctionRealm).
+TEST_F(CommonQjsTest, RevokedNewTargetThrowsForFunctionAndErrorConstructors) {
+  EvalOrFail(ctx_, R"(
+    var GeneratorFunction = Object.getPrototypeOf(function* () {}).constructor;
+    var AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    var ctors = [Function, GeneratorFunction, AsyncFunction, Error, TypeError,
+                 RangeError, AggregateError, Array, Map];
+    for (var C of ctors) {
+      var r = Proxy.revocable(function () {}, {
+        get(t, k, rc) {
+          if (k === "prototype") { r.revoke(); return undefined; }
+          return Reflect.get(t, k, rc);
+        }
+      });
+      var threw = false;
+      try {
+        Reflect.construct(C, C === AggregateError ? [[]] : [], r.proxy);
+      } catch (e) { threw = e instanceof TypeError; }
+      Assert(threw);
+    }
+    class MyError extends TypeError {}
+    Assert(new MyError("x") instanceof MyError);
+    Assert(Reflect.construct(Function, ["return 1"], Object)() === 1);
+  )");
+}
+
 }  // namespace common_qjs_test

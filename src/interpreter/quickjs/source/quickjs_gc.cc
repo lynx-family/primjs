@@ -9300,6 +9300,12 @@ static LEPUSValue js_get_prototype_from_ctor(LEPUSContext *ctx,
   proto = JS_GetPropertyInternal_GC(ctx, ctor, JS_ATOM_prototype, ctor, 0);
   if (LEPUS_IsException(proto)) return proto;
   if (!LEPUS_IsObject(proto)) {
+    /* GetFunctionRealm throws for a revoked proxy */
+    {
+      JSProxyData *s =
+          static_cast<JSProxyData *>(LEPUS_GetOpaque(ctor, JS_CLASS_PROXY));
+      if (s && s->is_revoked) return JS_ThrowTypeErrorRevokedProxy(ctx);
+    }
     proto = def_proto;
   }
   return proto;
@@ -11829,6 +11835,10 @@ static __exception int js_parse_delete(JSParseState *s) {
     case OP_scope_get_private_field:
       return js_parse_error(s, "cannot delete a private class field");
     case OP_get_super_value:
+      /* 'delete super[key]' throws before the key is converted to a
+         property key, so the super property access is not emitted */
+      fd->byte_code.size = fd->last_opcode_pos;
+      fd->last_opcode_pos = -1;
       emit_op(s, OP_throw_var);
       emit_atom(s, JS_ATOM_NULL);
       emit_u8(s, JS_THROW_ERROR_DELETE_SUPER);
@@ -15859,6 +15869,7 @@ static LEPUSValue *build_arg_list(LEPUSContext *ctx, uint32_t *plen,
                                   LEPUSValueConst array_arg,
                                   ScopedLEPUSValueArray &buffer) {
   uint32_t len, i;
+  int64_t len64;
   LEPUSValue *tab, ret;
   LEPUSObject *p;
 
@@ -15866,7 +15877,13 @@ static LEPUSValue *build_arg_list(LEPUSContext *ctx, uint32_t *plen,
     LEPUS_ThrowTypeError(ctx, "not an object");
     return NULL;
   }
-  if (js_get_length32_gc(ctx, &len, array_arg)) return NULL;
+  /* CreateListFromArrayLike uses LengthOfArrayLike (ToLength) */
+  if (js_get_length64(ctx, &len64, array_arg)) return NULL;
+  if (len64 > UINT32_MAX) {
+    LEPUS_ThrowRangeError(ctx, "too many arguments in function call");
+    return NULL;
+  }
+  len = (uint32_t)len64;
   tab = buffer.Allocate(len);
   if (!tab) {
     LEPUS_ThrowOutOfMemory(ctx);
