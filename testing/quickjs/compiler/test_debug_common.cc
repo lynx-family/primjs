@@ -6448,4 +6448,234 @@ TEST_F(QjsDebugMethods, TestRuntimeDisableClearsObjectGroupState) {
   if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, group_b);
 }
 
+static void PauseCBInspectClosure(LEPUSContext* ctx) {
+  // Frame 0: the closure scope, then the same variable through evaluation.
+  ProcessPausedMessages(
+      ctx,
+      R"({"id":60,"method":"Runtime.getProperties","params":{"objectId":"scope:2","ownProperties":true}})");
+  ProcessPausedMessages(
+      ctx,
+      R"({"id":61,"method":"Debugger.evaluateOnCallFrame","params":{"callFrameId":"0","expression":"captured"}})");
+  ProcessPausedMessages(ctx, R"({"id":62,"method":"Debugger.resume"})");
+}
+
+class QjsDebugClosureScope : public QjsDebugMethods {
+ protected:
+  // Runs the script up to its `debugger` statement and collects what the
+  // frontend would receive.
+  void RunToPause(const std::string& src) {
+    void* funcs[14] = {reinterpret_cast<void*>(PauseCBInspectClosure),
+                       reinterpret_cast<void*>(QuitMessageLoopOnPauseCB),
+                       reinterpret_cast<void*>(GetMessagesCB),
+                       reinterpret_cast<void*>(SendResponseCB),
+                       reinterpret_cast<void*>(SendNotificationCB),
+                       nullptr,
+                       nullptr,
+                       nullptr,
+                       reinterpret_cast<void*>(ConsoleMessageCB),
+                       nullptr,
+                       nullptr,
+                       nullptr,
+                       nullptr,
+                       reinterpret_cast<void*>(IsRuntimeDevtoolOnCB)};
+    RegisterQJSDebuggerCallbacks(rt_, funcs, 14);
+    QjsDebugQueue::GetSendMessageQueue().push(
+        R"({"id":0,"method":"Debugger.enable","params":{"maxScriptsCacheSize":100000000}})");
+    QjsDebugQueue::GetSendMessageQueue().push(
+        R"({"id":1,"method":"Debugger.setBreakpointsActive","params":{"active":true}})");
+    EvalScriptExpectNoException(ctx_, src, "test_closure_scope.js");
+    auto& queue = QjsDebugQueue::GetReceiveMessageQueue();
+    for (; !queue.empty(); queue.pop()) {
+      const std::string& message = queue.front();
+      if (message.find("\"Debugger.paused\"") != std::string::npos) {
+        paused_ = message;
+      } else if (message.find("{\"id\":60,") == 0) {
+        closure_ = message;
+      } else if (message.find("{\"id\":61,") == 0) {
+        evaluated_ = message;
+      }
+    }
+    ASSERT_FALSE(paused_.empty());
+  }
+
+  void ExpectClosureNumber(const std::string& name, int value) {
+    std::string num = std::to_string(value);
+    EXPECT_NE(
+        closure_.find("\"name\":\"" + name +
+                      "\",\"configurable\":true,\"enumerable\":true,"
+                      "\"writable\":true,\"value\":{\"description\":\"" +
+                      num + "\",\"value\":" + num + ",\"type\":\"number\"}"),
+        std::string::npos)
+        << name << " should be " << num << " in " << closure_;
+  }
+
+  void ExpectEvaluatedNumber(int value) {
+    EXPECT_NE(evaluated_.find("\"value\":" + std::to_string(value) + ","),
+              std::string::npos)
+        << evaluated_;
+  }
+
+  // Number of closure scopes of call frame 0.
+  size_t TopFrameClosureScopes() {
+    size_t begin = paused_.find("\"scopeChain\":[");
+    size_t end = paused_.find(']', begin);
+    if (begin == std::string::npos || end == std::string::npos) return 0;
+    std::string chain = paused_.substr(begin, end - begin);
+    size_t count = 0;
+    for (size_t pos = 0;
+         (pos = chain.find("\"type\":\"closure\"", pos)) != std::string::npos;
+         pos++) {
+      count++;
+    }
+    return count;
+  }
+
+  std::string paused_;
+  std::string closure_;
+  std::string evaluated_;
+};
+
+// The defining function has returned, so an unrelated frame is the caller.
+TEST_F(QjsDebugClosureScope, DefiningFunctionReturned) {
+  RunToPause(R"((() => {
+  const module = (() => {
+    let captured = 7;
+    const func = () => {
+      debugger;
+      return captured;
+    };
+    return { read: func };
+  })();
+  module.read();
+})();)");
+  ExpectClosureNumber("captured", 7);
+  ExpectEvaluatedNumber(7);
+}
+
+// The defining function is still running, but is not the immediate caller.
+TEST_F(QjsDebugClosureScope, CalledThroughAnotherFunction) {
+  RunToPause(R"((() => {
+  function call(f) {
+    let decoy = 100;
+    f();
+    return decoy;
+  }
+  let captured = 1;
+  call(() => {
+    debugger;
+    return captured;
+  });
+  captured = 2;
+})();)");
+  ExpectClosureNumber("captured", 1);
+  ExpectEvaluatedNumber(1);
+}
+
+// Same, with a native frame in between and a value that has been updated.
+TEST_F(QjsDebugClosureScope, CalledThroughNativeFunction) {
+  RunToPause(R"((() => {
+  let captured = 1;
+  captured = 2;
+  [0].forEach(() => {
+    debugger;
+    return captured;
+  });
+})();)");
+  ExpectClosureNumber("captured", 2);
+  ExpectEvaluatedNumber(2);
+}
+
+// Variables captured through several function levels, and an argument.
+TEST_F(QjsDebugClosureScope, CapturedThroughNestedFunctions) {
+  RunToPause(R"((() => {
+  function outer(arg) {
+    let captured = 3;
+    return () => () => {
+      debugger;
+      return captured + arg;
+    };
+  }
+  const inner = outer(4)();
+  (function caller(x, y) {
+    let z = 100;
+    inner();
+    return x + y + z;
+  })(200, 300);
+})();)");
+  ExpectClosureNumber("captured", 3);
+  ExpectClosureNumber("arg", 4);
+  ExpectEvaluatedNumber(3);
+}
+
+// A recursive activation must show the variables of its own closure.
+TEST_F(QjsDebugClosureScope, RecursiveActivations) {
+  RunToPause(R"((() => {
+  function make(n, inner) {
+    let captured = n;
+    return () => {
+      if (inner) return inner();
+      debugger;
+      return captured;
+    };
+  }
+  make(1, make(2, null))();
+})();)");
+  ExpectClosureNumber("captured", 2);
+  ExpectEvaluatedNumber(2);
+}
+
+// Generators resume with the caller of next() as the previous frame.
+TEST_F(QjsDebugClosureScope, ResumedGenerator) {
+  RunToPause(R"((() => {
+  const gen = (() => {
+    let captured = 5;
+    return function* () {
+      yield captured;
+      debugger;
+      yield captured;
+    };
+  })()();
+  let decoy = 100;
+  gen.next();
+  gen.next();
+  return decoy;
+})();)");
+  ExpectClosureNumber("captured", 5);
+  ExpectEvaluatedNumber(5);
+}
+
+// The caller's closure variables are not in scope in the callee.
+TEST_F(QjsDebugClosureScope, CallerClosureIsNotInScopeChain) {
+  RunToPause(R"((() => {
+  const callee = (() => {
+    let captured = 1;
+    return () => {
+      debugger;
+      return captured;
+    };
+  })();
+  const caller = (() => {
+    let unrelated = 2;
+    return () => {
+      callee();
+      return unrelated;
+    };
+  })();
+  caller();
+})();)");
+  EXPECT_EQ(TopFrameClosureScopes(), 1u);
+  ExpectClosureNumber("captured", 1);
+  EXPECT_EQ(closure_.find("unrelated"), std::string::npos);
+}
+
+TEST_F(QjsDebugClosureScope, NoClosureScopeWithoutCapturedVariables) {
+  RunToPause(R"((() => {
+  function callee() {
+    debugger;
+  }
+  callee();
+})();)");
+  EXPECT_EQ(TopFrameClosureScopes(), 0u);
+}
+
 }  // namespace qjs_debug_test

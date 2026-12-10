@@ -79,26 +79,17 @@ LEPUSValue DebuggerEvaluate(LEPUSContext *ctx, const char *callframe_id,
   return LEPUS_UNDEFINED;
 }
 
-QJS_HIDE int32_t GetClosureSize(LEPUSContext *ctx, int32_t stack_index) {
-  int32_t size = 0;
-  struct LEPUSStackFrame *sf;
-  int32_t cur_index = 0;
-  for (sf = ctx->rt->current_stack_frame; sf != NULL; sf = sf->prev_frame) {
-    if (cur_index < stack_index) {
-      cur_index++;
-      continue;
-    }
-
-    LEPUSObject *f = LEPUS_VALUE_GET_OBJ(sf->cur_func);
-    if (!f || !lepus_class_has_bytecode(f->class_id)) return size;
-    struct LEPUSFunctionBytecode *b = f->u.func.function_bytecode;
-    if (b->closure_var_count > 0) {
-      size++;
-    } else {
-      break;
-    }
+// whether the function of the given stack frame captures outer variables
+QJS_HIDE bool HasClosureVariables(LEPUSContext *ctx, int32_t stack_index) {
+  struct LEPUSStackFrame *sf = ctx->rt->current_stack_frame;
+  for (int32_t i = 0; sf != NULL && i < stack_index; i++) {
+    sf = sf->prev_frame;
   }
-  return size;
+  if (!sf) return false;
+
+  LEPUSObject *f = LEPUS_VALUE_GET_OBJ(sf->cur_func);
+  return f && lepus_class_has_bytecode(f->class_id) &&
+         f->u.func.function_bytecode->closure_var_count > 0;
 }
 
 static void GetEvaluateOnCallFrameParams(LEPUSContext *ctx, LEPUSValue params,
@@ -311,7 +302,6 @@ static void GetScopeChain(LEPUSContext *ctx, LEPUSValue current_frame,
           local_obj_id = (frame_id * max_size) + 1,
           closure_obj_id = (frame_id * max_size) + 2;
 
-  int32_t closure_size = 0;
   LEPUSValue global_obj = LEPUS_UNDEFINED;
   func_scope.PushHandle(&global_obj, HANDLE_TYPE_LEPUS_VALUE);
   LEPUSValue local_obj = GetScopeObj(ctx, "local", local_obj_id);
@@ -321,9 +311,10 @@ static void GetScopeChain(LEPUSContext *ctx, LEPUSValue current_frame,
   func_scope.PushHandle(&local_obj, HANDLE_TYPE_LEPUS_VALUE);
   LEPUS_SetPropertyUint32(ctx, scope_chain, scope_id++, local_obj);
 
-  closure_size = GetClosureSize(ctx, frame_id);
-  for (int32_t i = 0; i < closure_size; i++) {
-    LEPUSValue closure_obj = GetScopeObj(ctx, "closure", closure_obj_id++);
+  // A function records every variable it captures, from all enclosing
+  // functions, in a single list, which is shown as one closure scope.
+  if (HasClosureVariables(ctx, frame_id)) {
+    LEPUSValue closure_obj = GetScopeObj(ctx, "closure", closure_obj_id);
     if (LEPUS_IsUndefined(closure_obj)) {
       goto done;
     }

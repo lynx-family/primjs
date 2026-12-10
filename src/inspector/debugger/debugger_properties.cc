@@ -1783,93 +1783,43 @@ done:
   return ret;
 }
 
-// given LEPUSClosureVar, return the closure lepusvalue
-QJS_STATIC LEPUSValue FindClosureVar(struct LEPUSStackFrame* sf,
-                                     struct LEPUSClosureVar* cvar) {
-  while (sf && sf->prev_frame) {
-    sf = sf->prev_frame;
-    LEPUSObject* f = LEPUS_VALUE_GET_OBJ(sf->cur_func);
-    if (!f || !lepus_class_has_bytecode(f->class_id)) return LEPUS_UNDEFINED;
-    struct LEPUSFunctionBytecode* b = f->u.func.function_bytecode;
-
-    if (cvar->is_local) {
-      if (cvar->is_arg) {
-        if (!sf->arg_buf || cvar->var_idx >= b->arg_count) {
-          return LEPUS_UNDEFINED;
-        }
-        return sf->arg_buf[cvar->var_idx];
-      } else {
-        if (!sf->var_buf || cvar->var_idx >= b->var_count) {
-          return LEPUS_UNDEFINED;
-        }
-        return sf->var_buf[cvar->var_idx];
-      }
-    }
-
-    if (!b->closure_var) break;
-    cvar = b->closure_var + cvar->var_idx;
-  }
-
-  return LEPUS_UNDEFINED;
-}
-
 // get closure variables given the stack frame
 QJS_HIDE LEPUSValue GetFrameClosureVariables(LEPUSContext* ctx,
-                                             int32_t stack_index,
-                                             int32_t closure_level) {
+                                             int32_t stack_index) {
   LEPUSValue ret = LEPUS_NewObject(ctx);
   HandleScope func_scope{ctx, &ret, HANDLE_TYPE_LEPUS_VALUE};
   if (LEPUS_IsException(ret)) {
-    goto done;
+    return ret;
   }
-  struct LEPUSStackFrame* sf;
-  int32_t cur_index;
-  cur_index = 0;
-  for (sf = ctx->rt->current_stack_frame; sf != NULL;
-       sf = sf->prev_frame, cur_index++) {
-    if (cur_index < stack_index + closure_level) {
-      continue;
-    }
-
-    LEPUSObject* f = LEPUS_VALUE_GET_OBJ(sf->cur_func);
-    if (!f || !lepus_class_has_bytecode(f->class_id)) goto done;
-
-    struct LEPUSFunctionBytecode* b = f->u.func.function_bytecode;
-
-    for (uint32_t i = 0; i < b->closure_var_count; i++) {
-      struct LEPUSClosureVar* cvar = b->closure_var + i;
-      LEPUSValue val = FindClosureVar(sf, cvar);
-      LEPUSValue ret_val = LEPUS_UNDEFINED;
-      if (LEPUS_IsUndefined(val)) {
-        JSVarRef** var_refs = f->u.func.var_refs;
-        if (var_refs) {
-          JSVarRef* var_ref = var_refs[i];
-          if (var_ref) {
-#ifdef ENABLE_COMPATIBLE_MM
-            if (ctx->rt->gc_enable) {
-              ret_val = *js_var_ref_gc_pvalue(js_var_ref_gc(var_ref));
-            } else {
-              ret_val = LEPUS_DupValue(ctx, var_ref->value);
-            }
-#else
-            ret_val = LEPUS_DupValue(ctx, var_ref->value);
-#endif
-          }
-        }
-      } else {
-#ifdef ENABLE_COMPATIBLE_MM
-        ret_val = ctx->rt->gc_enable ? val : LEPUS_DupValue(ctx, val);
-#else
-        ret_val = LEPUS_DupValue(ctx, val);
-#endif
-      }
-
-      LEPUS_SetPropertyInternal(ctx, ret, cvar->var_name, ret_val,
-                                LEPUS_PROP_THROW);
-    }
-    break;
+  struct LEPUSStackFrame* sf = ctx->rt->current_stack_frame;
+  for (int32_t i = 0; sf != NULL && i < stack_index; i++) {
+    sf = sf->prev_frame;
   }
-done:
+  if (!sf) return ret;
+
+  LEPUSObject* f = LEPUS_VALUE_GET_OBJ(sf->cur_func);
+  if (!f || !lepus_class_has_bytecode(f->class_id)) return ret;
+
+  struct LEPUSFunctionBytecode* b = f->u.func.function_bytecode;
+  JSVarRef** var_refs = f->u.func.var_refs;
+
+  for (uint32_t i = 0; i < b->closure_var_count; i++) {
+    // Captured variables belong to the scopes the function was created in,
+    // which may have no relation to its callers, so never look for them on the
+    // stack.
+    LEPUSValue val = LEPUS_UNDEFINED;
+    JSVarRef* var_ref = var_refs ? var_refs[i] : nullptr;
+    if (var_ref) {
+#ifdef ENABLE_COMPATIBLE_MM
+      val = ctx->rt->gc_enable ? *js_var_ref_gc_pvalue(js_var_ref_gc(var_ref))
+                               : LEPUS_DupValue(ctx, *var_ref->pvalue);
+#else
+      val = LEPUS_DupValue(ctx, *var_ref->pvalue);
+#endif
+    }
+    LEPUS_SetPropertyInternal(ctx, ret, b->closure_var[i].var_name, val,
+                              LEPUS_PROP_THROW);
+  }
   return ret;
 }
 
@@ -1885,7 +1835,7 @@ static LEPUSValue GetProperties(LEPUSContext* ctx, LEPUSValue& obj,
   } else if (scope == 1) {             // local variables
     obj = GetLocalVariables(ctx, frame_id);
   } else if (scope >= 2) {  // closure variables
-    obj = GetFrameClosureVariables(ctx, frame_id, scope - 2);
+    obj = GetFrameClosureVariables(ctx, frame_id);
   }
   if (LEPUS_IsException(obj)) {
     return result;

@@ -134,10 +134,9 @@ int32_t GetScriptIdByFunctionBytecode(LEPUSContext *ctx,
 struct LEPUSFunctionBytecode *GetFunctionBytecodeByScriptId(LEPUSContext *ctx,
                                                             int32_t script_id);
 
-int32_t GetClosureSize(LEPUSContext *ctx, int32_t stack_index);
+bool HasClosureVariables(LEPUSContext *ctx, int32_t stack_index);
 
-LEPUSValue GetFrameClosureVariables(LEPUSContext *ctx, int32_t stack_index,
-                                    int32_t closure_level);
+LEPUSValue GetFrameClosureVariables(LEPUSContext *ctx, int32_t stack_index);
 LEPUSContext *GetContextByContextId(LEPUSRuntime *rt, int32_t id);
 
 QJS_HIDE int js_is_regexp(LEPUSContext *ctx, LEPUSValueConst obj);
