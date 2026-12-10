@@ -677,6 +677,27 @@ TEST_P(NAPITest, AllPropertyNamesKeepsPrototypeAliveAcrossTraps) {
             napi_ok);
 }
 
+TEST_P(NAPITest, AllPropertyNamesSkipsKeysWithoutDescriptor) {
+  HandleScope hscope(env);
+  // An extensible target lets ownKeys report a key it does not have.
+  Value proxy = eval(R"(new Proxy({real: 1}, {
+    ownKeys: function() { return ['ghost', 'real']; },
+  }))");
+  napi_env raw_env = env;
+  napi_value names;
+  // The filters napi_get_property_names passes through the adapter.
+  ASSERT_EQ(raw_env->napi_get_all_property_names(
+                raw_env, proxy, napi_key_include_prototypes,
+                static_cast<napi_key_filter>(napi_key_enumerable |
+                                             napi_key_skip_symbols),
+                napi_key_numbers_to_strings, &names),
+            napi_ok);
+  Array array(env, names);
+  ASSERT_EQ(array.Length(), 1);
+  Value name = array[0u];
+  EXPECT_EQ(name.As<String>().Utf8Value(), "real");
+}
+
 TEST_P(NAPITest, ArrayTest) {
   HandleScope hscope(env);
   eval("x = {1:2, '3':4, 5:'six', 'seven':['eight', 'nine']}");

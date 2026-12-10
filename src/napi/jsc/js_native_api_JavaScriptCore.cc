@@ -3193,8 +3193,19 @@ napi_status napi_get_all_property_names(napi_env env, napi_value object,
         napi_value key{};
         CHECK_NAPI(napi_get_element(env, properties, i, &key));
         napi_value descriptor{};
-        CHECK_NAPI(
-            napi_get_own_property_descriptor(env, current, key, &descriptor));
+        if (key_filter &
+            (napi_key_writable | napi_key_enumerable | napi_key_configurable)) {
+          CHECK_NAPI(
+              napi_get_own_property_descriptor(env, current, key, &descriptor));
+          JSValueRef descriptor_value = ToJSValue(descriptor);
+          // A Proxy or host object can list a key it has no property for.
+          if (JSValueIsUndefined(env->ctx->context, descriptor_value)) {
+            continue;
+          }
+          RETURN_STATUS_IF_FALSE(
+              env, JSValueIsObject(env->ctx->context, descriptor_value),
+              napi_object_expected);
+        }
         napi_value check{};
         bool check_result = false;
         if (key_filter & napi_key_enumerable) {
