@@ -20831,8 +20831,6 @@ QJS_STATIC int seal_template_obj(LEPUSContext *ctx, LEPUSValueConst obj) {
 #define PF_IN_ACCEPTED (1 << 0)
 /* allow function calls parsing in js_parse_postfix_expr() */
 #define PF_POSTFIX_CALL (1 << 1)
-/* allow arrow functions parsing in js_parse_postfix_expr() */
-#define PF_ARROW_FUNC (1 << 2)
 /* allow the exponentiation operator in js_parse_unary() */
 #define PF_POW_ALLOWED (1 << 3)
 /* forbid the exponentiation operator in js_parse_unary() */
@@ -21502,7 +21500,8 @@ int find_private_class_field(LEPUSContext *ctx, JSFunctionDef *fd, JSAtom name,
 
 /* add field in the current scope */
 QJS_STATIC int add_private_class_field(JSParseState *s, JSFunctionDef *fd,
-                                       JSAtom name, JSVarKindEnum var_kind) {
+                                       JSAtom name, JSVarKindEnum var_kind,
+                                       BOOL is_static) {
   LEPUSContext *ctx = s->ctx;
   JSVarDef *vd;
   int idx;
@@ -21512,6 +21511,7 @@ QJS_STATIC int add_private_class_field(JSParseState *s, JSFunctionDef *fd,
   vd = &fd->vars[idx];
   vd->is_lexical = 1;
   vd->is_const = 1;
+  vd->is_static_private = is_static;
   return idx;
 }
 
@@ -21764,14 +21764,16 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
           if (var_kind == JS_VAR_PRIVATE_FIELD ||
               var_kind == JS_VAR_PRIVATE_METHOD ||
               var_kind == JS_VAR_PRIVATE_GETTER_SETTER ||
-              var_kind == (JS_VAR_PRIVATE_GETTER + is_set)) {
+              var_kind == (JS_VAR_PRIVATE_GETTER + is_set) ||
+              fd->vars[idx].is_static_private != is_static) {
             goto private_field_already_defined;
           }
           fd->vars[idx].var_kind = JS_VAR_PRIVATE_GETTER_SETTER;
         } else {
-          if (add_private_class_field(s, fd, name,
-                                      static_cast<JSVarKindEnum>(
-                                          JS_VAR_PRIVATE_GETTER + is_set)) < 0)
+          if (add_private_class_field(
+                  s, fd, name,
+                  static_cast<JSVarKindEnum>(JS_VAR_PRIVATE_GETTER + is_set),
+                  is_static) < 0)
             goto fail;
         }
         if (add_brand(s, &class_fields[is_static]) < 0) goto fail;
@@ -21798,7 +21800,7 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
           func_scope.PushLEPUSAtom(setter_name);
           emit_atom(s, setter_name);
           ret = add_private_class_field(s, fd, setter_name,
-                                        JS_VAR_PRIVATE_SETTER);
+                                        JS_VAR_PRIVATE_SETTER, is_static);
           if (!ctx->gc_enable) LEPUS_FreeAtom(ctx, setter_name);
           if (ret < 0) goto fail;
         } else {
@@ -21830,7 +21832,8 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
         if (find_private_class_field(ctx, fd, name, fd->scope_level) >= 0) {
           goto private_field_already_defined;
         }
-        if (add_private_class_field(s, fd, name, JS_VAR_PRIVATE_FIELD) < 0)
+        if (add_private_class_field(s, fd, name, JS_VAR_PRIVATE_FIELD,
+                                    is_static) < 0)
           goto fail;
         emit_op(s, OP_private_symbol);
         emit_atom(s, name);
@@ -21934,7 +21937,8 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
           js_parse_error(s, "private class field is already defined");
           goto fail;
         }
-        if (add_private_class_field(s, fd, name, JS_VAR_PRIVATE_METHOD) < 0)
+        if (add_private_class_field(s, fd, name, JS_VAR_PRIVATE_METHOD,
+                                    is_static) < 0)
           goto fail;
         emit_op(s, OP_set_home_object);
         emit_op(s, OP_set_name);
@@ -23042,7 +23046,7 @@ typedef enum FuncCallType {
   FUNC_CALL_TEMPLATE,
 } FuncCallType;
 
-/* allowed parse_flags: PF_POSTFIX_CALL, PF_ARROW_FUNC */
+/* allowed parse_flags: PF_POSTFIX_CALL */
 QJS_STATIC __exception int js_parse_postfix_expr(JSParseState *s,
                                                  int parse_flags) {
   FuncCallType call_type;
@@ -23107,20 +23111,7 @@ QJS_STATIC __exception int js_parse_postfix_expr(JSParseState *s,
       if (next_token(s)) return -1;
     } break;
     case '(':
-      if ((parse_flags & PF_ARROW_FUNC) &&
-          !((s->experimental_lookahead & primjs::kSkipWrappedExpression) &&
-            primjs::StartsWithUnambiguousArrowWrapper(s->token.ptr,
-                                                      s->buf_end)) &&
-          !((s->experimental_lookahead & primjs::kSkipAssignmentScan) &&
-            primjs::CanSkipAssignmentLookahead(s->token.ptr, s->buf_end)) &&
-          js_parse_skip_parens_token(s, NULL, TRUE) == TOK_ARROW) {
-        if (js_parse_function_decl(s, JS_PARSE_FUNC_ARROW, JS_FUNC_NORMAL,
-                                   JS_ATOM_NULL, s->token.ptr,
-                                   s->token.line_num))
-          return -1;
-      } else {
-        if (js_parse_expr_paren(s)) return -1;
-      }
+      if (js_parse_expr_paren(s)) return -1;
       break;
     case TOK_FUNCTION:
       if (js_parse_function_decl(s, JS_PARSE_FUNC_EXPR, JS_FUNC_NORMAL,
@@ -23153,13 +23144,8 @@ QJS_STATIC __exception int js_parse_postfix_expr(JSParseState *s,
       if (s->token.u.ident.is_reserved) {
         return js_parse_error_reserved_identifier(s);
       }
-      if ((parse_flags & PF_ARROW_FUNC) && peek_token(s, TRUE) == TOK_ARROW) {
-        if (js_parse_function_decl(s, JS_PARSE_FUNC_ARROW, JS_FUNC_NORMAL,
-                                   JS_ATOM_NULL, s->token.ptr,
-                                   s->token.line_num))
-          return -1;
-      } else if (token_is_pseudo_keyword(s, JS_ATOM_async) &&
-                 peek_token(s, TRUE) != '\n') {
+      if (token_is_pseudo_keyword(s, JS_ATOM_async) &&
+          peek_token(s, TRUE) != '\n') {
         const uint8_t *source_ptr;
         int source_line_num;
 
@@ -23168,15 +23154,6 @@ QJS_STATIC __exception int js_parse_postfix_expr(JSParseState *s,
         if (next_token(s)) return -1;
         if (s->token.val == TOK_FUNCTION) {
           if (js_parse_function_decl(s, JS_PARSE_FUNC_EXPR, JS_FUNC_ASYNC,
-                                     JS_ATOM_NULL, source_ptr, source_line_num))
-            return -1;
-        } else if ((parse_flags & PF_ARROW_FUNC) &&
-                   ((s->token.val == '(' &&
-                     js_parse_skip_parens_token(s, NULL, TRUE) == TOK_ARROW) ||
-                    (s->token.val == TOK_IDENT &&
-                     !s->token.u.ident.is_reserved &&
-                     peek_token(s, TRUE) == TOK_ARROW))) {
-          if (js_parse_function_decl(s, JS_PARSE_FUNC_ARROW, JS_FUNC_ASYNC,
                                      JS_ATOM_NULL, source_ptr, source_line_num))
             return -1;
         } else {
@@ -23241,6 +23218,8 @@ QJS_STATIC __exception int js_parse_postfix_expr(JSParseState *s,
     case TOK_SUPER:
       if (next_token(s)) return -1;
       if (s->token.val == '(') {
+        /* a SuperCall cannot be the operand of 'new' */
+        if (!accept_lparen) return js_parse_error(s, "invalid use of 'super'");
         if (!s->cur_func->super_call_allowed)
           return js_parse_error(
               s, "super() is only valid in a derived class constructor");
@@ -23762,7 +23741,7 @@ QJS_STATIC __exception int js_parse_delete(JSParseState *s) {
   return 0;
 }
 
-/* allowed parse_flags: PF_ARROW_FUNC, PF_POW_ALLOWED, PF_POW_FORBIDDEN */
+/* allowed parse_flags: PF_POW_ALLOWED, PF_POW_FORBIDDEN */
 QJS_STATIC __exception int js_parse_unary(JSParseState *s, int parse_flags) {
   CallGCParserFunc(js_parse_unary_GC, s, parse_flags);
   int op;
@@ -23839,9 +23818,7 @@ QJS_STATIC __exception int js_parse_unary(JSParseState *s, int parse_flags) {
       parse_flags = 0;
       break;
     default:
-      if (js_parse_postfix_expr(
-              s, (parse_flags & PF_ARROW_FUNC) | PF_POSTFIX_CALL))
-        return -1;
+      if (js_parse_postfix_expr(s, PF_POSTFIX_CALL)) return -1;
       if (!s->got_lf && (s->token.val == TOK_DEC || s->token.val == TOK_INC)) {
         int opcode, op, scope, label;
         JSAtom name;
@@ -23958,13 +23935,13 @@ QJS_STATIC __exception int js_emit_private_in(JSParseState *s, JSAtom name) {
   return 0;
 }
 
-/* allowed parse_flags: PF_ARROW_FUNC, PF_IN_ACCEPTED */
+/* allowed parse_flags: PF_IN_ACCEPTED */
 QJS_STATIC __exception int js_parse_expr_binary(JSParseState *s, int level,
                                                 int parse_flags) {
   int op, opcode;
 
   if (level == 0) {
-    return js_parse_unary(s, (parse_flags & PF_ARROW_FUNC) | PF_POW_ALLOWED);
+    return js_parse_unary(s, PF_POW_ALLOWED);
   }
   if (level == 4 && s->token.val == TOK_PRIVATE_NAME &&
       (parse_flags & PF_IN_ACCEPTED)) {
@@ -23979,7 +23956,7 @@ QJS_STATIC __exception int js_parse_expr_binary(JSParseState *s, int level,
     func_scope.PushLEPUSAtom(atom);
     ret = -1;
     if (!next_token(s) && !js_parse_expect(s, TOK_IN) &&
-        !js_parse_expr_binary(s, level - 1, parse_flags & ~PF_ARROW_FUNC))
+        !js_parse_expr_binary(s, level - 1, parse_flags))
       ret = js_emit_private_in(s, atom);
     if (!s->ctx->gc_enable) LEPUS_FreeAtom(s->ctx, atom);
     if (ret) return -1;
@@ -24108,14 +24085,13 @@ QJS_STATIC __exception int js_parse_expr_binary(JSParseState *s, int level,
         abort();
     }
     if (next_token(s)) return -1;
-    if (js_parse_expr_binary(s, level - 1, parse_flags & ~PF_ARROW_FUNC))
-      return -1;
+    if (js_parse_expr_binary(s, level - 1, parse_flags)) return -1;
     emit_op(s, opcode);
   }
   return 0;
 }
 
-/* allowed parse_flags: PF_ARROW_FUNC, PF_IN_ACCEPTED */
+/* allowed parse_flags: PF_IN_ACCEPTED */
 QJS_STATIC __exception int js_parse_logical_and_or(JSParseState *s, int op,
                                                    int parse_flags) {
   int label1;
@@ -24137,10 +24113,9 @@ QJS_STATIC __exception int js_parse_logical_and_or(JSParseState *s, int op,
 
       coverage_slot = emit_coverage_slot(s, s->token.ptr);
       if (op == TOK_LAND) {
-        if (js_parse_expr_binary(s, 8, parse_flags & ~PF_ARROW_FUNC)) return -1;
+        if (js_parse_expr_binary(s, 8, parse_flags)) return -1;
       } else {
-        if (js_parse_logical_and_or(s, TOK_LAND, parse_flags & ~PF_ARROW_FUNC))
-          return -1;
+        if (js_parse_logical_and_or(s, TOK_LAND, parse_flags)) return -1;
       }
       set_coverage_slot_end(s, coverage_slot, s->last_ptr);
       if (s->token.val != op) {
@@ -24156,7 +24131,7 @@ QJS_STATIC __exception int js_parse_logical_and_or(JSParseState *s, int op,
   return 0;
 }
 
-/* allowed parse_flags: PF_ARROW_FUNC, PF_IN_ACCEPTED */
+/* allowed parse_flags: PF_IN_ACCEPTED */
 __exception int js_parse_cond_expr(JSParseState *s, int parse_flags) {
   int label1, label2;
 
@@ -24177,7 +24152,7 @@ __exception int js_parse_cond_expr(JSParseState *s, int parse_flags) {
       emit_op(s, OP_drop);
 
       coverage_slot = emit_coverage_slot(s, s->token.ptr);
-      if (js_parse_expr_binary(s, 8, parse_flags & ~PF_ARROW_FUNC)) return -1;
+      if (js_parse_expr_binary(s, 8, parse_flags)) return -1;
       set_coverage_slot_end(s, coverage_slot, s->last_ptr);
       if (s->token.val != TOK_DOUBLE_QUESTION_MARK) break;
     }
@@ -24213,7 +24188,7 @@ static void emit_return_internal(JSParseState *s, BOOL hasval,
 
 /* allowed parse_flags: PF_IN_ACCEPTED */
 __exception int js_parse_assign_expr(JSParseState *s, int parse_flags) {
-  int opcode, op, scope;
+  int opcode, op, scope, tok;
   JSAtom name0 = JS_ATOM_NULL;
   JSAtom name;
 #ifdef ENABLE_COMPATIBLE_MM
@@ -24358,11 +24333,51 @@ __exception int js_parse_assign_expr(JSParseState *s, int parse_flags) {
       return 0;
     }
   }
+  /* An ArrowFunction is an AssignmentExpression, so no operator, call or member
+     access can follow it. */
+  if (s->token.val == '(') {
+    if (!((s->experimental_lookahead & primjs::kSkipWrappedExpression) &&
+          primjs::StartsWithUnambiguousArrowWrapper(s->token.ptr,
+                                                    s->buf_end)) &&
+        !((s->experimental_lookahead & primjs::kSkipAssignmentScan) &&
+          primjs::CanSkipAssignmentLookahead(s->token.ptr, s->buf_end)) &&
+        js_parse_skip_parens_token(s, NULL, TRUE) == TOK_ARROW) {
+      return js_parse_function_decl(s, JS_PARSE_FUNC_ARROW, JS_FUNC_NORMAL,
+                                    JS_ATOM_NULL, s->token.ptr,
+                                    s->token.line_num);
+    }
+  } else if (s->token.val == TOK_IDENT && !s->token.u.ident.is_reserved) {
+    tok = peek_token(s, TRUE);
+    if (tok == TOK_ARROW) {
+      return js_parse_function_decl(s, JS_PARSE_FUNC_ARROW, JS_FUNC_NORMAL,
+                                    JS_ATOM_NULL, s->token.ptr,
+                                    s->token.line_num);
+    }
+    if (token_is_pseudo_keyword(s, JS_ATOM_async) && tok != TOK_FUNCTION &&
+        tok != '\n') {
+      const uint8_t *source_ptr = s->token.ptr;
+      int source_line_num = s->token.line_num;
+      JSParsePos pos;
+
+      js_parse_get_pos(s, &pos);
+      if (next_token(s)) return -1;
+      if ((s->token.val == '(' &&
+           js_parse_skip_parens_token(s, NULL, TRUE) == TOK_ARROW) ||
+          (s->token.val == TOK_IDENT && !s->token.u.ident.is_reserved &&
+           peek_token(s, TRUE) == TOK_ARROW)) {
+        return js_parse_function_decl(s, JS_PARSE_FUNC_ARROW, JS_FUNC_ASYNC,
+                                      JS_ATOM_NULL, source_ptr,
+                                      source_line_num);
+      }
+      /* not an arrow function: undo the token parsing */
+      if (js_parse_seek_token(s, &pos)) return -1;
+    }
+  }
   if (s->token.val == TOK_IDENT) {
     /* name0 is used to check for OP_set_name pattern, not duplicated */
     name0 = s->token.u.ident.atom;
   }
-  if (js_parse_cond_expr(s, parse_flags | PF_ARROW_FUNC)) return -1;
+  if (js_parse_cond_expr(s, parse_flags)) return -1;
 
   op = s->token.val;
   if (op == '=' || (op >= TOK_MUL_ASSIGN && op <= TOK_POW_ASSIGN)) {
@@ -24925,6 +24940,9 @@ QJS_STATIC __exception int js_parse_for_in_of(JSParseState *s, int label_name,
       emit_atom(s, var_name);
       emit_u16(s, fd->scope_level);
     }
+  } else if (!is_async && token_is_pseudo_keyword(s, JS_ATOM_async) &&
+             peek_token(s, FALSE) == TOK_OF) {
+    return js_parse_error(s, "'for of' expression cannot start with 'async'");
   } else {
     int skip_bits;
     if ((s->token.val == '[' || s->token.val == '{') &&

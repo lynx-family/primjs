@@ -1227,8 +1227,9 @@ typedef struct JSVarDef {
   uint8_t is_const : 1;
   uint8_t is_lexical : 1;
   uint8_t is_captured : 1;
-  uint8_t var_kind : 4;   /* see JSVarKindEnum */
-  int func_pool_idx : 24; /* only used during compilation */
+  uint8_t var_kind : 4;          /* see JSVarKindEnum */
+  uint8_t is_static_private : 1; /* only used during class parsing */
+  int func_pool_idx : 24;        /* only used during compilation */
 } JSVarDef;
 
 /* Compact runtime/debug representation. Compilation-only fields such as

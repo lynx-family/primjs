@@ -952,10 +952,6 @@ test/language/statements/class/cpn-class-decl-accessors-computed-property-name-f
 test/language/statements/class/cpn-class-decl-computed-property-name-from-await-expression.js:40: SyntaxError: unexpected 'await' keyword
 test/language/statements/class/cpn-class-decl-fields-computed-property-name-from-await-expression.js:40: SyntaxError: unexpected 'await' keyword
 test/language/statements/class/cpn-class-decl-fields-methods-computed-property-name-from-await-expression.js:40: SyntaxError: unexpected 'await' keyword
-test/language/statements/class/private-non-static-getter-static-setter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
-test/language/statements/class/private-non-static-setter-static-getter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
-test/language/statements/class/private-static-getter-non-static-setter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
-test/language/statements/class/private-static-setter-non-static-getter-early-error.js:13: unexpected error type: Test262: This statement should not be evaluated.
 test/language/statements/class/static-init-abrupt.js:30: SyntaxError: invalid property name
 test/language/statements/class/static-init-arguments-functions.js:20: SyntaxError: invalid property name
 test/language/statements/class/static-init-arguments-methods.js:23: SyntaxError: invalid property name
@@ -975,7 +971,6 @@ test/language/statements/class/static-init-super-property.js:19: SyntaxError: in
 test/language/statements/const/static-init-await-binding-valid.js:15: SyntaxError: invalid property name
 test/language/statements/do-while/tco-body.js:12: strict mode: InternalError: stack overflow
 test/language/statements/for-await-of/async-gen-decl-dstr-array-elem-iter-rtrn-close-null.js:81: TypeError: $DONE() not called
-test/language/statements/for-of/head-lhs-async-invalid.js:14: unexpected error type: Test262: This statement should not be evaluated.
 test/language/statements/for/tco-const-body.js:12: strict mode: InternalError: stack overflow
 test/language/statements/for/tco-let-body.js:12: strict mode: InternalError: stack overflow
 test/language/statements/for/tco-lhs-body.js:12: strict mode: InternalError: stack overflow
