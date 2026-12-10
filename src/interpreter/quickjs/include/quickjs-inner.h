@@ -2452,6 +2452,11 @@ QJS_HIDE int JS_SetPrivateField_GC(LEPUSContext *ctx, LEPUSValueConst obj,
 QJS_HIDE LEPUSValue JS_ThrowTypeErrorNotAnObject(LEPUSContext *ctx);
 QJS_HIDE int prim_js_with_op_gc(LEPUSContext *ctx, LEPUSValue *sp, JSAtom atom,
                                 int is_with, int opcode);
+QJS_HIDE LEPUSValue prim_js_get_ref_value_gc(LEPUSContext *ctx, LEPUSValue obj,
+                                             LEPUSValue prop);
+QJS_HIDE int prim_js_put_ref_value_gc(LEPUSContext *ctx, LEPUSValue obj,
+                                      LEPUSValue prop, LEPUSValue val,
+                                      int flags);
 QJS_HIDE JSVarRef *get_var_ref(LEPUSContext *ctx, LEPUSStackFrame *sf,
                                int var_idx, BOOL is_arg);
 QJS_HIDE JSVarRef *get_var_ref_gc(LEPUSContext *ctx, LEPUSStackFrame *sf,
@@ -3385,7 +3390,8 @@ typedef struct BlockEnv {
   int label_iter;    /* the iterator values are the stack top, -1 if none */
   int scope_level;
   uint8_t has_iterator : 1;
-  uint8_t is_regular_stmt : 1; /* labelled statement that is not a loop */
+  uint8_t is_regular_stmt : 1;   /* labelled statement that is not a loop */
+  uint8_t is_async_iterator : 1; /* iterator of a for await loop */
 } BlockEnv;
 
 typedef struct RelocEntry {

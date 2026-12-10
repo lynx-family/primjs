@@ -6079,4 +6079,133 @@ TEST_F(CommonQjsTest, ExportDestructuringBindings) {
   )");
 }
 
+// A binding deleted while a strict assignment computes its value no longer
+// exists when the value is stored: SetMutableBinding() throws.
+TEST_F(CommonQjsTest, StrictAssignmentToDeletedBinding) {
+  EvalOrFail(ctx_, R"(
+    function expectReferenceError(f) {
+      try { f(); } catch (e) { return e instanceof ReferenceError; }
+      return false;
+    }
+    Object.defineProperty(globalThis, "deletedGlobal", {
+      configurable: true,
+      get() { delete globalThis.deletedGlobal; return 2; }
+    });
+    Assert(expectReferenceError(function () {
+      "use strict";
+      deletedGlobal ^= 3;
+    }));
+    Assert(!("deletedGlobal" in globalThis));
+
+    var scope = { get x() { delete this.x; return 2; } };
+    with (scope) {
+      Assert(expectReferenceError(function () { "use strict"; x ^= 3; }));
+    }
+    Assert(!("x" in scope));
+
+    var env = {
+      binding: 0,
+      get [Symbol.unscopables]() { delete env.binding; return null; }
+    };
+    with (env) {
+      Assert(expectReferenceError(function () { "use strict"; binding = 1; }));
+    }
+    Assert(!("binding" in env));
+
+    var readEnv = {
+      binding: 0,
+      get [Symbol.unscopables]() { delete readEnv.binding; return null; }
+    };
+    with (readEnv) {
+      Assert(expectReferenceError(function () { "use strict"; binding; }));
+    }
+
+    // Sloppy mode code creates the property again.
+    var sloppy = { get y() { delete this.y; return 2; } };
+    with (sloppy) { (function () { y ^= 3; })(); }
+    Assert(sloppy.y === 1);
+  )");
+}
+
+// GetBindingValue() and SetMutableBinding() of a with object call
+// HasProperty() again before they get or set the value.
+TEST_F(CommonQjsTest, WithProxyHasCalls) {
+  EvalOrFail(ctx_, R"(
+    var log = [];
+    var proxy = new Proxy({ v: 1 }, {
+      has(t, k) { log.push("has:" + String(k)); return Reflect.has(t, k); },
+      get(t, k, r) { log.push("get:" + String(k)); return Reflect.get(t, k, r); },
+      set(t, k, v, r) { log.push("set:" + String(k)); return Reflect.set(t, k, v, r); }
+    });
+    with (proxy) { v; }
+    Assert(log.join() === "has:v,get:Symbol(Symbol.unscopables),has:v,get:v");
+    log = [];
+    with (proxy) { v = 2; }
+    Assert(log.join() === "has:v,get:Symbol(Symbol.unscopables),has:v,set:v");
+    log = [];
+    with (proxy) { v += 1; }
+    Assert(log.join() ===
+           "has:v,get:Symbol(Symbol.unscopables),has:v,get:v,has:v,set:v");
+    Assert(proxy.v === 3);
+  )");
+}
+
+// ArraySetLength() converts the value before it checks that 'length' is
+// writable.
+TEST_F(CommonQjsTest, ArrayLengthWritableAfterConversion) {
+  EvalOrFail(ctx_, R"(
+    var array = [1, 2];
+    var length = {
+      valueOf() {
+        Object.defineProperty(array, "length", { writable: false });
+        return 1;
+      }
+    };
+    var threw = false;
+    try { (function () { "use strict"; array.length = length; })(); }
+    catch (e) { threw = e instanceof TypeError; }
+    Assert(threw);
+    Assert(array.length === 2);
+
+    var sloppyArray = [1, 2, 3];
+    sloppyArray.length = {
+      valueOf() {
+        Object.defineProperty(sloppyArray, "length", { writable: false });
+        return 0;
+      }
+    };
+    Assert(sloppyArray.length === 3);
+  )");
+}
+
+// Closing an async generator closes a destructuring iterator with
+// IteratorClose(), which throws when return() gives a non-object.
+TEST_F(CommonQjsTest, AsyncGeneratorReturnClosesSyncIterator) {
+  EvalOrFail(ctx_, R"(
+    var closed = 0;
+    var iterable = {
+      [Symbol.iterator]() {
+        return {
+          next() { return { done: false, value: undefined }; },
+          return() { closed++; return null; }
+        };
+      }
+    };
+    var results = [];
+    async function* forAwait() { for await ([{} = yield] of [iterable]) {} }
+    async function* destructuring() { var x; [x = yield] = iterable; }
+    async function* forOf() { for (var v of iterable) yield; }
+    [forAwait, destructuring, forOf].forEach(function (g) {
+      var it = g();
+      it.next().then(function () {
+        return it.return();
+      }).then(function () { results.push("fulfilled"); },
+              function (e) { results.push(e.constructor.name); });
+    });
+    drainJobs();
+    Assert(closed === 3);
+    Assert(results.join() === "TypeError,TypeError,TypeError");
+  )");
+}
+
 }  // namespace common_qjs_test

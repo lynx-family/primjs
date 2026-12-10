@@ -82,6 +82,7 @@
 #endif
 
 DEF_CALL_OPERATOR2(JS_GetPropertyValue_GC)
+DEF_CALL_OPERATOR2(prim_js_get_ref_value_gc)
 DEF_CALL_OPERATOR2(prim_js_add_slow_gc)
 DEF_CALL_OPERATOR2(prim_js_operator_instanceof_gc)
 DEF_CALL_OPERATOR2(prim_js_operator_in_gc)
@@ -132,6 +133,7 @@ DEF_CALL_R_DESC_5(JS_GetPropertyInternalImpl_GC, kInt64, kRawType, kInt64, kInt3
 DEF_CALL_R_DESC_5(JS_SetPropertyInternalImpl_GC, kInt32, kRawType, kInt64, kInt32, kInt64, kInt32)
 
 DEF_CALL_R_DESC_5(JS_SetPropertyValue_GC, kInt32, kRawType, kInt64, kInt64, kInt64, kInt32)
+DEF_CALL_R_DESC_5(prim_js_put_ref_value_gc, kInt32, kRawType, kInt64, kInt64, kInt64, kInt32)
 
 DEF_CALL_R_DESC_5(JS_SetArrayIntPropertyValue_GC, kInt32, kRawType, kRawType, kInt32, kInt64, kInt32)
 

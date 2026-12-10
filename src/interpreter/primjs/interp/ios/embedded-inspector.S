@@ -16819,7 +16819,7 @@ LBB427_5:                               ; %B43
 	mov	x1, x22
 	mov	x2, x21
 	str	x20, [x23, #48]
-	bl	_JS_GetPropertyValue_GC
+	bl	_prim_js_get_ref_value_gc
 	cmp	x0, #130
 	b.eq	LBB427_9
 ; %bb.6:                                ; %B45
@@ -16919,7 +16919,7 @@ LBB427_22:                              ; %B10
                                         ; -- End function
 	.p2align	2                               ; -- Begin function put_ref_value_0_asm_h
 l_put_ref_value_0_asm_h:                ; @put_ref_value_0_asm_h
-; %bb.0:                                ; %B79
+; %bb.0:                                ; %B82
 	sub	sp, sp, #16
 	ldp	x13, x22, [x20, #-24]
 	ldur	x21, [x20, #-8]
@@ -16930,7 +16930,7 @@ l_put_ref_value_0_asm_h:                ; @put_ref_value_0_asm_h
 	movk	x8, #65535, lsl #48
 	tst	x13, x8
 	b.ne	LBB428_5
-LBB428_2:                               ; %B65
+LBB428_2:                               ; %B68
 	ldrh	w8, [x13, #6]
 	cmp	w8, #1
 	b.ne	LBB428_5
@@ -16943,14 +16943,14 @@ LBB428_2:                               ; %B65
 	movk	x9, #1, lsl #48
 	cmp	x8, x9
 	b.eq	LBB428_10
-LBB428_5:                               ; %B69
+LBB428_5:                               ; %B72
 	mov	x0, x24
 	mov	x1, x13
 	mov	x2, x22
 	mov	x3, x21
 	mov	w4, #32768                      ; =0x8000
 	str	x20, [x23, #48]
-	bl	_JS_SetPropertyValue_GC
+	bl	_prim_js_put_ref_value_gc
 	tbnz	w0, #31, LBB428_9
 LBB428_6:                               ; %B20
 	ldrb	w8, [x19], #1
@@ -16958,25 +16958,25 @@ LBB428_6:                               ; %B20
 	ldr	x1, [x25, x8, lsl #3]
 	add	sp, sp, #16
 	br	x1
-LBB428_7:                               ; %B75
+LBB428_7:                               ; %B78
 	ldr	w8, [x23, #44]
-	tbnz	w8, #0, LBB428_30
-; %bb.8:                                ; %B76
+	tbnz	w8, #0, LBB428_29
+; %bb.8:                                ; %B79
 	ldr	x13, [x24, #208]
 	mov	x8, #2                          ; =0x2
 	movk	x8, #65535, lsl #48
 	tst	x13, x8
 	b.eq	LBB428_2
 	b	LBB428_5
-LBB428_9:                               ; %B70
+LBB428_9:                               ; %B73
 	add	sp, sp, #16
 	b	l_exception_asm_h
 LBB428_10:                              ; %B9
 	and	x1, x22, #0xfffffffffffc
 	ldrb	w9, [x1, #7]
 	add	x8, x1, #8
-	tbnz	w9, #6, LBB428_32
-; %bb.11:                               ; %B59
+	tbnz	w9, #6, LBB428_31
+; %bb.11:                               ; %B62
 	ldr	w8, [x8]
 	lsr	w8, w8, #30
 	cmp	w8, #1
@@ -17004,17 +17004,17 @@ LBB428_14:                              ; %B16
 	add	x11, x10, x11
 	ldp	w11, w12, [x11]
 	cmp	w0, w12
-	b.eq	LBB428_25
+	b.eq	LBB428_24
 ; %bb.15:                               ; %B29
                                         ;   in Loop: Header=BB428_14 Depth=1
 	and	w8, w11, #0x3ffffff
 	cbnz	w8, LBB428_14
-LBB428_16:                              ; %B55
+LBB428_16:                              ; %B58
 	ldr	w8, [x13, #4]
 	tbnz	w8, #10, LBB428_5
 ; %bb.17:                               ; %B31
 	ldr	x9, [x9, #32]
-	cbz	x9, LBB428_24
+	cbz	x9, LBB428_33
 ; %bb.18:                               ; %B33.preheader
 	ldr	x20, [sp, #8]                   ; 8-byte Folded Reload
 LBB428_19:                              ; %B33
@@ -17037,47 +17037,44 @@ LBB428_20:                              ; %B36
 	add	x12, x11, x12
 	ldp	w12, w13, [x12]
 	cmp	w0, w13
-	b.eq	LBB428_33
-; %bb.21:                               ; %B45
+	b.eq	LBB428_32
+; %bb.21:                               ; %B48
                                         ;   in Loop: Header=BB428_20 Depth=2
 	and	w12, w12, #0x3ffffff
 	cbnz	w12, LBB428_20
-LBB428_22:                              ; %B50
+LBB428_22:                              ; %B53
                                         ;   in Loop: Header=BB428_19 Depth=1
 	ldrb	w9, [x9, #5]
 	ldr	x13, [sp]                       ; 8-byte Folded Reload
 	tbnz	w9, #2, LBB428_5
-; %bb.23:                               ; %B47
+; %bb.23:                               ; %B50
                                         ;   in Loop: Header=BB428_19 Depth=1
 	ldr	x9, [x10, #32]
 	cbnz	x9, LBB428_19
-LBB428_24:                              ; %B41
-	ldp	x13, x20, [sp]                  ; 16-byte Folded Reload
-	tbz	w8, #8, LBB428_5
-	b	LBB428_34
-LBB428_25:                              ; %B18
+	b	LBB428_33
+LBB428_24:                              ; %B18
 	mov	w9, #-402653184                 ; =0xe8000000
 	mov	w10, #134217728                 ; =0x8000000
 	and	w9, w11, w9
 	cmp	w9, w10
 	b.ne	LBB428_5
-; %bb.26:                               ; %B22
+; %bb.25:                               ; %B22
 	ldr	x9, [x13, #16]
 	sub	w8, w8, #1
 	str	x21, [x9, w8, sxtw #3]
 	ldrb	w8, [x24, #384]
 	cbz	w8, LBB428_6
-; %bb.27:                               ; %B25
+; %bb.26:                               ; %B25
 	mov	w8, #65534                      ; =0xfffe
 	cmp	x8, x21, lsr #48
 	b.eq	LBB428_6
-; %bb.28:                               ; %B25
+; %bb.27:                               ; %B25
 	mov	x8, #-562949953421312           ; =0xfffe000000000000
 	mov	x9, #-1688849860263936          ; =0xfffa000000000000
 	add	x8, x21, x8
 	cmp	x8, x9
 	b.lo	LBB428_6
-; %bb.29:                               ; %B27
+; %bb.28:                               ; %B27
 	mov	x0, x21
 	mov	x1, x24
 	bl	_prim_WriteBarrierNoStore
@@ -17087,14 +17084,14 @@ LBB428_25:                              ; %B18
 	ldr	x1, [x25, x8, lsl #3]
 	add	sp, sp, #16
 	br	x1
-LBB428_30:                              ; %B72
+LBB428_29:                              ; %B75
 	mov	x0, x24
 	mov	x1, x22
 	str	x20, [sp, #8]                   ; 8-byte Folded Spill
 	str	x20, [x23, #48]
 	bl	_js_value_to_atom_gc
-	cbz	w0, LBB428_35
-; %bb.31:                               ; %B74
+	cbz	w0, LBB428_36
+; %bb.30:                               ; %B77
 	ldr	x20, [sp, #8]                   ; 8-byte Folded Reload
 	mov	w1, w0
 	mov	x0, x24
@@ -17102,27 +17099,30 @@ LBB428_30:                              ; %B72
 	bl	_JS_ThrowReferenceErrorNotDefined_GC
 	add	sp, sp, #16
 	b	l_exception_asm_h
-LBB428_32:                              ; %B10
+LBB428_31:                              ; %B10
 	ldr	x8, [x8]
 	ldr	w8, [x8]
 	lsr	w8, w8, #30
 	cmp	w8, #1
 	b.eq	LBB428_12
 	b	LBB428_5
-LBB428_33:                              ; %B38
+LBB428_32:                              ; %B38
 	mov	w9, #-402653184                 ; =0xe8000000
-	mov	w10, #134217728                 ; =0x8000000
-	and	w8, w8, #0x100
-	and	w9, w12, w9
 	ldp	x13, x20, [sp]                  ; 16-byte Folded Reload
+	and	w9, w12, w9
+	mov	w10, #134217728                 ; =0x8000000
 	cmp	w9, w10
-	ccmp	w8, #0, #4, eq
-	b.eq	LBB428_5
-LBB428_34:                              ; %B42
+	b.ne	LBB428_5
+LBB428_33:                              ; %B44
+	ldrb	w9, [x23, #44]
+	tbnz	w9, #0, LBB428_5
+; %bb.34:                               ; %B44
+	tbz	w8, #8, LBB428_5
+; %bb.35:                               ; %B42
 	mov	w0, w0
 	add	sp, sp, #16
 	b	l_FastAddNamedProperty_asm_h
-LBB428_35:                              ; %B73
+LBB428_36:                              ; %B76
 	ldr	x20, [sp, #8]                   ; 8-byte Folded Reload
 	add	sp, sp, #16
 	b	l_exception_asm_h

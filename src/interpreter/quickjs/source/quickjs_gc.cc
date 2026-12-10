@@ -1329,6 +1329,11 @@ QJS_STATIC inline BOOL is_strict_mode(LEPUSContext *ctx) {
   return (sf && (sf->js_mode & JS_MODE_STRICT));
 }
 
+QJS_STATIC inline BOOL is_strip_mode(LEPUSContext *ctx) {
+  LEPUSStackFrame *sf = ctx->rt->current_stack_frame;
+  return (sf && (sf->js_mode & JS_MODE_STRIP));
+}
+
 LEPUSValue JS_NewInt64_GC(LEPUSContext *ctx, int64_t v) {
   if (v == (int32_t)v) {
     return LEPUS_NewInt32(ctx, v);
@@ -5019,6 +5024,10 @@ int set_array_length_gc(LEPUSContext *ctx, LEPUSObject *p, LEPUSValue val,
 
   ret = JS_ToArrayLengthFree(ctx, &len, val, FALSE);
   if (ret) return -1;
+  /* The conversion can call user code that makes 'length' read-only, so
+     check it after the conversion (ArraySetLength) */
+  if (unlikely(!(get_shape_prop(p->shape)[0].flags & LEPUS_PROP_WRITABLE)))
+    return JS_ThrowTypeErrorReadOnly(ctx, flags, JS_ATOM_length);
   if (likely(p->fast_array)) {
     uint32_t old_len = p->u.array.count;
     if (len < old_len) {
@@ -6601,7 +6610,12 @@ int JS_SetGlobalVar_GC(LEPUSContext *ctx, JSAtom prop, LEPUSValue val,
   }
 
   flags = LEPUS_PROP_THROW_STRICT;
-  if (flag != 2 && is_strict_mode(ctx)) flags |= LEPUS_PROP_NO_ADD;
+  /* With flag 2, the binding existed at OP_check_var but may have been
+     deleted since, e.g. by a getter evaluated for a compound assignment:
+     SetMutableBinding() checks again that it exists in strict mode.
+     Stripped bytecode keeps the legacy behavior of creating it again. */
+  if (is_strict_mode(ctx) && (flag != 2 || !is_strip_mode(ctx)))
+    flags |= LEPUS_PROP_NO_ADD;
   return JS_SetPropertyInternal_GC(ctx, ctx->global_obj, prop, val, flags);
 }
 
@@ -7913,6 +7927,55 @@ static __exception int js_has_unscopable(LEPUSContext *ctx, LEPUSValueConst obj,
     ret = JS_ToBoolFree_GC(ctx, val);
   }
   return ret;
+}
+
+/* GetBindingValue() of an object environment record: the binding may have
+   been deleted since HasBinding() found it */
+static LEPUSValue js_get_binding_value_gc(LEPUSContext *ctx,
+                                          LEPUSValueConst obj, JSAtom atom) {
+  int ret = LEPUS_HasProperty(ctx, obj, atom);
+  if (unlikely(ret <= 0)) {
+    if (ret < 0) return LEPUS_EXCEPTION;
+    if (is_strict_mode(ctx))
+      return JS_ThrowReferenceErrorNotDefined_GC(ctx, atom);
+    return LEPUS_UNDEFINED;
+  }
+  return JS_GetPropertyInternal_GC(ctx, obj, atom, obj, 0);
+}
+
+/* first steps of SetMutableBinding() of an object environment record.
+   Return -1 if exception. */
+static int js_check_binding_for_set_gc(LEPUSContext *ctx, LEPUSValueConst obj,
+                                       JSAtom atom) {
+  int ret = LEPUS_HasProperty(ctx, obj, atom);
+  if (unlikely(ret < 0)) return -1;
+  if (unlikely(!ret && is_strict_mode(ctx))) {
+    JS_ThrowReferenceErrorNotDefined_GC(ctx, atom);
+    return -1;
+  }
+  return 0;
+}
+
+/* OP_get_ref_value with a defined reference base */
+LEPUSValue prim_js_get_ref_value_gc(LEPUSContext *ctx, LEPUSValue obj,
+                                    LEPUSValue prop) {
+  HandleScope func_scope(ctx, &obj, HANDLE_TYPE_LEPUS_VALUE);
+  JSAtom atom = js_value_to_atom_gc(ctx, prop);
+  if (unlikely(atom == JS_ATOM_NULL)) return LEPUS_EXCEPTION;
+  func_scope.PushLEPUSAtom(atom);
+  return js_get_binding_value_gc(ctx, obj, atom);
+}
+
+/* OP_put_ref_value with a defined reference base */
+int prim_js_put_ref_value_gc(LEPUSContext *ctx, LEPUSValue obj, LEPUSValue prop,
+                             LEPUSValue val, int flags) {
+  HandleScope func_scope(ctx, &obj, HANDLE_TYPE_LEPUS_VALUE);
+  func_scope.PushHandle(&val, HANDLE_TYPE_LEPUS_VALUE);
+  JSAtom atom = js_value_to_atom_gc(ctx, prop);
+  if (unlikely(atom == JS_ATOM_NULL)) return -1;
+  func_scope.PushLEPUSAtom(atom);
+  if (js_check_binding_for_set_gc(ctx, obj, atom) < 0) return -1;
+  return JS_SetPropertyInternal_GC(ctx, obj, atom, val, flags);
 }
 
 static __exception int js_operator_instanceof(LEPUSContext *ctx,
@@ -11960,6 +12023,7 @@ static void push_break_entry(JSFunctionDef *fd, BlockEnv *be, JSAtom label_name,
   be->scope_level = fd->scope_level;
   be->has_iterator = FALSE;
   be->is_regular_stmt = FALSE;
+  be->is_async_iterator = FALSE;
 }
 
 static void pop_break_entry(JSFunctionDef *fd) {
@@ -12159,6 +12223,7 @@ static __exception int js_parse_for_in_of(JSParseState *s, int label_name,
     /* Keep the GC parser in sync with quickjs.cc: the RHS expression may
        yield before the iterator record exists on the stack. */
     break_entry.has_iterator = TRUE;
+    break_entry.is_async_iterator = is_async;
     break_entry.label_iter = label_cont;
     break_entry.drop_count = 3;
     /* on stack: enum_rec */
@@ -29813,11 +29878,16 @@ int prim_js_with_op_gc(LEPUSContext *ctx, LEPUSValue *sp, JSAtom atom,
     }
     switch (opcode) {
       case OP_with_get_var:
-        val = JS_GetPropertyInternal_GC(ctx, obj, atom, obj, 0);
+        /* GetBindingValue() of an object environment record checks again
+           that the binding exists */
+        val = js_get_binding_value_gc(ctx, obj, atom);
         if (unlikely(LEPUS_IsException(val))) goto exception;
         set_value_gc(ctx, &sp[-1], val);
         break;
       case OP_with_put_var:
+        /* SetMutableBinding() checks again that the binding exists */
+        ret = js_check_binding_for_set_gc(ctx, obj, atom);
+        if (unlikely(ret < 0)) goto exception;
         ret = JS_SetPropertyInternal_GC(ctx, obj, atom, sp[-2],
                                         LEPUS_PROP_THROW_STRICT);
         if (unlikely(ret < 0)) goto exception;
@@ -29833,13 +29903,13 @@ int prim_js_with_op_gc(LEPUSContext *ctx, LEPUSValue *sp, JSAtom atom,
         break;
       case OP_with_get_ref:
         /* produce a pair object/method on the stack */
-        val = JS_GetPropertyInternal_GC(ctx, obj, atom, obj, 0);
+        val = js_get_binding_value_gc(ctx, obj, atom);
         if (unlikely(LEPUS_IsException(val))) goto exception;
         *sp++ = val;
         break;
       case OP_with_get_ref_undef:
         /* produce a pair undefined/function on the stack */
-        val = JS_GetPropertyInternal_GC(ctx, obj, atom, obj, 0);
+        val = js_get_binding_value_gc(ctx, obj, atom);
         if (unlikely(LEPUS_IsException(val))) goto exception;
         sp[-1] = LEPUS_UNDEFINED;
         *sp++ = val;
