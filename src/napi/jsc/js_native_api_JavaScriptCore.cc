@@ -1446,6 +1446,23 @@ napi_status napi_delete_element(napi_env env, napi_value object, uint32_t index,
   return napi_clear_last_error(env);
 }
 
+// JSObjectSetProperty assigns, rather than defines, any existing name. That
+// cannot shadow inherited read-only methods or accessors; own names keep it.
+static napi_status IsInheritedProperty(napi_env env, napi_value object,
+                                       const char* utf8name, bool* result) {
+  *result = false;
+  if (!JSObjectHasProperty(env->ctx->context, ToJSObject(object),
+                           JSString(utf8name))) {
+    return napi_ok;
+  }
+  napi_value key{};
+  CHECK_NAPI(napi_create_string_utf8(env, utf8name, NAPI_AUTO_LENGTH, &key));
+  bool own{};
+  CHECK_NAPI(napi_has_own_property(env, object, key, &own));
+  *result = !own;
+  return napi_ok;
+}
+
 napi_status napi_define_properties_internal(
     napi_env env, napi_value object, size_t property_count,
     const napi_property_descriptor* properties, bool spec_compliant) {
@@ -1479,9 +1496,14 @@ napi_status napi_define_properties_internal(
       JSStringRelease(prop_string);
     }
 
-    if (p->getter != nullptr || p->setter != nullptr || p->name) {
-      // JSC has no getter/setter API nor symbol operation, so a lot of hacks
-
+    // The JSC C API cannot define accessors or napi_value-keyed properties.
+    bool use_define_property =
+        p->getter != nullptr || p->setter != nullptr || p->name;
+    if (!use_define_property) {
+      CHECK_NAPI(
+          IsInheritedProperty(env, object, prop_name, &use_define_property));
+    }
+    if (use_define_property) {
       napi_value property_name{};
       if (p->name) {
         property_name = p->name;
@@ -1539,7 +1561,8 @@ napi_status napi_define_properties_internal(
         CHECK_NAPI(napi_create_function(env, prop_name, NAPI_AUTO_LENGTH,
                                         p->method, p->data, &method));
         CHECK_NAPI(napi_set_named_property(env, descriptor, "value", method));
-        if (spec_compliant) {
+        // Match the JSObjectSetProperty path below for utf8name methods.
+        if (spec_compliant || p->name == nullptr) {
           napi_value writable{};
           CHECK_NAPI(napi_get_boolean(env, (p->attributes & napi_writable),
                                       &writable));

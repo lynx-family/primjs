@@ -950,6 +950,76 @@ TEST_P(NAPITest, InheritanceTest) {
   EXPECT_FALSE(eval("null instanceof Sub").ToBoolean());
 }
 
+TEST_P(NAPITest, DefinePropertiesShadowInherited) {
+  HandleScope hscope(env);
+  napi_env raw_env = env;
+  napi_callback return_own = [](napi_env env,
+                                napi_callback_info) -> napi_value {
+    return String::New(env, "own");
+  };
+  napi_callback return_base = [](napi_env env,
+                                 napi_callback_info) -> napi_value {
+    return String::New(env, "base");
+  };
+  napi_callback constructor = [](napi_env env,
+                                 napi_callback_info info) -> napi_value {
+    napi_value self;
+    env->napi_get_cb_info(env, info, nullptr, nullptr, &self, nullptr);
+    return self;
+  };
+
+  Object object = eval(
+                      "(function () {"
+                      "  var proto = { set value(v) { throw 'set'; } };"
+                      "  Object.defineProperty(proto, 'method', {"
+                      "    value: function () { return 'base'; } });"
+                      "  return Object.create(proto);"
+                      "})()")
+                      .As<Object>();
+  napi_property_descriptor properties[] = {
+      {"method", nullptr, return_own, nullptr, nullptr, nullptr,
+       napi_default_method, nullptr},
+      {"value", nullptr, nullptr, nullptr, nullptr, String::New(env, "own"),
+       napi_default, nullptr},
+  };
+  ASSERT_EQ(raw_env->napi_define_properties(raw_env, object, 2, properties),
+            napi_ok);
+  EXPECT_EQ(function("function (o) {"
+                     "  var d = Object.getOwnPropertyDescriptor(o, 'method');"
+                     "  return [o.method(), d.writable, o.value].join();"
+                     "}")
+                .Call({object})
+                .ToString()
+                .Utf8Value(),
+            "own,true,own");
+
+  napi_property_descriptor base_method = {"method",     nullptr, return_base,
+                                          nullptr,      nullptr, nullptr,
+                                          napi_default, nullptr};
+  napi_property_descriptor sub_method = {"method",     nullptr, return_own,
+                                         nullptr,      nullptr, nullptr,
+                                         napi_default, nullptr};
+  napi_class base_class{}, sub_class{};
+  ASSERT_EQ(raw_env->napi_define_class(raw_env, "Base", NAPI_AUTO_LENGTH,
+                                       constructor, nullptr, 1, &base_method,
+                                       nullptr, &base_class),
+            napi_ok);
+  ASSERT_EQ(raw_env->napi_define_class(raw_env, "Sub", NAPI_AUTO_LENGTH,
+                                       constructor, nullptr, 1, &sub_method,
+                                       base_class, &sub_class),
+            napi_ok);
+  napi_value sub{};
+  ASSERT_EQ(raw_env->napi_class_get_function(raw_env, sub_class, &sub),
+            napi_ok);
+  EXPECT_EQ(function("function (Sub) { return new Sub().method(); }")
+                .Call({Value(env, sub)})
+                .ToString()
+                .Utf8Value(),
+            "own");
+  raw_env->napi_release_class(raw_env, sub_class);
+  raw_env->napi_release_class(raw_env, base_class);
+}
+
 TEST_P(NAPITest, InstanceData) {
   const static uint64_t KEY = 0xaabbcc;
   class InstanceData {
