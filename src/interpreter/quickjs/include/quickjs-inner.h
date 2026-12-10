@@ -1339,7 +1339,9 @@ typedef struct LEPUSFunctionBytecode {
                              SetFunctionVarDefs after varinfo-outside stripping,
                              rather than inline in the bytecode block; must be
                              freed individually in free_function_bytecode */
-  /* XXX: 2 bits available */
+  /* top-level function of direct or indirect eval code, for import() */
+  uint8_t is_direct_or_indirect_eval : 1;
+  /* XXX: 1 bit available */
   uint8_t *byte_code_buf; /* (self pointer) */
   int byte_code_len;
   JSAtom func_name;
@@ -1565,6 +1567,8 @@ struct LEPUSModuleDef {
   /* true if evaluation yielded an exception. It is saved in
      eval_exception */
   BOOL eval_has_exception : 8;
+  /* true once js_create_module_function() has run on the module */
+  BOOL func_created : 8;
   LEPUSValue eval_exception;
 };
 
