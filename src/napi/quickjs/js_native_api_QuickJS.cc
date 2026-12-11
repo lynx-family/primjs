@@ -385,7 +385,8 @@ class Reference : public RefBase {
 
   inline uint32_t Ref() {
     uint32_t refcount = RefBase::Ref();
-    if (refcount == 1) {
+    // A collected target stays empty even if its native reference is retained.
+    if (refcount == 1 && !_persistent.IsEmpty()) {
       _persistent.ClearWeak();
     }
     return refcount;
@@ -396,7 +397,7 @@ class Reference : public RefBase {
   inline uint32_t Unref() {
     uint32_t old_refcount = RefCount();
     uint32_t refcount = RefBase::Unref();
-    if (old_refcount == 1 && refcount == 0) {
+    if (old_refcount == 1 && refcount == 0 && !_persistent.IsEmpty()) {
       _persistent.SetWeak(this, FinalizeCallback);
     }
     return refcount;
@@ -2701,6 +2702,10 @@ napi_status napi_set_instance_data_spec_compliant(napi_env env, uint64_t key,
   if (it != env->ctx->instance_data_registry.end()) {
     qjsimpl::RefBase* idata = static_cast<qjsimpl::RefBase*>(it->second);
     env->ctx->instance_data_registry.erase(it);
+    // Intentionally finalize superseded data for compatibility. Node-API does
+    // not call the old finalizer on overwrite, but existing callers rely on
+    // this cleanup to release resources owned by a previous setter. Removing
+    // it would change shipped ownership semantics and may leak those resources.
     idata->Finalize(false);
   }
 
