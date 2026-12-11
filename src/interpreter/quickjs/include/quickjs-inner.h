@@ -564,6 +564,11 @@ struct LEPUSRuntime {
   /* Set by LEPUS_TerminateExecution(), possibly from another thread; read
      with atomic accesses at the interrupt poll. */
   uint32_t terminate_requested;
+  // Live WeakMaps found by the running cycle collection, linked through
+  // JSMapState.gc_next_live_weak; their values wait for their keys while
+  // gc_defer_weak_values is set.
+  struct JSMapState *gc_live_weak_maps;
+  bool gc_defer_weak_values;
 };
 
 // Temporarily attributes allocations to the Runtime-wide common memory slot.
@@ -684,12 +689,14 @@ static inline const JSLinkedHashMapEntry *JSLinkedHashMapEntries(
 
 typedef struct JSMapState {
   BOOL is_weak;             /* TRUE if WeakSet/WeakMap */
+  BOOL gc_live_weak;        /* used during gc: on rt->gc_live_weak_maps */
   struct list_head records; /* list of JSMapRecord.link */
   struct list_head *hash_table;
   uint32_t hash_bits;
   uint32_t hash_size; /* must be a power of two */
   uint32_t record_count;
   uint32_t record_count_threshold;
+  struct JSMapState *gc_next_live_weak; /* used during gc */
 } JSMapState;
 
 typedef struct JSUnhandledRejectionEntry {

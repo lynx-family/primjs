@@ -137,6 +137,21 @@ void MarkSweepCollector::ParallelCollectRoots(bool isFinalRemark) {
 
 void MarkSweepCollector::MarkPrologue(size_t threadCount) {
   marking.Prologue();
+  visitor->BeginEphemeronMarking();
+}
+
+// Marks the values of weak tables whose keys are marked until that marks no
+// more keys, then removes the entries of the keys left unmarked before any
+// finalizer runs. Weak tables first reached after this keep every value.
+void MarkSweepCollector::MarkEphemeronValues() {
+  GCWorkStack &workStack = marking.GetWorkStack(0);
+  while (visitor->PushEphemeronValues(workStack)) {
+    workerThreadPool->Start();
+    workStack.RetireNode();
+    workerThreadPool->WaitFinish(true);
+  }
+  visitor->RemoveEphemeronsOfUnmarkedKeys();
+  visitor->EndEphemeronMarking();
 }
 
 bool MarkSweepCollector::SweepLocalRunsAndHuges(
@@ -263,6 +278,7 @@ void MarkSweepCollector::FastTerminateConMarkPhase() {
   // or the gc worker thread will get remark oops repeatly(empty)
   if (workerThreadPool) workerThreadPool->SetNotifyFunc(nullptr);
   workerThreadPool->WaitFinish(true);
+  visitor->EndEphemeronMarking();
   ResetBitmap();
   marking.Epilogue();
   ConMarkEpilogue();
@@ -395,6 +411,7 @@ bool MarkSweepCollector::TryEnsureConcurrentMarkIsFinished() {
   UpdatePhaseForDebug(kReMarkPhaseForDebug);
 
   workerThreadPool->WaitFinish(true);
+  MarkEphemeronValues();
 
   ConMarkEpilogue();
   visitor->doParallelScan = false;
@@ -692,6 +709,7 @@ void MarkSweepCollector::ParallelMarkPhase() {
     ros->SetWorkerThreadPoolInMainThread(threadPool);
     ParallelScanMark();
     threadPool->WaitFinish(true, nullptr);
+    MarkEphemeronValues();
 
     // MarkEpilogue(/*isParallel=*/true);
     ros->MarkEpilogue();
