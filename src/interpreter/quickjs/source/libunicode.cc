@@ -801,66 +801,108 @@ static int unicode_get_cc(uint32_t c) {
   }
 }
 
+typedef struct {
+  UnicodeInterruptFunc *interrupt;
+  void *opaque;
+} UnicodeNormalizationState;
+
+/* A pass over [first, last) runs in chunks of UNICODE_INTERRUPT_CHUNK
+   positions. Return the end of the chunk that starts at 'pos', polling first
+   unless 'pos' starts the pass, or -1 if the callback asks to stop. */
+static int normalization_chunk(UnicodeNormalizationState *state, int first,
+                               int pos, int last) {
+  if (pos != first && state->interrupt && state->interrupt(state->opaque))
+    return -1;
+  return last - pos > UNICODE_INTERRUPT_CHUNK ? pos + UNICODE_INTERRUPT_CHUNK
+                                              : last;
+}
+
 /* Canonical ordering is stable within each run of non-starters. Small
    runs use bounded insertion sorting; large runs use the finite class range
    so hostile combining sequences cannot cause quadratic work. */
 static int sort_cc(int *buf, int len, void *opaque,
-                   DynBufReallocFunc *realloc_func) {
+                   DynBufReallocFunc *realloc_func,
+                   UnicodeNormalizationState *state) {
   DynBuf scratch;
   dbuf_init2(&scratch, opaque, realloc_func);
   int start = 0;
   while (start < len) {
-    if (unicode_get_cc(buf[start]) == 0) {
-      start++;
-      continue;
-    }
-    int end = start + 1;
-    int previous_cc = unicode_get_cc(buf[start]);
-    BOOL ordered = TRUE;
-    while (end < len) {
-      int cc = unicode_get_cc(buf[end]);
-      if (cc == 0) break;
-      if (cc < previous_cc) ordered = FALSE;
-      previous_cc = cc;
-      end++;
-    }
-    if (!ordered) {
-      if (end - start <= 32) {
-        for (int j = start + 1; j < end; j++) {
-          int ch = buf[j];
-          int cc = unicode_get_cc(ch);
-          int k = j;
-          while (k > start && unicode_get_cc(buf[k - 1]) > cc) {
-            buf[k] = buf[k - 1];
-            k--;
-          }
-          buf[k] = ch;
-        }
-      } else {
-        size_t offsets[256] = {0};
-        if (dbuf_realloc(&scratch, (size_t)(end - start) * sizeof(int))) {
-          dbuf_free(&scratch);
-          return -1;
-        }
-        for (int j = start; j < end; j++) offsets[unicode_get_cc(buf[j])]++;
-        size_t position = 0;
-        for (int cc = 0; cc < 256; cc++) {
-          size_t count = offsets[cc];
-          offsets[cc] = position;
-          position += count;
-        }
-        int *sorted = (int *)scratch.buf;
-        for (int j = start; j < end; j++) {
-          int cc = unicode_get_cc(buf[j]);
-          sorted[offsets[cc]++] = buf[j];
-        }
-        memcpy(buf + start, sorted, (size_t)(end - start) * sizeof(int));
+    int stop = normalization_chunk(state, 0, start, len);
+    if (stop < 0) goto fail;
+    while (start < stop) {
+      if (unicode_get_cc(buf[start]) == 0) {
+        start++;
+        continue;
       }
+      /* a run may end past this chunk; a long one polls between its own */
+      int end = start + 1;
+      int previous_cc = unicode_get_cc(buf[start]);
+      BOOL ordered = TRUE;
+      while (end < len) {
+        int run_stop = normalization_chunk(state, start + 1, end, len);
+        if (run_stop < 0) goto fail;
+        for (; end < run_stop; end++) {
+          int cc = unicode_get_cc(buf[end]);
+          if (cc == 0) goto run_found;
+          if (cc < previous_cc) ordered = FALSE;
+          previous_cc = cc;
+        }
+      }
+    run_found:
+      if (!ordered) {
+        if (end - start <= 32) {
+          for (int j = start + 1; j < end; j++) {
+            int ch = buf[j];
+            int cc = unicode_get_cc(ch);
+            int k = j;
+            while (k > start && unicode_get_cc(buf[k - 1]) > cc) {
+              buf[k] = buf[k - 1];
+              k--;
+            }
+            buf[k] = ch;
+          }
+        } else {
+          size_t offsets[256] = {0};
+          if (dbuf_realloc(&scratch, (size_t)(end - start) * sizeof(int))) {
+            goto fail;
+          }
+          int *sorted = (int *)scratch.buf;
+          for (int j = start; j < end;) {
+            int j_stop = normalization_chunk(state, start, j, end);
+            if (j_stop < 0) goto fail;
+            for (; j < j_stop; j++) offsets[unicode_get_cc(buf[j])]++;
+          }
+          size_t position = 0;
+          for (int cc = 0; cc < 256; cc++) {
+            size_t count = offsets[cc];
+            offsets[cc] = position;
+            position += count;
+          }
+          for (int j = start; j < end;) {
+            int j_stop = normalization_chunk(state, start, j, end);
+            if (j_stop < 0) goto fail;
+            for (; j < j_stop; j++) {
+              int cc = unicode_get_cc(buf[j]);
+              sorted[offsets[cc]++] = buf[j];
+            }
+          }
+          for (int j = start; j < end;) {
+            int j_stop = normalization_chunk(state, start, j, end);
+            if (j_stop < 0) goto fail;
+            memcpy(buf + j, sorted + (j - start),
+                   (size_t)(j_stop - j) * sizeof(int));
+            j = j_stop;
+          }
+        }
+      }
+      start = end;
     }
-    start = end;
   }
   dbuf_free(&scratch);
   return 0;
+fail:
+  dbuf_free(&scratch);
+  return -1;
 }
 
 static void to_nfd_rec(DynBuf *dbuf, const int *src, int src_len,
@@ -905,9 +947,22 @@ static int compose_pair(uint32_t c0, uint32_t c1) {
 int unicode_normalize(uint32_t **pdst, const uint32_t *src, int src_len,
                       UnicodeNormalizationEnum n_type, void *opaque,
                       void *mem_opaque, DynBufReallocFunc *realloc_func) {
+  return unicode_normalize_with_interrupt(pdst, src, src_len, n_type, opaque,
+                                          mem_opaque, realloc_func, NULL, NULL);
+}
+
+int unicode_normalize_with_interrupt(uint32_t **pdst, const uint32_t *src,
+                                     int src_len,
+                                     UnicodeNormalizationEnum n_type,
+                                     void *opaque, void *mem_opaque,
+                                     DynBufReallocFunc *realloc_func,
+                                     UnicodeInterruptFunc *interrupt,
+                                     void *interrupt_opaque) {
   int *buf, buf_len, i, p, starter_pos, cc, last_cc, out_len;
   BOOL is_compat;
   DynBuf dbuf_s, *dbuf = &dbuf_s;
+
+  UnicodeNormalizationState state = {interrupt, interrupt_opaque};
 
   is_compat = n_type >> 1;
 
@@ -918,22 +973,32 @@ int unicode_normalize(uint32_t **pdst, const uint32_t *src, int src_len,
 
   /* common case: latin1 is unaffected by NFC */
   if (n_type == UNICODE_NFC) {
-    for (i = 0; i < src_len; i++) {
-      if (src[i] >= 0x100) goto not_latin1;
-    }
     buf = (int *)dbuf->buf;
-    memcpy(buf, src, src_len * sizeof(int));
+    for (i = 0; i < src_len;) {
+      int stop = normalization_chunk(&state, 0, i, src_len);
+      if (stop < 0) goto fail;
+      for (int j = i; j < stop; j++) {
+        if (src[j] >= 0x100) goto not_latin1;
+      }
+      memcpy(buf + i, src + i, (stop - i) * sizeof(int));
+      i = stop;
+    }
     *pdst = (uint32_t *)buf;
     return src_len;
   not_latin1:;
   }
 
-  to_nfd_rec(dbuf, (const int *)src, src_len, is_compat);
-  if (dbuf_error(dbuf)) goto fail;
+  for (i = 0; i < src_len;) {
+    int stop = normalization_chunk(&state, 0, i, src_len);
+    if (stop < 0) goto fail;
+    to_nfd_rec(dbuf, (const int *)src + i, stop - i, is_compat);
+    if (dbuf_error(dbuf)) goto fail;
+    i = stop;
+  }
   buf = (int *)dbuf->buf;
   buf_len = dbuf->size / sizeof(int);
 
-  if (sort_cc(buf, buf_len, opaque, realloc_func)) goto fail;
+  if (sort_cc(buf, buf_len, opaque, realloc_func, &state)) goto fail;
 
   if (buf_len <= 1 || (n_type & 1) != 0) {
     /* NFD / NFKD */
@@ -944,23 +1009,32 @@ int unicode_normalize(uint32_t **pdst, const uint32_t *src, int src_len,
   i = 1;
   out_len = 1;
   while (i < buf_len) {
-    /* find the starter character and test if it is blocked from
-       the character at 'i' */
-    last_cc = unicode_get_cc(buf[i]);
-    starter_pos = out_len - 1;
-    while (starter_pos >= 0) {
-      cc = unicode_get_cc(buf[starter_pos]);
-      if (cc == 0) break;
-      if (cc >= last_cc) goto next;
-      last_cc = 256;
-      starter_pos--;
-    }
-    if (starter_pos >= 0 && (p = compose_pair(buf[starter_pos], buf[i])) != 0) {
-      buf[starter_pos] = p;
-      i++;
-    } else {
-    next:
-      buf[out_len++] = buf[i++];
+    int stop = normalization_chunk(&state, 1, i, buf_len);
+    if (stop < 0) goto fail;
+    while (i < stop) {
+      /* find the starter character and test if it is blocked from
+         the character at 'i' */
+      last_cc = unicode_get_cc(buf[i]);
+      starter_pos = out_len - 1;
+      while (starter_pos >= 0) {
+        cc = unicode_get_cc(buf[starter_pos]);
+        if (cc == 0) break;
+        if (cc >= last_cc) goto next;
+        last_cc = 256;
+        starter_pos--;
+        /* only a run of non-starters gets here: poll between its chunks */
+        if ((out_len - 1 - starter_pos) % UNICODE_INTERRUPT_CHUNK == 0 &&
+            state.interrupt && state.interrupt(state.opaque))
+          goto fail;
+      }
+      if (starter_pos >= 0 &&
+          (p = compose_pair(buf[starter_pos], buf[i])) != 0) {
+        buf[starter_pos] = p;
+        i++;
+      } else {
+      next:
+        buf[out_len++] = buf[i++];
+      }
     }
   }
   *pdst = (uint32_t *)buf;

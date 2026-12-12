@@ -197,3 +197,105 @@ TEST(UnicodeNormalization, DefaultAllocatorHandlesNullEmptyAndOwnedOutput) {
   EXPECT_EQ(output[0], 0x00c5u);
   std::free(output);
 }
+
+namespace {
+struct NormalizationCancellation {
+  int calls = 0;
+  int cancel_at = 0;
+  static int Poll(void* opaque) {
+    auto* state = static_cast<NormalizationCancellation*>(opaque);
+    ++state->calls;
+    return state->cancel_at != 0 && state->calls == state->cancel_at;
+  }
+};
+}  // namespace
+
+TEST(UnicodeNormalization, EveryCancellationPointReleasesWorkspace) {
+  std::vector<uint32_t> combining = {'x'};
+  for (size_t i = 0; i < 2048; ++i) {
+    combining.push_back(0x0315);
+    combining.push_back(0x0300);
+  }
+  combining.push_back(0xfb03);
+  combining.push_back(0xac01);
+  for (const auto& input : {std::vector<uint32_t>(4097, 'x'), combining}) {
+    for (int form = UNICODE_NFC; form <= UNICODE_NFKD; ++form) {
+      SCOPED_TRACE(form);
+      const auto normalization = static_cast<UnicodeNormalizationEnum>(form);
+      NormalizationAllocator completed_allocator;
+      NormalizationCancellation completed;
+      uint32_t* output = nullptr;
+      ASSERT_GT(
+          unicode_normalize_with_interrupt(
+              &output, input.data(), input.size(), normalization,
+              &completed_allocator, nullptr, NormalizationAllocator::Reallocate,
+              NormalizationCancellation::Poll, &completed),
+          0);
+      NormalizationAllocator::Reallocate(&completed_allocator, output, 0, 0);
+      EXPECT_EQ(completed_allocator.live_allocations(), 0u);
+      ASSERT_GT(completed.calls, 0);
+      // Exercise every observed callback boundary, including decompositions,
+      // sorting scratch, composition and the latin1 scan/copy path.
+      for (int cancel = 1; cancel <= completed.calls; ++cancel) {
+        SCOPED_TRACE(cancel);
+        NormalizationAllocator allocator;
+        NormalizationCancellation interrupted;
+        interrupted.cancel_at = cancel;
+        output = nullptr;
+        EXPECT_EQ(unicode_normalize_with_interrupt(
+                      &output, input.data(), input.size(), normalization,
+                      &allocator, nullptr, NormalizationAllocator::Reallocate,
+                      NormalizationCancellation::Poll, &interrupted),
+                  -1);
+        EXPECT_EQ(output, nullptr);
+        EXPECT_EQ(interrupted.calls, cancel);
+        EXPECT_EQ(allocator.live_allocations(), 0u);
+      }
+    }
+  }
+}
+
+namespace {
+int CountedNormalization(const std::vector<uint32_t>& input,
+                         UnicodeNormalizationEnum form) {
+  NormalizationAllocator allocator;
+  NormalizationCancellation counted;
+  uint32_t* output = nullptr;
+  EXPECT_GT(unicode_normalize_with_interrupt(
+                &output, input.data(), input.size(), form, &allocator, nullptr,
+                NormalizationAllocator::Reallocate,
+                NormalizationCancellation::Poll, &counted),
+            0);
+  NormalizationAllocator::Reallocate(&allocator, output, 0, 0);
+  EXPECT_EQ(allocator.live_allocations(), 0u);
+  return counted.calls;
+}
+}  // namespace
+
+TEST(UnicodeNormalization, CallsTheCallbackOnlyBetweenChunks) {
+  std::vector<uint32_t> combining = {'x'};
+  while (combining.size() < UNICODE_INTERRUPT_CHUNK) {
+    combining.push_back(0x0315);
+    combining.push_back(0x0300);
+  }
+  combining.resize(UNICODE_INTERRUPT_CHUNK);
+  // No form decomposes either input, so no pass is longer than one chunk.
+  for (const auto& input :
+       {std::vector<uint32_t>(UNICODE_INTERRUPT_CHUNK, 'a'), combining}) {
+    for (int form = UNICODE_NFC; form <= UNICODE_NFKD; ++form) {
+      SCOPED_TRACE(form);
+      EXPECT_EQ(CountedNormalization(
+                    input, static_cast<UnicodeNormalizationEnum>(form)),
+                0);
+    }
+  }
+  // The Latin-1 NFC path polls before each chunk but the first.
+  EXPECT_EQ(CountedNormalization(
+                std::vector<uint32_t>(4 * UNICODE_INTERRUPT_CHUNK + 1, 0xe9),
+                UNICODE_NFC),
+            4);
+  EXPECT_EQ(CountedNormalization(
+                std::vector<uint32_t>(UNICODE_INTERRUPT_CHUNK + 1, 0xe9),
+                UNICODE_NFC),
+            1);
+}
