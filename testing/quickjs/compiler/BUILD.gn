@@ -44,6 +44,7 @@ unittest_set("quickjs_testset") {
     "test_array_copy_methods.cc",
     "test_array_find_last.cc",
     "test_array_to_sorted.cc",
+    "test_class_static_block.cc",
     "test_common.cc",
     "test_coverage.cc",
     "test_coverage_perf.cc",
