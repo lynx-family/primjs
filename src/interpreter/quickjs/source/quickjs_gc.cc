@@ -19647,6 +19647,21 @@ static LEPUSValue js_string_localeCompare(LEPUSContext *ctx,
   return LEPUS_NewInt32(ctx, cmp);
 }
 
+/* Native Unicode loops call the interrupt handler themselves between chunks
+   of UNICODE_INTERRUPT_CHUNK characters, rather than spend the VM instruction
+   counter, and never for a string of at most one chunk. */
+static int js_unicode_interrupt(void *opaque) {
+  return js_poll_interrupts_slow_gc(static_cast<LEPUSContext *>(opaque));
+}
+
+/* Return the end of the chunk of [pos, len) that starts at 'pos', polling
+   first unless 'pos' is 0, or -1 if interrupted. */
+static int js_unicode_chunk(LEPUSContext *ctx, int pos, int len) {
+  if (pos != 0 && js_poll_interrupts_slow_gc(ctx)) return -1;
+  return len - pos > UNICODE_INTERRUPT_CHUNK ? pos + UNICODE_INTERRUPT_CHUNK
+                                             : len;
+}
+
 static LEPUSValue js_string_toLowerCase(LEPUSContext *ctx,
                                         LEPUSValueConst this_val, int argc,
                                         LEPUSValueConst *argv, int to_lower) {
@@ -19664,15 +19679,25 @@ static LEPUSValue js_string_toLowerCase(LEPUSContext *ctx,
   if (p->len == 0) return val;
   if (string_buffer_init_raw_gc(ctx, &b_s, p->len)) goto fail;
   for (i = 0; i < p->len;) {
-    c = string_getc(p, &i);
-    if (c == 0x3a3 && to_lower && test_final_sigma(p, i - 1)) {
-      res[0] = 0x3c2; /* final sigma */
-      l = 1;
-    } else {
-      l = lre_case_conv(res, c, to_lower);
-    }
-    for (j = 0; j < l; j++) {
-      if (string_buffer_putc(b, res[j])) goto fail;
+    int stop = js_unicode_chunk(ctx, i, p->len);
+    if (stop < 0) goto fail;
+    while (i < stop) {
+      c = string_getc(p, &i);
+      int final_sigma = 0;
+      if (c == 0x3a3 && to_lower) {
+        final_sigma = test_final_sigma_with_interrupt(
+            p, i - 1, js_unicode_interrupt, ctx);
+        if (final_sigma < 0) goto fail;
+      }
+      if (final_sigma) {
+        res[0] = 0x3c2; /* final sigma */
+        l = 1;
+      } else {
+        l = lre_case_conv(res, c, to_lower);
+      }
+      for (j = 0; j < l; j++) {
+        if (string_buffer_putc(b, res[j])) goto fail;
+      }
     }
   }
   return string_buffer_end(b);
@@ -19702,7 +19727,12 @@ static int JS_ToUTF32String(LEPUSContext *ctx, uint32_t **pbuf,
   if (!buf) {
     goto fail;
   }
-  for (i = j = 0; i < len;) buf[j++] = string_getc(p, &i);
+  func_scope.PushHandle(&buf, HANDLE_TYPE_HEAP_OBJ);
+  for (i = j = 0; i < len;) {
+    int stop = js_unicode_chunk(ctx, i, len);
+    if (stop < 0) goto fail;
+    while (i < stop) buf[j++] = string_getc(p, &i);
+  }
   *pbuf = buf;
   return j;
 fail:
@@ -19716,8 +19746,12 @@ static LEPUSValue JS_NewUTF32String(LEPUSContext *ctx, const uint32_t *buf,
   GCRawStringBuffer b_s(ctx);
   StringBuffer *b = &b_s;
   if (string_buffer_init_raw_gc(ctx, &b_s, len)) return LEPUS_EXCEPTION;
-  for (i = 0; i < len; i++) {
-    if (string_buffer_putc(b, buf[i])) goto fail;
+  for (i = 0; i < len;) {
+    int stop = js_unicode_chunk(ctx, i, len);
+    if (stop < 0) goto fail;
+    for (; i < stop; i++) {
+      if (string_buffer_putc(b, buf[i])) goto fail;
+    }
   }
   return string_buffer_end(b);
 fail:
@@ -19769,7 +19803,8 @@ static LEPUSValue js_string_normalize(LEPUSContext *ctx,
   }
 
   out_len =
-      unicode_normalize(&out_buf, buf, buf_len, n_type, ctx->rt, ctx, nullptr);
+      unicode_normalize_with_interrupt(&out_buf, buf, buf_len, n_type, ctx->rt,
+                                       ctx, nullptr, js_unicode_interrupt, ctx);
   if (out_len < 0) return LEPUS_EXCEPTION;
   val = JS_NewUTF32String(ctx, out_buf, out_len);
   system_free(out_buf);
