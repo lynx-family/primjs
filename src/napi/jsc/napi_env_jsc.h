@@ -5,7 +5,7 @@
 #ifndef SRC_NAPI_JSC_NAPI_ENV_JSC_H_
 #define SRC_NAPI_JSC_NAPI_ENV_JSC_H_
 
-#include <JavaScriptCore/JavaScriptCore.h>
+#include <JavaScriptCore/JavaScript.h>
 
 #include "js_native_api.h"
 
