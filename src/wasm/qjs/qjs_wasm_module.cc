@@ -126,8 +126,8 @@ LEPUSValue QJSWasmModule::CallAsConstructor(LEPUSContext* ctx,
   if (useBase64) {
     size_t decode_len = modp_b64_decode_len(byte_length);
     uint8_t* wasm_data = (uint8_t*)std::malloc(decode_len);
-    byte_length =
-        modp_b64_decode((char*)wasm_data, (const char*)data, byte_length);
+    byte_length = primjs_modp_b64_decode((char*)wasm_data, (const char*)data,
+                                         byte_length);
     if (useBase64Str) {
       if (!LEPUS_IsGCMode(ctx)) {
         LEPUS_FreeCString(ctx, (const char*)data);

@@ -26,6 +26,8 @@
 
 #include <stddef.h>
 
+// The functions carry a primjs_ prefix so they do not collide with other
+// libraries that bundle an unprefixed modp_b64 into the same link.
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -46,7 +48,7 @@ extern "C" {
  * char* src = ...;
  * int srclen = ...; //the length of number of bytes in src
  * char* dest = (char*) malloc(modp_b64_encode_len);
- * int len = modp_b64_encode(dest, src, sourcelen);
+ * int len = primjs_modp_b64_encode(dest, src, sourcelen);
  * if (len == -1) {
  *   printf("Error\n");
  * } else {
@@ -55,7 +57,7 @@ extern "C" {
  * \endcode
  *
  */
-size_t modp_b64_encode(char* dest, const char* str, size_t len);
+size_t primjs_modp_b64_encode(char* dest, const char* str, size_t len);
 
 /**
  * Decode a base64 encoded string
@@ -74,11 +76,11 @@ size_t modp_b64_encode(char* dest, const char* str, size_t len);
  * char* src = ...;
  * int srclen = ...; // or if you don't know use strlen(src)
  * char* dest = (char*) malloc(modp_b64_decode_len(srclen));
- * int len = modp_b64_decode(dest, src, sourcelen);
+ * int len = primjs_modp_b64_decode(dest, src, sourcelen);
  * if (len == -1) { error }
  * \endcode
  */
-size_t modp_b64_decode(char* dest, const char* src, size_t len);
+size_t primjs_modp_b64_decode(char* dest, const char* src, size_t len);
 
 /**
  * Given a source string of length len, this returns the amount of
@@ -118,7 +120,7 @@ size_t modp_b64_decode(char* dest, const char* src, size_t len);
  *    return false;
  * } else {
  *    // safe to do;
- *    if (modp_b64_decode((char*) &foo, b64encoded, len) == -1) {
+ *    if (primjs_modp_b64_decode((char*) &foo, b64encoded, len) == -1) {
  *      // bad characters
  *      return false;
  *    }
@@ -135,10 +137,10 @@ size_t modp_b64_decode(char* dest, const char* src, size_t len);
 
 #include <string>
 
-inline std::string& modp_b64_encode(std::string& s) {
+inline std::string& primjs_modp_b64_encode(std::string& s) {
   std::string x(modp_b64_encode_len(s.size()), '\0');
-  size_t d =
-      modp_b64_encode(const_cast<char*>(x.data()), s.data(), (int)s.size());
+  size_t d = primjs_modp_b64_encode(const_cast<char*>(x.data()), s.data(),
+                                    (int)s.size());
   x.erase(d, std::string::npos);
   s.swap(x);
   return s;
@@ -153,10 +155,10 @@ inline std::string& modp_b64_encode(std::string& s) {
  * \param[in,out] s the string to be decoded
  * \return a reference to the input string
  */
-inline std::string& modp_b64_decode(std::string& s) {
+inline std::string& primjs_modp_b64_decode(std::string& s) {
   std::string x(modp_b64_decode_len(s.size()), '\0');
-  size_t d =
-      modp_b64_decode(const_cast<char*>(x.data()), s.data(), (int)s.size());
+  size_t d = primjs_modp_b64_decode(const_cast<char*>(x.data()), s.data(),
+                                    (int)s.size());
   if (d == MODP_B64_ERROR) {
     x.clear();
   } else {

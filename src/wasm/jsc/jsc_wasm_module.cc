@@ -209,7 +209,7 @@ JSObjectRef JSCWasmModule::CallAsConstructor(JSContextRef ctx,
     size_t decode_len = modp_b64_decode_len(byteLength);
     uint8_t* wasm_data = (uint8_t*)std::malloc(decode_len);
     byteLength =
-        modp_b64_decode((char*)wasm_data, (const char*)data, byteLength);
+        primjs_modp_b64_decode((char*)wasm_data, (const char*)data, byteLength);
     if (arg0Type == kJSTypeString) {
       std::free(data);
     }
