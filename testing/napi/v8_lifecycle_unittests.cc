@@ -11,20 +11,6 @@
 
 namespace {
 
-class ScopedDetachedV8Context {
- public:
-  explicit ScopedDetachedV8Context(napi_env env)
-      : env_(env), context_(env->ctx) {
-    env_->ctx = nullptr;
-  }
-
-  ~ScopedDetachedV8Context() { env_->ctx = context_; }
-
- private:
-  napi_env env_;
-  napi_context context_;
-};
-
 class V8RuntimeWithoutOuterHandleScope : public test::NAPIRuntime {
  public:
   V8RuntimeWithoutOuterHandleScope() {
@@ -288,32 +274,32 @@ TEST(NAPIV8LifecycleTest, NativeCallbackIsIgnoredAfterContextDetach) {
   test::NAPIRuntimeV8SingleMode runtime;
   Napi::Env env = runtime.Env();
   int callback_count = 0;
-
-  Napi::Function callback = Napi::Function::New(
-      env,
-      [](const Napi::CallbackInfo& info) -> Napi::Value {
-        ++*static_cast<int*>(info.Data());
-        return info.Env().Undefined();
-      },
-      "nativeCallback", &callback_count);
-  env.Global().Set("nativeCallback", callback);
-
+  auto callback = [](const Napi::CallbackInfo& info) -> Napi::Value {
+    ++*static_cast<int*>(info.Data());
+    return info.Env().Undefined();
+  };
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   v8::Local<v8::Context> context = isolate->GetCurrentContext();
+  {
+    v8::HandleScope scope(isolate);
+    env.Global().Set(
+        "nativeCallback",
+        Napi::Function::New(env, callback, "nativeCallback", &callback_count));
+    // Collected before the detach, which must then skip its callback data.
+    Napi::Function::New(env, callback, "collected", &callback_count);
+  }
+  isolate->LowMemoryNotification();
+
+  // Like a shared context, the V8 context outlives the N-API context.
+  napi_detach_v8(env);
   v8::Local<v8::Value> value =
       context->Global()
           ->Get(context,
                 v8::String::NewFromUtf8Literal(isolate, "nativeCallback"))
           .ToLocalChecked();
   ASSERT_TRUE(value->IsFunction());
-
-  v8::MaybeLocal<v8::Value> result;
-  {
-    ScopedDetachedV8Context detached_context(env);
-    result =
-        value.As<v8::Function>()->Call(context, context->Global(), 0, nullptr);
-  }
-
+  v8::MaybeLocal<v8::Value> result =
+      value.As<v8::Function>()->Call(context, context->Global(), 0, nullptr);
   ASSERT_FALSE(result.IsEmpty());
   EXPECT_TRUE(result.ToLocalChecked()->IsUndefined());
   EXPECT_EQ(callback_count, 0);

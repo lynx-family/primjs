@@ -84,11 +84,14 @@ struct napi_context__v8 {
     // the `napi_finalizer` deleted them subsequently.
     primjs::v8impl::RefTracker::FinalizeAll(&finalizing_reflist);
     primjs::v8impl::RefTracker::FinalizeAll(&reflist);
+    // Free callback data last: the finalizers above may still call functions.
+    primjs::v8impl::RefTracker::FinalizeAll(&callback_bundles);
 
     last_exception.Reset();
     context_persistent.Reset();
     instance_data_registry.clear();
     wrapper_private_key.Reset();
+    callback_data_template.Reset();
   }
 
   napi_env env;
@@ -115,6 +118,16 @@ struct napi_context__v8 {
       wrapper_private_key.Reset(isolate, v8::Private::New(isolate));
     }
     return v8::Local<v8::Private>::New(isolate, wrapper_private_key);
+  }
+
+  inline v8::Local<v8::ObjectTemplate> GetCallbackDataTemplate() {
+    if (callback_data_template.IsEmpty()) {
+      v8::Local<v8::ObjectTemplate> data_template =
+          v8::ObjectTemplate::New(isolate);
+      data_template->SetInternalFieldCount(1);
+      callback_data_template.Reset(isolate, data_template);
+    }
+    return v8::Local<v8::ObjectTemplate>::New(isolate, callback_data_template);
   }
 
   template <typename T, typename U = decltype(HandleThrow)>
@@ -145,11 +158,14 @@ struct napi_context__v8 {
   // have such a callback. See `~napi_context__v8()` above for details.
   primjs::v8impl::RefTracker::RefList reflist;
   primjs::v8impl::RefTracker::RefList finalizing_reflist;
+  // CallbackBundles of the N-API functions that V8 has not collected yet.
+  primjs::v8impl::RefTracker::RefList callback_bundles;
   int open_handle_scopes = 0;
   int open_context_scopes = 0;
   int refs = 1;
   std::unordered_map<uint64_t, void*> instance_data_registry;
   v8::Persistent<v8::Private> wrapper_private_key;
+  v8::Persistent<v8::ObjectTemplate> callback_data_template;
 };
 
 #define RETURN_STATUS_IF_FALSE(env, condition, status) \

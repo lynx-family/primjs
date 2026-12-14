@@ -534,16 +534,35 @@ inline static napi_status Unwrap(napi_env env, napi_value js_object,
 //=== Function napi_callback wrapper =================================
 
 // Use this data structure to associate callback data with each N-API function
-// exposed to JavaScript. The structure is stored in a v8::External which gets
-// passed into our callback wrapper. This reduces the performance impact of
-// calling through N-API.
+// exposed to JavaScript. The structure is stored in an internal field of the
+// data object which gets passed into our callback wrapper. This reduces the
+// performance impact of calling through N-API.
 // Ref: benchmark/misc/function_call
 // Discussion (incl. perf. data): https://github.com/nodejs/node/pull/21072
-struct CallbackBundle {
-  napi_env env;   // Necessary to invoke C++ NAPI callback
-  void* cb_data;  // The user provided callback data
-  napi_callback function_or_getter;
-  napi_callback setter;
+struct CallbackBundle : public RefTracker {
+  napi_env env = nullptr;   // Necessary to invoke C++ NAPI callback
+  void* cb_data = nullptr;  // The user provided callback data
+  napi_callback function_or_getter = nullptr;
+  napi_callback setter = nullptr;
+  primjs::v8impl::Persistent<v8::Object> holder;  // Weak, to the data object
+
+  ~CallbackBundle() override { Unlink(); }
+
+  // A shared V8 context can still call the function after the N-API context is
+  // destroyed, so the holder must stop pointing to the freed bundle.
+  void Finalize(bool /*is_env_teardown*/) override {
+    v8::Isolate* isolate = env->ctx->isolate;
+    v8::HandleScope scope(isolate);
+    holder.Get(isolate)->SetAlignedPointerInInternalField(0, nullptr);
+    holder.Reset();
+    delete this;
+  }
+
+  static void OnCollected(const v8::WeakCallbackInfo<void>& info) {
+    auto* bundle = static_cast<CallbackBundle*>(info.GetParameter());
+    bundle->holder.Reset();
+    delete bundle;
+  }
 };
 
 // Base class extended by classes that wrap V8 function and property callback
@@ -576,9 +595,12 @@ class CallbackWrapperBase : public CallbackWrapper {
       : CallbackWrapper(JsValueFromV8LocalValue(cbinfo.This()), args_length,
                         nullptr),
         _cbinfo(cbinfo) {
-    _bundle = reinterpret_cast<CallbackBundle*>(
-        v8::Local<v8::External>::Cast(cbinfo.Data())->Value());
-    _data = _bundle->cb_data;
+    _bundle = static_cast<CallbackBundle*>(
+        v8::Local<v8::Object>::Cast(cbinfo.Data())
+            ->GetAlignedPointerFromInternalField(0));
+    if (_bundle != nullptr) {
+      _data = _bundle->cb_data;
+    }
   }
 
   napi_value GetNewTarget() override { return nullptr; }
@@ -588,16 +610,13 @@ class CallbackWrapperBase : public CallbackWrapper {
     napi_callback_info cbinfo_wrapper = reinterpret_cast<napi_callback_info>(
         static_cast<CallbackWrapper*>(this));
 
-    // All other pointers we need are stored in `_bundle`
-    napi_env env = _bundle->env;
-
-    // A queued V8 callback may run after napi_detach_v8() has detached the
-    // N-API context. Do not dereference the detached context or invoke a
-    // callback with an environment that can no longer enter JavaScript.
-    if (env == nullptr || env->ctx == nullptr) {
+    // The N-API context of this function has been destroyed.
+    if (_bundle == nullptr) {
       return;
     }
 
+    // All other pointers we need are stored in `_bundle`
+    napi_env env = _bundle->env;
     napi_callback cb = _bundle->*FunctionField;
     napi_value result;
     env->ctx->CallIntoModule(
@@ -728,24 +747,30 @@ class SetterCallbackWrapper
   const v8::Local<v8::Value>& _value;
 };
 
-static void DeleteCallbackBundle(napi_env env, void* data, void* hint) {
-  CallbackBundle* bundle = static_cast<CallbackBundle*>(data);
-  delete bundle;
-}
-
 // Creates an object to be made available to the static function callback
 // wrapper, used to retrieve the native callback function and data pointer.
 static v8::Local<v8::Value> CreateFunctionCallbackData(napi_env env,
                                                        napi_callback cb,
                                                        void* data) {
+  v8::Local<v8::Object> holder;
+  if (!env->ctx->GetCallbackDataTemplate()
+           ->NewInstance(env->ctx->context())
+           .ToLocal(&holder)) {
+    return v8::Local<v8::Value>();
+  }
+
   CallbackBundle* bundle = new CallbackBundle();
   bundle->function_or_getter = cb;
   bundle->cb_data = data;
   bundle->env = env;
-  v8::Local<v8::Value> cbdata = v8::External::New(env->ctx->isolate, bundle);
-  Reference::New(env, cbdata, 0, true, DeleteCallbackBundle, bundle, nullptr);
+  bundle->Link(&env->ctx->callback_bundles);
+  holder->SetAlignedPointerInInternalField(0, bundle);
+  bundle->holder.Reset(env->ctx->isolate, holder);
+  bundle->holder.SetWeak(static_cast<void*>(bundle),
+                         CallbackBundle::OnCollected,
+                         v8::WeakCallbackType::kParameter);
 
-  return cbdata;
+  return holder;
 }
 
 enum WrapType { retrievable, anonymous };
@@ -1034,6 +1059,7 @@ napi_status napi_define_class(napi_env env, const char* utf8name, size_t length,
       if (p->getter != nullptr) {
         v8::Local<v8::Value> getter_data =
             primjs::v8impl::CreateFunctionCallbackData(env, p->getter, p->data);
+        CHECK_MAYBE_EMPTY(env, getter_data, napi_generic_failure);
 
         getter_tpl = v8::FunctionTemplate::New(
             isolate, primjs::v8impl::FunctionCallbackWrapper::Invoke,
@@ -1042,6 +1068,7 @@ napi_status napi_define_class(napi_env env, const char* utf8name, size_t length,
       if (p->setter != nullptr) {
         v8::Local<v8::Value> setter_data =
             primjs::v8impl::CreateFunctionCallbackData(env, p->setter, p->data);
+        CHECK_MAYBE_EMPTY(env, setter_data, napi_generic_failure);
 
         setter_tpl = v8::FunctionTemplate::New(
             isolate, primjs::v8impl::FunctionCallbackWrapper::Invoke,
