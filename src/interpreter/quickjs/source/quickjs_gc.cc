@@ -1850,7 +1850,9 @@ static LEPUSValue js_sub_string(LEPUSContext *ctx, JSString *p, int start,
 
 struct GCRawStringBuffer : public StringBuffer {
   explicit GCRawStringBuffer(LEPUSContext *ctx)
-      : stack(ctx->rt->raw_buffer_stack), state(stack->SaveState()) {}
+      : stack(ctx->rt->raw_buffer_stack),
+        state(stack->SaveState()),
+        scope(ctx) {}
 
   ~GCRawStringBuffer() { stack->RewindToState(state); }
 
@@ -1861,9 +1863,16 @@ struct GCRawStringBuffer : public StringBuffer {
 
   GCRawBufferStack *stack;
   GCRawBufferStack::State state;
+  // The result string while it is written in place, rooted by `scope`; like
+  // any scope, it drops handles pushed after it once the buffer goes.
+  JSString *heap_str = nullptr;
+  HandleScope scope;
 };
 
 static constexpr int kStringBufferRawInitialCapacity = 64;
+// Results this long are written in place, which relies on the heap not moving
+// them; shorter ones are built in a raw buffer and copied at the end.
+static constexpr int kStringBufferInPlaceMinLength = 64 * 1024;
 
 static force_inline int string_buffer_raw_capacity_gc(const StringBuffer *s) {
   return -s->size - 1;
@@ -1937,6 +1946,23 @@ static int string_buffer_init_raw_gc(LEPUSContext *ctx, GCRawStringBuffer *s,
   s->error_status = 0;
   if (size == 0) return 0;
   return string_buffer_ensure_capacity_gc(s, size, is_wide ? 0x100 : 0);
+}
+
+// For a result of exactly `len` characters of this width. Call it in the scope
+// that declares `s`: a HandleScope opened later would unroot the string.
+static int string_buffer_init_exact_gc(LEPUSContext *ctx, GCRawStringBuffer *s,
+                                       int len, int is_wide) {
+  if (len < kStringBufferInPlaceMinLength) {
+    return string_buffer_init_raw_gc(ctx, s, len, is_wide);
+  }
+  string_buffer_init_raw_gc(ctx, s, 0, is_wide);
+  JSString *str = js_alloc_string(ctx, len, is_wide);
+  if (!str) return string_buffer_set_error_gc(s);
+  s->heap_str = str;
+  s->scope.PushHandle(str, HANDLE_TYPE_DIR_HEAP_OBJ);
+  s->str = str;
+  s->size = -len - 1;
+  return 0;
 }
 
 static int string_buffer_write8_gc(StringBuffer *s, const uint8_t *str,
@@ -2179,6 +2205,12 @@ static LEPUSValue string_buffer_end_gc(StringBuffer *s) {
       return GetSingleCharacterString_GC_Impl(s->ctx->rt, c);
     }
   }
+  if (str == static_cast<GCRawStringBuffer *>(s)->heap_str &&
+      s->len == string_buffer_raw_capacity_gc(s)) {
+    if (!s->is_wide_char) str->u.str8[s->len] = 0;
+    s->str = nullptr;
+    return LEPUS_MKPTR(LEPUS_TAG_STRING, str);
+  }
   JSString *raw_str = str;
   str = js_alloc_string(s->ctx, s->len, s->is_wide_char);
   if (!str) return LEPUS_EXCEPTION;
@@ -2190,6 +2222,38 @@ static LEPUSValue string_buffer_end_gc(StringBuffer *s) {
 }
 
 #define string_buffer_end string_buffer_end_gc
+
+/* Sizes `s` for decoding `len` bytes of UTF-8. The counts are exact for valid
+   UTF-8, so its long results are written in place; other input is copied. */
+static int string_buffer_init_utf8_gc(LEPUSContext *ctx, GCRawStringBuffer *s,
+                                      const uint8_t *buf, size_t len) {
+  if (len < kStringBufferInPlaceMinLength) {
+    return string_buffer_init_raw_gc(ctx, s, len);
+  }
+  constexpr uint64_t kHighBits = 0x8080808080808080ULL;
+  size_t units = 0, i = 0;
+  uint64_t wide_bits = 0;
+  /* Eight bytes at a time, testing each byte into its bit 7: */
+  for (; i + 8 <= len; i += 8) {
+    uint64_t x;
+    memcpy(&x, buf + i, 8);
+    /* every byte but 10xxxxxx starts a character, 11110xxx a surrogate pair */
+    uint64_t continuation = x & ~(x << 1) & kHighBits;
+    uint64_t four_byte = x & (x << 1) & (x << 2) & (x << 3) & kHighBits;
+    units += 8 - __builtin_popcountll(continuation) +
+             __builtin_popcountll(four_byte);
+    /* and lead bytes from 0xc4 encode U+0100 or above. */
+    wide_bits |= x & (x << 1) & ((x << 2) | (x << 3) | (x << 4) | (x << 5));
+  }
+  int is_wide = (wide_bits & kHighBits) != 0;
+  for (; i < len; i++) {
+    units += (buf[i] & 0xc0) != 0x80;
+    units += buf[i] >= 0xf0;
+    is_wide |= buf[i] >= 0xc4;
+  }
+  if (units > JS_STRING_LEN_MAX) return string_buffer_init_raw_gc(ctx, s, len);
+  return string_buffer_init_exact_gc(ctx, s, units, is_wide);
+}
 
 /* create a string from a UTF-8 buffer */
 LEPUSValue JS_NewStringLen_GC(LEPUSContext *ctx, const char *buf,
@@ -2216,7 +2280,7 @@ LEPUSValue JS_NewStringLen_GC(LEPUSContext *ctx, const char *buf,
   } else {
     GCRawStringBuffer b_s(ctx);
     StringBuffer *b = &b_s;
-    if (string_buffer_init_raw_gc(ctx, &b_s, buf_len)) {
+    if (string_buffer_init_utf8_gc(ctx, &b_s, p_start, buf_len)) {
       b->str = NULL;
       return LEPUS_EXCEPTION;
     }
@@ -2580,8 +2644,8 @@ LEPUSValue JS_GetSeparableStringContentNotDup_GC(LEPUSContext *ctx,
   HandleScope func_scope(ctx, &val, HANDLE_TYPE_LEPUS_VALUE);
   GCRawStringBuffer b_s(ctx);
   StringBuffer *b = &b_s;
-  if (string_buffer_init_raw_gc(ctx, &b_s, separable_string->len,
-                                separable_string->is_wide_char)) {
+  if (string_buffer_init_exact_gc(ctx, &b_s, separable_string->len,
+                                  separable_string->is_wide_char)) {
     return LEPUS_EXCEPTION;
   }
   separable_string = JS_GetSeparableString(val);
@@ -17036,14 +17100,17 @@ static LEPUSValue js_array_join(LEPUSContext *ctx, LEPUSValueConst this_val,
   }
   {
     /* Size the buffer from the string elements of a fast array. The hint
-       never exceeds the final length, so it only saves reallocations. */
+       never exceeds the final length; it is exact when every element is a
+       string, null or undefined. */
     int64_t size_hint = 0;
+    bool exact = false;
     int is_wide = p && p->is_wide_char;
     LEPUSValue *arrp;
     uint32_t count32;
     if (!toLocaleString && n > 0 &&
         js_get_fast_array(ctx, obj, &arrp, &count32) && count32 == n) {
       size_hint = (n - 1) * (p ? p->len : 1);
+      exact = true;
       for (uint32_t k = 0; k < count32; k++) {
         LEPUSValue v = arrp[k];
         if (LEPUS_VALUE_IS_STRING(v)) {
@@ -17054,12 +17121,18 @@ static LEPUSValue js_array_join(LEPUSContext *ctx, LEPUSValueConst this_val,
           JSSeparableString *s = JS_GetSeparableString(v);
           size_hint += s->len;
           is_wide |= s->is_wide_char;
+        } else if (!LEPUS_IsNull(v) && !LEPUS_IsUndefined(v)) {
+          exact = false;
         }
       }
       if (size_hint > JS_STRING_LEN_MAX) size_hint = 0;
     }
-    string_buffer_init_raw_gc(ctx, &b_s, (int)size_hint,
-                              size_hint ? is_wide : 0);
+    if (exact && size_hint > 0) {
+      string_buffer_init_exact_gc(ctx, &b_s, (int)size_hint, is_wide);
+    } else {
+      string_buffer_init_raw_gc(ctx, &b_s, (int)size_hint,
+                                size_hint ? is_wide : 0);
+    }
   }
 
   for (i = 0; i < n; i++) {
@@ -19594,7 +19667,8 @@ static LEPUSValue js_string_repeat(LEPUSContext *ctx, LEPUSValueConst this_val,
     goto fail;
   }
   n = val;
-  if (string_buffer_init_raw_gc(ctx, &b_s, n * len, p->is_wide_char)) goto fail;
+  if (string_buffer_init_exact_gc(ctx, &b_s, n * len, p->is_wide_char))
+    goto fail;
   if (len == 1) {
     string_buffer_fill(b, string_get(p, 0), n);
   } else {

@@ -559,6 +559,48 @@ TEST_F(CommonQjsTest, ShortStringCachePreservesWideStringBufferContents) {
   if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, ret);
 }
 
+// Long valid UTF-8 is counted and then decoded in place, other long input is
+// copied; both must decode like short UTF-8.
+TEST_F(CommonQjsTest, LongUtf8DecodesLikeShortUtf8) {
+  const std::string valid = "a\xC3\xA9\xE4\xB8\xAD\xF0\x9F\x98\x80z";
+  const std::string invalid = valid + "\xFF\x80z\xE4\xB8z\xED\xA0\x80z";
+  // 6 UTF-16 units per valid chunk, so the result passes the in-place minimum.
+  const int chunks = 16384;
+  for (const std::string& chunk : {valid, invalid}) {
+    std::string text;
+    for (int i = 0; i < chunks; i++) text += chunk;
+    LEPUSValue global = LEPUS_GetGlobalObject(ctx_);
+    HandleScope func_scope(ctx_, &global, HANDLE_TYPE_LEPUS_VALUE);
+    LEPUSValue small = LEPUS_NewStringLen(ctx_, chunk.data(), chunk.size());
+    func_scope.PushHandle(&small, HANDLE_TYPE_LEPUS_VALUE);
+    LEPUSValue big = LEPUS_NewStringLen(ctx_, text.data(), text.size());
+    func_scope.PushHandle(&big, HANDLE_TYPE_LEPUS_VALUE);
+    LEPUS_SetPropertyStr(ctx_, global, "small", small);
+    LEPUS_SetPropertyStr(ctx_, global, "big", big);
+    // Compare slice by slice: repeat() would also build the expected string in
+    // place.
+    std::string src =
+        "(() => {"
+        "  if (big.length !== small.length * " +
+        std::to_string(chunks) +
+        ") return false;"
+        "  for (let i = 0; i < big.length; i += small.length)"
+        "    if (big.slice(i, i + small.length) !== small)"
+        "      return false;"
+        "  return true;"
+        "})()";
+    LEPUSValue ret = LEPUS_Eval(ctx_, src.c_str(), src.size(), "test.js",
+                                LEPUS_EVAL_TYPE_GLOBAL);
+
+    ASSERT_FALSE(LEPUS_IsException(ret));
+    EXPECT_TRUE(LEPUS_ToBool(ctx_, ret)) << chunk.size();
+    if (!ctx_->rt->gc_enable) {
+      LEPUS_FreeValue(ctx_, ret);
+      LEPUS_FreeValue(ctx_, global);
+    }
+  }
+}
+
 // A closure that stores a fresh object into a captured variable and returns
 // while concurrent marking runs owns no var refs in its own frame. The
 // captured variable must still be re-barriered on return, otherwise the
