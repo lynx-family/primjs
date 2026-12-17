@@ -1368,9 +1368,22 @@ typedef struct CallerStrSlot {
   uint32_t pc;
   uint32_t size : 31;
   uint32_t is_str : 1;
-  const char *str;
-  uint32_t off;
+  union {
+    const char *str; /* when is_str */
+    /* otherwise, into debug.shared_source if set, else into debug.source */
+    uint32_t off;
+  };
 } CallerStrSlot;
+
+/* One copy of the source text that the functions of a compiled script share.
+   Their debug.source points into data instead of holding a copy of its own.
+   In RC mode the functions hold references; in GC mode the collector keeps the
+   buffer alive. */
+typedef struct JSSharedSource {
+  int32_t ref_count; /* RC mode only */
+  int32_t len;       /* length of data, without the trailing '\0' */
+  char data[];
+} JSSharedSource;
 
 typedef struct LEPUSFunctionBytecode {
   LEPUSRefCountHeader header; /* must come first, 32-bit */
@@ -1393,7 +1406,10 @@ typedef struct LEPUSFunctionBytecode {
                              SetFunctionVarDefs after varinfo-outside stripping,
                              rather than inline in the bytecode block; must be
                              freed individually in free_function_bytecode */
-  /* XXX: 2 bits available */
+  /* debug.source points into debug.shared_source and is not owned */
+  uint8_t source_in_shared : 1;
+  /* debug.pc2line_buf uses the compact encoding, see js_pc2line_next */
+  uint8_t pc2line_compact : 1;
   uint8_t *byte_code_buf; /* (self pointer) */
   int byte_code_len;
   JSAtom func_name;
@@ -1444,6 +1460,7 @@ typedef struct LEPUSFunctionBytecode {
 #endif
     uint8_t *pc2line_buf;
     char *source;
+    JSSharedSource *shared_source;
     struct list_head link;
     // for cpu profiler to use.
     JSString *file_name;
@@ -3791,6 +3808,7 @@ typedef struct JSFunctionDef {
   int statement_cpool_idx; /* cpool index for "statement" string, -1 if none */
 #endif
   DynBuf pc2line;
+  bool pc2line_compact;
 
   CallerStrSlot *caller_slots;
   int32_t caller_size;
@@ -3800,6 +3818,11 @@ typedef struct JSFunctionDef {
 
   const char *src_start;
   char *source; /* raw source, utf-8 encoded */
+  /* function text in the parse input, valid until the script is compiled */
+  const char *source_text;
+  /* set by js_attach_function_sources when the script shares one copy */
+  JSSharedSource *shared_source;
+  const char *shared_base; /* input position of shared_source->data[0] */
   int source_len;
   int source_offset;
 #if defined(ENABLE_HEAPPROFILER) || defined(ENABLE_QUICKJS_DEBUGGER)
@@ -4121,6 +4144,27 @@ inline bool js_is_bytecode_function(LEPUSValue obj) {
 
 bool emit_name_str(JSParseState *s, const uint8_t *start, const uint8_t *end);
 void get_caller_string(JSFunctionDef *s);
+QJS_HIDE int js_attach_function_sources(LEPUSContext *ctx, JSParseState *s,
+                                        JSFunctionDef *fd,
+                                        JSSharedSource **pshared);
+QJS_HIDE void js_shared_source_release(LEPUSRuntime *rt, JSSharedSource *ss);
+
+/* Reads the pc2line entry at *pp, which follows an entry of the given value.
+   Sets the pc change and the value change, and advances *pp. Returns -1 if the
+   table is malformed. */
+QJS_HIDE int js_pc2line_next(BOOL compact, const uint8_t **pp,
+                             const uint8_t *end, int64_t value, uint64_t *dpc,
+                             int64_t *diff);
+/* Appends to buf an entry of the given value, dpc after the entry of value
+   prev. */
+QJS_HIDE void js_pc2line_put(DynBuf *buf, BOOL compact, int64_t prev,
+                             uint64_t dpc, int64_t value);
+/* Writes the pc2line table of b in the given encoding to out. */
+QJS_HIDE int js_pc2line_transcode(const LEPUSFunctionBytecode *b, BOOL compact,
+                                  DynBuf *out);
+/* Rewrites the pc2line table of b in the given encoding. */
+QJS_HIDE int js_pc2line_set_encoding(LEPUSContext *ctx,
+                                     LEPUSFunctionBytecode *b, BOOL compact);
 
 void SetObjectCtxCheckStatus(LEPUSContext *ctx, bool enable);
 
