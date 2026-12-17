@@ -1953,6 +1953,24 @@ const char *js_profile_take_heap_snapshot_for_slot(LEPUSContext *ctx,
                                                    uint32_t flags);
 void js_profile_free_heap_snapshot(const char *snapshot);
 
+// Start counting a loaded function and its nested bytecode before execution.
+// The root is borrowed. Returns 1 on success, 0 for unavailable
+// instrumentation, duplicate registration or a limit violation. Call on the
+// context thread.
+int LEPUS_TrackBytecodeCoverage(LEPUSContext *ctx, LEPUSValue root, int32_t id);
+// Stop and consume this registration. Release JSON with
+// JS_FreeCoverageDumpString. Each function has a constant-pool path, blocks
+// [[pc,count]], nonzero hits
+// [[pc,count]] and branches [[pc,target,taken,fallthrough]]. PC values are
+// relative to each function. Eval and Function trees compiled by a tracked
+// caller use root/dynamic/N and nested constant-pool paths. N is the
+// zero-based compilation number within this registration. A nonzero
+// dynamicRegistrationFailures count indicates incomplete coverage.
+// Unknown edge counts are null. Returns nullptr
+// when unavailable. Counters saturate at UINT32_MAX.
+const char *LEPUS_TakeBytecodeCoverage(LEPUSContext *ctx, int32_t id,
+                                       size_t *length);
+
 // Coverage `ranges` are encoded as [startOffset, endOffset, count] tuples.
 // The returned NUL-terminated buffer is not managed by the VM or GC and
 // remains valid until it is released with JS_FreeCoverageDumpString().

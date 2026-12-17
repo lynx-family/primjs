@@ -851,7 +851,7 @@ QJS_HIDE void DebuggerParseScript(LEPUSContext *ctx, const char *input,
 
 void DebuggerPause(LEPUSContext *ctx, LEPUSValue val, const uint8_t *pc) {
   auto *info = ctx->debugger_info;
-  if (!info) return;
+  if (!ctx->debugger_mode || !info) return;
   const char *name = LEPUS_ToCStringLen2(ctx, NULL, val, 0);
   HandleScope func_scope{ctx, &name, HANDLE_TYPE_CSTRING};
   // only pause when breakpoint is active
