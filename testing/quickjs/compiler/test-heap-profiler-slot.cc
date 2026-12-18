@@ -89,6 +89,62 @@ size_t SnapshotBytes(const HeapSnapshot& snapshot) {
   return bytes;
 }
 
+// The functions share the script's source, and the top-level code has caller
+// names but no source text of its own. Every function has caller names too.
+[[maybe_unused]] constexpr char kSharedSourceScript[] =
+    "function outer() {\n"
+    "  outer.seen();\n"
+    "  return function inner() { return outer.missing(1, 2, 3); };\n"
+    "}\n"
+    "outer().call();\n";
+
+// The first function in the constant pool of b.
+[[maybe_unused]] LEPUSFunctionBytecode* NestedBytecode(
+    const LEPUSFunctionBytecode* b) {
+  for (int i = 0; i < b->cpool_count; ++i) {
+    if (LEPUS_VALUE_GET_TAG(b->cpool[i]) == LEPUS_TAG_FUNCTION_BYTECODE)
+      return static_cast<LEPUSFunctionBytecode*>(
+          LEPUS_VALUE_GET_PTR(b->cpool[i]));
+  }
+  return nullptr;
+}
+
+// Compiles kSharedSourceScript and keeps it on the global object. Every
+// holder of the shared source then holds it without pointing its own source
+// into it: the top-level code by itself, the functions once their sources
+// are copied out, which only a debugger build can do, for their caller names.
+[[maybe_unused]] LEPUSFunctionBytecode* CompileSharedSourceHolders(
+    LEPUSContext* ctx) {
+  auto compiled = LEPUS_Eval(
+      ctx, kSharedSourceScript, strlen(kSharedSourceScript), "shared.js",
+      LEPUS_EVAL_TYPE_GLOBAL | LEPUS_EVAL_FLAG_COMPILE_ONLY);
+  EXPECT_EQ(LEPUS_VALUE_GET_TAG(compiled), LEPUS_TAG_FUNCTION_BYTECODE);
+  if (LEPUS_VALUE_GET_TAG(compiled) != LEPUS_TAG_FUNCTION_BYTECODE)
+    return nullptr;
+  auto* top =
+      static_cast<LEPUSFunctionBytecode*>(LEPUS_VALUE_GET_PTR(compiled));
+  EXPECT_GE(LEPUS_SetPropertyStr(ctx, ctx->global_obj, "compiled", compiled),
+            0);
+  EXPECT_TRUE(top->has_debug);
+  EXPECT_GT(top->debug.caller_size, 0u);
+  EXPECT_FALSE(top->source_in_shared);
+  auto* outer = NestedBytecode(top);
+  auto* inner = outer ? NestedBytecode(outer) : nullptr;
+  EXPECT_NE(inner, nullptr);
+  if (!top->debug.shared_source || !inner) return nullptr;
+  for (auto* b : {outer, inner}) {
+    EXPECT_TRUE(b->source_in_shared);
+    EXPECT_EQ(b->debug.shared_source, top->debug.shared_source);
+    EXPECT_GT(b->debug.caller_size, 0u);
+#ifdef ENABLE_QUICKJS_DEBUGGER
+    EXPECT_NE(GetFunctionDebugSource(ctx, b), nullptr);
+    EXPECT_FALSE(b->source_in_shared);
+    EXPECT_EQ(b->debug.shared_source, top->debug.shared_source);
+#endif
+  }
+  return top;
+}
+
 size_t UncoveredBytes(HeapSnapshot& snapshot) {
   auto* group = snapshot.GetEntryById(0);
   if (!group) return 0;
@@ -1167,6 +1223,34 @@ TEST_F(RCSlotHeapProfiler, StorageEdgesUseLiveRCLayoutsAndEnumerationIsWeak) {
   LEPUS_FreeValue(ctx, target);
   LEPUS_FreeValue(ctx, unrooted);
 }
+
+TEST_F(RCSlotHeapProfiler, SharedSourceHoldersWithoutSharedTextKeepEdges) {
+  current = a;
+  auto* top = CompileSharedSourceHolders(ctx);
+  ASSERT_NE(top, nullptr);
+  auto* outer = NestedBytecode(top);
+  auto* inner = NestedBytecode(outer);
+  // RC keeps sources outside the runtime's allocations, as it did before they
+  // were shared, so only a full snapshot shows the buffer.
+  HeapProfiler profiler;
+  auto* snapshot = profiler.TakeSnapshot(ctx, nullptr);
+  ASSERT_NE(snapshot, nullptr);
+  auto* shared_entry = Entry(snapshot, top->debug.shared_source);
+  ASSERT_NE(shared_entry, nullptr);
+  EXPECT_TRUE(StrongPath(snapshot, shared_entry));
+  EXPECT_EQ(Child(Entry(snapshot, top), "debug.shared_source"), shared_entry);
+  for (auto* b : {outer, inner}) {
+    auto* b_entry = Entry(snapshot, b);
+    ASSERT_NE(b_entry, nullptr);
+#ifdef ENABLE_QUICKJS_DEBUGGER
+    EXPECT_EQ(Child(b_entry, "debug.shared_source"), shared_entry);
+    EXPECT_NE(Child(b_entry, "debug.source"), shared_entry);
+#else
+    EXPECT_EQ(Child(b_entry, "debug.source"), shared_entry);
+#endif
+  }
+  snapshot->Delete();
+}
 #endif
 
 #ifdef ENABLE_COMPATIBLE_MM
@@ -1808,7 +1892,12 @@ TEST_F(SlotHeapProfiler, SummarizesBytecodeDiagnosticsAndArchivedCoverage) {
 #endif
   HeapProfiler profiler;
   auto bytecode_id = ObjectId(profiler, bytecode);
-  std::vector<const void*> debug_storage = {bytecode->debug.source,
+  // A function that shares its script's source points into that buffer.
+  const void* source_storage =
+      bytecode->source_in_shared
+          ? static_cast<const void*>(bytecode->debug.shared_source)
+          : static_cast<const void*>(bytecode->debug.source);
+  std::vector<const void*> debug_storage = {source_storage,
                                             bytecode->debug.pc2line_buf,
                                             bytecode->debug.caller_slots};
 #ifdef ENABLE_QUICKJS_DEBUGGER
@@ -1892,6 +1981,43 @@ TEST_F(SlotHeapProfiler, SummarizesBytecodeDiagnosticsAndArchivedCoverage) {
       EXPECT_EQ(std::string(dump, dump_size), expected_dump);
       JS_FreeCoverageDumpString(dump);
     }
+  }
+}
+
+TEST_F(SlotHeapProfiler, SharedSourceHoldersWithoutSharedTextKeepEdges) {
+  current = a;
+  auto* top = CompileSharedSourceHolders(ctx);
+  ASSERT_NE(top, nullptr);
+  auto* outer = NestedBytecode(top);
+  auto* inner = NestedBytecode(outer);
+  HeapProfiler profiler;
+  auto shared_id = ObjectId(profiler, top->debug.shared_source);
+  for (bool slot : {true, false}) {
+    auto* snapshot = slot ? profiler.TakeSnapshot(ctx, nullptr, a, kLocations)
+                          : profiler.TakeSnapshot(ctx, nullptr);
+    ASSERT_NE(snapshot, nullptr);
+    auto* shared_entry = snapshot->GetEntryById(shared_id);
+    ASSERT_NE(shared_entry, nullptr) << slot;
+    EXPECT_TRUE(StrongPath(snapshot, shared_id)) << slot;
+    if (slot) {
+      EXPECT_FALSE(
+          InDiagnosticGroup(snapshot, shared_entry, "[root path uncovered]"));
+    }
+    EXPECT_EQ(Property(Entry(snapshot, top), "debug.shared_source"),
+              shared_entry)
+        << slot;
+    for (auto* b : {outer, inner}) {
+      auto* b_entry = Entry(snapshot, b);
+      ASSERT_NE(b_entry, nullptr) << slot;
+#ifdef ENABLE_QUICKJS_DEBUGGER
+      EXPECT_EQ(Property(b_entry, "debug.shared_source"), shared_entry) << slot;
+      EXPECT_NE(Property(b_entry, "debug.source"), shared_entry) << slot;
+#else
+      EXPECT_EQ(Property(b_entry, "debug.source"), shared_entry) << slot;
+#endif
+    }
+    if (slot) CheckSizeAndIndices(snapshot);
+    snapshot->Delete();
   }
 }
 

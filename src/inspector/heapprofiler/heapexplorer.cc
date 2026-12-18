@@ -1351,14 +1351,35 @@ void QjsHeapExplorer::ExtractFunctionBytecodeReference(
     }
   }
 
-  if (b->has_debug && b->debug.source) {
-    auto* source_entry = GetEntry(ctx, HeapObjPtr{b->debug.source});
+  if (b->has_debug) {
+    auto set_debug_reference = [&](const char* name, HeapEntry* child) {
 #ifdef ENABLE_QUICKJS_DEBUGGER
-    snapshot_->SetDiagnosticReference(entry, "debug.source", source_entry,
-                                      HeapSnapshot::Diagnostic::kDebugger);
+      snapshot_->SetDiagnosticReference(entry, name, child,
+                                        HeapSnapshot::Diagnostic::kDebugger);
 #else
-    SetInternalReference(entry, "debug.source", source_entry);
+      SetInternalReference(entry, name, child);
 #endif
+    };
+    // The buffer holds the source text and caller names of a script's
+    // functions.
+    HeapEntry* shared_entry = nullptr;
+    if (auto* ss = b->debug.shared_source) {
+      shared_entry = GetEntry(ctx, HeapObjPtr{ss, HeapObjPtr::kWithoutPtr,
+                                              sizeof(*ss) + ss->len + 1});
+      if (shared_entry) shared_entry->set_name("system / shared_source");
+    }
+    if (b->debug.source) {
+      // A source inside the shared buffer is not an allocation of its own:
+      // all the functions that share it refer to the buffer's entry.
+      set_debug_reference("debug.source",
+                          b->source_in_shared
+                              ? shared_entry
+                              : GetEntry(ctx, HeapObjPtr{b->debug.source}));
+    }
+    // Top-level code keeps the buffer for its caller names alone, and a
+    // function whose source was copied out keeps it as well.
+    if (shared_entry && !b->source_in_shared)
+      set_debug_reference("debug.shared_source", shared_entry);
   }
   if (!snapshot_->is_slot_snapshot())
     ExtractBytecodeStorageReferences(entry, b);

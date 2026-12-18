@@ -253,24 +253,49 @@ void SetFunctionDebugPC2LineBufLen(LEPUSContext *ctx, LEPUSFunctionBytecode *b,
     b->debug.pc2line_buf = NULL;
     b->debug.pc2line_len = 0;
   }
+  b->pc2line_compact = 0;
 }
 
 uint32_t GetFunctionDebugId(LEPUSFunctionBytecode *b) {
   return b->function_id - 1;
 }
 
+// Gives a function its own copy of source and drops the shared source that it
+// no longer reads. Leaves the function as it was if the copy fails.
+static bool SetOwnFunctionSource(LEPUSContext *ctx, LEPUSFunctionBytecode *b,
+                                 const char *source, int32_t source_len) {
+  if (ctx->rt->gc_enable) {
+    char *copy = js_strmalloc_gc(ctx, source, source_len);
+    if (!copy) return false;
+    // Clear the flag only once the field holds a heap object, so that the
+    // collector never visits a pointer into the shared source.
+    LEPUS_HeapObjStore(ctx, &b->debug.source, (void *)copy);
+    b->source_in_shared = 0;
+  } else {
+    char *copy = js_strmalloc(source, source_len);
+    if (!copy) return false;
+    if (!b->source_in_shared) system_free(b->debug.source);
+    b->debug.source = copy;
+    b->source_in_shared = 0;
+  }
+  b->debug.source_len = source_len;
+  // Caller names are the only other text read from the shared source.
+  if (b->debug.shared_source && !b->debug.caller_size) {
+    if (ctx->rt->gc_enable) {
+      LEPUS_HeapObjStore(ctx, &b->debug.shared_source,
+                         static_cast<void *>(nullptr));
+    } else {
+      js_shared_source_release(ctx->rt, b->debug.shared_source);
+      b->debug.shared_source = nullptr;
+    }
+  }
+  return true;
+}
+
 void SetFunctionDebugSource(LEPUSContext *ctx, LEPUSFunctionBytecode *b,
                             const char *source, int32_t source_len) {
   assert(b->has_debug);
-  b->debug.source_len = source_len;
-  if (ctx->rt->gc_enable) {
-    char *source_dst = js_strmalloc_gc(ctx, source, source_len);
-    LEPUS_HeapObjStore(ctx, &b->debug.source, (void *)source_dst);
-  } else {
-    system_free(b->debug.source);
-    b->debug.source = js_strmalloc((const char *)source, source_len);
-  }
-  return;
+  SetOwnFunctionSource(ctx, b, source, source_len);
 }
 
 void SetFunctionDebugSourceOffset(LEPUSFunctionBytecode *b,
@@ -352,36 +377,21 @@ int64_t *GetFunctionLineNums(LEPUSContext *ctx, const LEPUSFunctionBytecode *b,
 #ifdef ENABLE_QUICKJS_DEBUGGER
   if (!b->has_debug || !b->debug.pc2line_buf) return nullptr;
   const uint8_t *p = b->debug.pc2line_buf, *p_end = p + b->debug.pc2line_len;
-  int64_t line_num = b->debug.line_num, new_line_col = 0;
-  uint32_t op = 0, i = 0, pc = 0;
+  int64_t line_num = b->debug.line_num;
+  uint32_t i = 0, pc = 0;
   int64_t *result = static_cast<int64_t *>(lepus_malloc(
       ctx, sizeof(int64_t) * b->byte_code_len, ALLOC_TAG_WITHOUT_PTR));
   if (!result) goto fail;
   while (p < p_end) {
-    op = *p++;
-    if (op == 0) {
-      int32_t ret;
-      uint64_t val;
-      int64_t v;
-      ret = get_leb128_u64(&val, p, p_end);
-      if (ret < 0) goto fail;
-      p += ret;
-      pc += val;
-      ret = get_sleb128_u64(&v, p, p_end);
-      if (ret < 0) {
-        goto fail;
-      }
-      p += ret;
-      new_line_col = line_num + v;
-    } else {
-      op -= PC2LINE_OP_FIRST;
-      pc += (op / PC2LINE_RANGE);
-      new_line_col = line_num + (op % PC2LINE_RANGE) + PC2LINE_BASE;
-    }
-    while (i < pc) {
+    uint64_t dpc;
+    int64_t diff;
+    if (js_pc2line_next(b->pc2line_compact, &p, p_end, line_num, &dpc, &diff))
+      goto fail;
+    pc += dpc;
+    while (i < pc && i < static_cast<uint32_t>(b->byte_code_len)) {
       result[i++] = line_num;
     }
-    line_num = new_line_col;
+    line_num += diff;
   }
 
   while (i < b->byte_code_len) {
@@ -864,16 +874,20 @@ void DebuggerPause(LEPUSContext *ctx, LEPUSValue val, const uint8_t *pc) {
 
 const char *GetFunctionDebugSource(LEPUSContext *ctx,
                                    LEPUSFunctionBytecode *b) {
-  if (b && b->has_debug) {
-    return b->debug.source;
-  } else {
+  if (!b || !b->has_debug) return NULL;
+  // Callers read a NUL-terminated string, so give the function a copy of its
+  // own text.
+  if (b->source_in_shared &&
+      !SetOwnFunctionSource(ctx, b, b->debug.source, b->debug.source_len))
     return NULL;
-  }
+  return b->debug.source;
 }
 
+// Callers decode the table themselves, so they get the legacy encoding.
 uint8_t *GetFunctionDebugPC2LineBuf(LEPUSContext *ctx,
                                     LEPUSFunctionBytecode *b) {
   if (b && b->has_debug) {
+    if (js_pc2line_set_encoding(ctx, b, FALSE)) return NULL;
     return b->debug.pc2line_buf;
   }
   return NULL;
@@ -881,6 +895,7 @@ uint8_t *GetFunctionDebugPC2LineBuf(LEPUSContext *ctx,
 
 int GetFunctionDebugPC2LineLen(LEPUSContext *ctx, LEPUSFunctionBytecode *b) {
   if (b && b->has_debug) {
+    if (js_pc2line_set_encoding(ctx, b, FALSE)) return 0;
     return b->debug.pc2line_len;
   }
   return 0;
