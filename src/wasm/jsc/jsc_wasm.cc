@@ -72,7 +72,7 @@ void UntrackRoot(JSObjectRef root) {
 }
 
 WASM_MINSIZE void ReleaseRootEnv(JSObjectRef root, JSCEnv* env,
-                                 bool can_use_jsc_api, bool drain_handles) {
+                                 bool can_use_jsc_api) {
   if (!env) return;
   if (root && JSObjectGetPrivate(root) == env) {
     JSObjectSetPrivate(root, nullptr);
@@ -81,16 +81,19 @@ WASM_MINSIZE void ReleaseRootEnv(JSObjectRef root, JSCEnv* env,
   if (owner && owner->active_jsc_env() == env) {
     owner->SetActiveJSCEnv(nullptr);
   }
-  if (drain_handles && can_use_jsc_api) {
+  if (can_use_jsc_api) {
     env->DetachAllWasmMemoryBuffers();
   }
-  if (drain_handles && owner) {
+  if (owner) {
     owner->DrainHandlesOnExit(nullptr);
   }
   if (can_use_jsc_api) {
     env->Finalize();
   }
   delete env;
+  if (owner) {
+    owner->DetachJSThread();
+  }
   wasm::WasmStoreOwner::RequestReleaseAndConsumeRef(owner);
 }
 }  // namespace
@@ -140,13 +143,13 @@ WASM_MINSIZE void JSCWasmExt::RegisterWebAssembly(
     if (!entry.ctor || exception ||
         !RetainWasmRootOnJSCObject(ctx, entry.ctor, wasm_obj, &exception)) {
       WLOGE("Retaining WebAssembly root for %s failed!", entry.name);
-      ReleaseRootEnv(wasm_obj, env, true, true);
+      ReleaseRootEnv(wasm_obj, env, true);
       return;
     }
     Attach(ctx, entry.name, entry.ctor, default_attr, wasm_obj, &exception);
     if (exception) {
       WLOGE("Attach WebAssembly.%s failed!", entry.name);
-      ReleaseRootEnv(wasm_obj, env, true, true);
+      ReleaseRootEnv(wasm_obj, env, true);
       return;
     }
   }
@@ -156,7 +159,7 @@ WASM_MINSIZE void JSCWasmExt::RegisterWebAssembly(
          &exception);
   if (exception) {
     WLOGE("Attach WebAssembly failed!");
-    ReleaseRootEnv(wasm_obj, env, true, true);
+    ReleaseRootEnv(wasm_obj, env, true);
     return;
   }
   TrackRoot(ctx, wasm_obj, env);
@@ -166,7 +169,7 @@ WASM_MINSIZE void JSCWasmExt::PrepareForContextRelease(JSContextRef ctx) {
   TrackedRootNode* cur = TakeRoots(ctx);
   while (cur) {
     TrackedRootNode* next = cur->next;
-    ReleaseRootEnv(cur->root, cur->env, true, true);
+    ReleaseRootEnv(cur->root, cur->env, true);
     delete cur;
     cur = next;
   }
@@ -177,7 +180,7 @@ void JSCWasmExt::Finalize(JSObjectRef obj) {
   if (!env) return;
   JSObjectSetPrivate(obj, nullptr);
   UntrackRoot(obj);
-  ReleaseRootEnv(nullptr, env, false, false);
+  ReleaseRootEnv(nullptr, env, false);
 }
 
 #if defined(QJS_UNITTEST)
@@ -195,6 +198,21 @@ bool JSCWasmExt::SetCurrentPrismReleaseCountForTesting(
   }
   pthread_mutex_unlock(&g_jsc_root_mutex);
   return ok;
+}
+
+wasm::WasmStoreOwner* JSCWasmExt::GetCurrentStoreOwnerForTesting(
+    JSContextRef ctx) {
+  pthread_mutex_lock(&g_jsc_root_mutex);
+  wasm::WasmStoreOwner* owner = nullptr;
+  for (TrackedRootNode* cur = g_jsc_root_head; cur != nullptr;
+       cur = cur->next) {
+    if (cur->ctx == ctx && cur->env) {
+      owner = cur->env->store_owner();
+      break;
+    }
+  }
+  pthread_mutex_unlock(&g_jsc_root_mutex);
+  return owner;
 }
 #endif
 

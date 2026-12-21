@@ -61,7 +61,9 @@ WASM_MINSIZE JSCEnv::JSCEnv(JSContextRef ctx, std::atomic_bool* ctx_invalid,
 
   static constexpr char kInitHelpersSrc[] =
       "(()=>{const m=new WeakMap(),s=Function.prototype.call.bind("
-      "WeakMap.prototype.set,m),d=Object.defineProperty,"
+      "WeakMap.prototype.set,m),S=typeof Set==='function'?Set:null,"
+      "A=S?Function.prototype.call.bind(Set.prototype.add):null,"
+      "d=Object.defineProperty,"
       "W=typeof WeakRef==='function'?WeakRef:null,"
       "r=W?Function.prototype.call.bind(W.prototype.deref):null,"
       "w=W?(o)=>new W(o):null,"
@@ -74,8 +76,14 @@ WASM_MINSIZE JSCEnv::JSCEnv(JSContextRef ctx, std::atomic_bool* ctx_invalid,
       "b.length=j;n=j<32?64:j*2;}b[b.length]=new W(x);}:null,"
       "x=(W&&t)?()=>{for(let i=0;i<b.length;++i){const y=r(b[i]);"
       "if(y!==undefined){try{t(y,0);}catch(_){}}}b.length=0;n=64;}:null,"
-      "a=(o,u,v)=>{d(u,u.length,{__proto__:null,value:v,configurable:true,"
-      "enumerable:true,writable:true});s(o,u);};return[a,k,x,w,r];})()";
+      "a=A?(o,u,v)=>{if(!u)u=new S();if(v!==undefined&&v!==null&&v!==u)A(u,v);"
+      "if(o)s(o,u);return u;}"
+      ":(o,u,v)=>{if(!u)u=Object.setPrototypeOf([],null);"
+      "if(v!==undefined&&v!==null&&v!==u){let f=false;"
+      "for(let i=0;i<u.length;++i)if(u[i]===v){f=true;break;}"
+      "if(!f)d(u,u.length,{__proto__:null,value:v,configurable:true,"
+      "enumerable:true,writable:true});}if(o)s(o,u);return u;};"
+      "return[a,k,x,w,r];})()";
   JSValueRef helpers_exc = nullptr;
   JSValueRef helpers_val = JSEvaluateScript(js_ctx_, JSString(kInitHelpersSrc),
                                             nullptr, nullptr, 1, &helpers_exc);
@@ -155,6 +163,9 @@ WASM_MINSIZE void JSCEnv::SetCachedConstructor(JSObjectRef& slot,
 }
 
 void JSCEnv::FlushDeferredUnprotects() {
+  if (store_owner_ && wasm_unlikely(store_owner_->HasDeferredKeeps())) {
+    store_owner_->DrainDeferredKeepsOnJSThread();
+  }
   if (wasm_likely(deferred_unprotect_count_ == 0)) return;
   JSObjectRef* batch = deferred_unprotects_;
   const size_t n = deferred_unprotect_count_;
@@ -167,83 +178,84 @@ void JSCEnv::FlushDeferredUnprotects() {
   std::free(batch);
 }
 
-WASM_MINSIZE bool JSCEnv::AttachKeepToken(JSObjectRef owner_obj,
-                                          JSObjectRef backing_array,
-                                          JSObjectRef token,
-                                          JSValueRef* exception) {
-  if (wasm_unlikely(!keep_attach_fn_ || !owner_obj || !backing_array ||
-                    !token)) {
+WASM_MINSIZE JSObjectRef JSCEnv::UpdateKeepNode(JSObjectRef owner_obj,
+                                                JSObjectRef node_obj,
+                                                JSObjectRef item_obj,
+                                                JSValueRef* exception) {
+  if (wasm_unlikely(!keep_attach_fn_ || !js_ctx_)) {
     ThrowIfException(js_ctx_, ErrorTypes::kError, "WebAssembly",
                      "Unable to retain WebAssembly import reference",
                      exception);
-    return false;
+    return nullptr;
   }
-  JSValueRef argv[3] = {owner_obj, backing_array, token};
+  JSValueRef argv[3] = {
+      owner_obj ? static_cast<JSValueRef>(owner_obj) : undef_val_,
+      node_obj ? static_cast<JSValueRef>(node_obj) : undef_val_,
+      item_obj ? static_cast<JSValueRef>(item_obj) : undef_val_};
   JSValueRef local_exc = nullptr;
-  JSObjectCallAsFunction(js_ctx_, keep_attach_fn_, nullptr, 3, argv,
-                         &local_exc);
-  if (wasm_unlikely(local_exc != nullptr)) {
-    if (exception) *exception = local_exc;
+  JSValueRef res = JSObjectCallAsFunction(js_ctx_, keep_attach_fn_, nullptr, 3,
+                                          argv, &local_exc);
+  if (wasm_unlikely(local_exc != nullptr || !res ||
+                    !JSValueIsObject(js_ctx_, res))) {
+    if (local_exc) {
+      if (exception) *exception = local_exc;
+    } else {
+      ThrowIfException(js_ctx_, ErrorTypes::kError, "WebAssembly",
+                       "Unable to retain WebAssembly import reference",
+                       exception);
+    }
+    return nullptr;
+  }
+  return JSValueToObject(js_ctx_, res, exception);
+}
+
+WASM_MINSIZE bool JSCKeepSet::EnsureNode(JSCEnv* env, JSObjectRef owner_obj,
+                                         JSValueRef* exception) {
+  if (node_) return true;
+  if (wasm_unlikely(!env || !owner_obj)) return false;
+  node_ = env->UpdateKeepNode(owner_obj, nullptr, nullptr, exception);
+  return node_ != nullptr;
+}
+
+WASM_MINSIZE bool JSCKeepSet::BindNode(JSCEnv* env, JSObjectRef owner_obj,
+                                       JSObjectRef existing_node,
+                                       JSValueRef* exception) {
+  if (!existing_node) return true;
+  if (wasm_unlikely(!env || !owner_obj)) return false;
+  JSObjectRef bound =
+      env->UpdateKeepNode(owner_obj, existing_node, nullptr, exception);
+  if (!bound) return false;
+  node_ = bound;
+  return true;
+}
+
+WASM_MINSIZE bool JSCKeepSet::AddItem(JSCEnv* env, JSObjectRef owner_obj,
+                                      JSObjectRef item, JSValueRef* exception) {
+  if (!item) return true;
+  if (wasm_unlikely(!env)) return false;
+  JSObjectRef updated =
+      env->UpdateKeepNode(node_ ? nullptr : owner_obj, node_, item, exception);
+  if (!updated) return false;
+  node_ = updated;
+  return true;
+}
+
+WASM_MINSIZE bool JSCKeepSet::LinkTo(JSCEnv* env, JSObjectRef owner_obj,
+                                     JSCKeepSet& target,
+                                     JSObjectRef target_owner_obj,
+                                     bool symmetric, JSValueRef* exception) {
+  if (&target == this) return true;
+  if (!EnsureNode(env, owner_obj, exception) ||
+      !target.EnsureNode(env, target_owner_obj, exception)) {
     return false;
   }
-  return true;
-}
-
-WASM_MINSIZE bool JSCKeepSet::AddToken(JSCEnv* env, JSObjectRef owner_obj,
-                                       JSObjectRef token, JSValueRef* exception,
-                                       JSObjectRef skip_obj) {
-  if (!owner_obj || !token || token == skip_obj) return true;
-  for (uint32_t i = 0; i < count_; ++i) {
-    if (tokens_[i] == token) return true;
+  if (node_ == target.node_) return true;
+  if (!env->UpdateKeepNode(nullptr, node_, target.node_, exception)) {
+    return false;
   }
-  if (wasm_unlikely(!env || !env->js_ctx())) return false;
-  const bool created_backing = (backing_array_ == nullptr);
-  JSObjectRef arr = backing_array_;
-  if (created_backing) {
-    JSValueRef local_exc = nullptr;
-    arr = JSObjectMakeArray(env->js_ctx(), 0, nullptr, &local_exc);
-    if (wasm_unlikely(local_exc || !arr)) {
-      if (exception) *exception = local_exc;
-      return false;
-    }
-  }
-  const bool attached = env->AttachKeepToken(owner_obj, arr, token, exception);
-  if (created_backing && attached) {
-    backing_array_ = arr;
-  }
-  if (!attached) return false;
-  for (uint32_t i = 0; i < count_; ++i) {
-    if (tokens_[i] == token) return true;
-  }
-  if (count_ == cap_) {
-    if (cap_ > UINT32_MAX / (2 * sizeof(JSObjectRef))) {
-      ThrowIfException(env->js_ctx(), ErrorTypes::kError, "WebAssembly",
-                       "Out of memory", exception);
-      return false;
-    }
-    const uint32_t new_cap = cap_ ? cap_ * 2 : 4;
-    auto* grown = static_cast<JSObjectRef*>(
-        std::realloc(tokens_, new_cap * sizeof(JSObjectRef)));
-    if (!grown) {
-      ThrowIfException(env->js_ctx(), ErrorTypes::kError, "WebAssembly",
-                       "Out of memory", exception);
-      return false;
-    }
-    tokens_ = grown;
-    cap_ = new_cap;
-  }
-  tokens_[count_++] = token;
-  return true;
-}
-
-WASM_MINSIZE bool JSCKeepSet::MergeFrom(JSCEnv* env, JSObjectRef owner_obj,
-                                        const JSCKeepSet& other,
-                                        JSValueRef* exception,
-                                        JSObjectRef skip_obj) {
-  for (uint32_t i = 0; i < other.count_; ++i) {
-    if (!AddToken(env, owner_obj, other.tokens_[i], exception, skip_obj)) {
-      return false;
-    }
+  if (symmetric &&
+      !env->UpdateKeepNode(nullptr, target.node_, node_, exception)) {
+    return false;
   }
   return true;
 }

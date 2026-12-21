@@ -23,6 +23,8 @@ class JSCEnv;
 
 namespace wasm {
 
+struct WasmBufferKeep;
+
 struct WasmTrackedHandle {
   using DetachCallback = void (*)(WasmTrackedHandle* self, void* exit_ctx);
 
@@ -70,6 +72,22 @@ class WasmStoreOwner {
 
   void DrainHandlesOnExit(void* exit_ctx);
 
+  enum ExecutorGate : uint8_t {
+    kGateJSOwned = 0,
+    kGateOrphaned = 1,
+    kGateOrphanDraining = 2,
+  };
+
+  bool HasDeferredKeeps() const {
+    return deferred_keeps_.load(std::memory_order_relaxed) != nullptr;
+  }
+  void PushDeferredKeep(WasmBufferKeep* keep);
+  void DrainDeferredKeepsOnJSThread();
+  void DrainDeferredAsOrphanCombiner();
+  void EnterJSCall();
+  void LeaveJSCall();
+  void DetachJSThread();
+
   static void Retain(WasmStoreOwner* owner) {
     if (wasm_unlikely(!owner)) return;
     owner->ref_count_.fetch_add(1, std::memory_order_relaxed);
@@ -91,6 +109,14 @@ class WasmStoreOwner {
   void SetReleaseCountForTesting(std::atomic_int* release_count) {
     release_count_for_testing_ = release_count;
   }
+  size_t PendingDeferredKeepsForTesting() const;
+  uint8_t ExecutorGateForTesting() const {
+    return executor_gate_.load(std::memory_order_acquire);
+  }
+  size_t OffThreadLiveDrainsForTesting() const {
+    return off_thread_live_drains_for_testing_.load(std::memory_order_acquire);
+  }
+  void BindCreatorThreadToCurrentForTesting() { creator_tid_ = pthread_self(); }
 
   inline static std::atomic_int live_modules_for_testing_{0};
   inline static std::atomic_int live_instances_for_testing_{0};
@@ -108,6 +134,8 @@ class WasmStoreOwner {
                                            pthread_t tid);
   void FinishHandleDetach();
   void DrainMatchingHandles(void* exit_ctx, bool priority_buffer_phase);
+  void DrainDeferredList(WasmBufferKeep* list, bool check_js_thread);
+  void OrphanJSThread();
   bool Init();
   void ReleaseStore();
   static void MaybeFinishRelease(WasmStoreOwner* owner);
@@ -123,14 +151,44 @@ class WasmStoreOwner {
   pthread_t detaching_tid_{};
   bool detaching_active_ = false;
   WasmTrackedHandle head_;
+  std::atomic<WasmBufferKeep*> deferred_keeps_{nullptr};
+  std::atomic<uint8_t> executor_gate_{kGateJSOwned};
+  uint32_t js_call_depth_ = 0;
+  bool js_detach_pending_ = false;
+#if defined(QJS_UNITTEST)
+  pthread_t creator_tid_{};
+  std::atomic_size_t off_thread_live_drains_for_testing_{0};
+#endif
   std::atomic_int ref_count_{0};
   std::atomic_bool release_requested_{false};
   std::atomic_bool release_claimed_{false};
   std::atomic_int* release_count_for_testing_ = nullptr;
 };
 
+class WasmJSCallScope {
+ public:
+  explicit WasmJSCallScope(WasmStoreOwner* owner) : owner_(owner) {
+    if (owner_) {
+      WasmStoreOwner::Retain(owner_);
+      owner_->EnterJSCall();
+    }
+  }
+  ~WasmJSCallScope() {
+    if (owner_) {
+      owner_->LeaveJSCall();
+      WasmStoreOwner::Release(owner_);
+    }
+  }
+  WasmJSCallScope(const WasmJSCallScope&) = delete;
+  WasmJSCallScope& operator=(const WasmJSCallScope&) = delete;
+
+ private:
+  WasmStoreOwner* owner_;
+};
+
 struct WasmBufferKeep {
   WasmTrackedHandle tracked;
+  WasmBufferKeep* next_deferred = nullptr;
   WasmStoreOwner* owner = nullptr;
   wasm_memory_t* memory = nullptr;
   std::atomic_bool dropped{false};
@@ -144,6 +202,7 @@ struct WasmBufferKeep {
   }
 
   bool DropOnce();
+  static void DeferDrop(WasmBufferKeep* keep);
 };
 
 inline wasm_trap_t* NewJsExceptionTrap(wasm_store_t* store) {

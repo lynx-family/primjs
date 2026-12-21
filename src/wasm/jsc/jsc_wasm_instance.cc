@@ -45,13 +45,13 @@ struct JSCImportScratch {
   wasm_func_t** bridges = nullptr;
   wasm_global_t** globals = nullptr;
   JSCWasmTable** imported_tables = nullptr;
-  const JSCKeepSet** inherited_keeps = nullptr;
+  JSCWasmFunction** imported_funcs = nullptr;
   JSValueRef* keep_items = nullptr;
   JSObjectRef* temp_protected = nullptr;
   size_t n_bridges = 0;
   size_t n_globals = 0;
   size_t n_tables = 0;
-  size_t n_keeps = 0;
+  size_t n_imported_funcs = 0;
   size_t n_keep_items = 0;
   size_t n_protected = 0;
 
@@ -69,15 +69,15 @@ struct JSCImportScratch {
 
   bool Init(size_t count) {
     const size_t cap = count > 0 ? count : 1;
-    if (cap > SIZE_MAX / (7 * sizeof(void*))) return false;
-    raw = static_cast<void**>(std::calloc(cap, 7 * sizeof(void*)));
+    // +1 extra slot in temp_protected for the pre-created instance keep node.
+    if (cap > (SIZE_MAX - sizeof(void*)) / (7 * sizeof(void*))) return false;
+    raw = static_cast<void**>(std::calloc(cap * 7 + 1, sizeof(void*)));
     if (!raw) return false;
     externs = reinterpret_cast<wasm_extern_t**>(raw);
     bridges = reinterpret_cast<wasm_func_t**>(raw + cap);
     globals = reinterpret_cast<wasm_global_t**>(raw + cap * 2);
     imported_tables = reinterpret_cast<JSCWasmTable**>(raw + cap * 3);
-    inherited_keeps =
-        static_cast<const JSCKeepSet**>(static_cast<void*>(raw + cap * 4));
+    imported_funcs = reinterpret_cast<JSCWasmFunction**>(raw + cap * 4);
     keep_items = static_cast<JSValueRef*>(static_cast<void*>(raw + cap * 5));
     temp_protected = reinterpret_cast<JSObjectRef*>(raw + cap * 6);
     return true;
@@ -169,9 +169,9 @@ WASM_MINSIZE_HOT bool BindJSCImports(JSContextRef ctx, JSCEnv* env,
                              exception);
             return false;
           }
-          if (!exported->keep_set().empty()) {
-            scratch->inherited_keeps[scratch->n_keeps++] =
-                &exported->keep_set();
+          if (!exported->keep_set().empty() ||
+              exported->signature().has_ref_type()) {
+            scratch->imported_funcs[scratch->n_imported_funcs++] = exported;
           }
           scratch->externs[i] = wasm_func_as_extern(exported->function());
         } else {
@@ -294,12 +294,10 @@ WASM_MINSIZE_HOT bool BindJSCImports(JSContextRef ctx, JSCEnv* env,
   return true;
 }
 
-WASM_MINSIZE_HOT bool PopulateJSCExports(JSContextRef ctx, JSCEnv* env,
-                                         JSObjectRef exports_obj,
-                                         wasm_module_t* module,
-                                         wasm_instance_t* instance,
-                                         const JSCKeepSet& instance_keep,
-                                         JSValueRef* exception) {
+WASM_MINSIZE_HOT bool PopulateJSCExports(
+    JSContextRef ctx, JSCEnv* env, JSObjectRef instance_obj,
+    JSObjectRef exports_obj, wasm_module_t* module, wasm_instance_t* instance,
+    JSCKeepSet& instance_keep, JSValueRef* exception) {
   wasm_exporttype_vec_t export_types = {0, nullptr};
   wasm_extern_vec_t externs = {0, nullptr};
   wasm_module_exports(module, &export_types);
@@ -309,46 +307,41 @@ WASM_MINSIZE_HOT bool PopulateJSCExports(JSContextRef ctx, JSCEnv* env,
     wasm_exporttype_vec_t* types;
     wasm_extern_vec_t* exts;
     size_t transferred = 0;
-    JSCWasmFunction** heap_fns = nullptr;
-    JSCWasmTable** heap_tbls = nullptr;
     ~ExportVecGuard() {
-      std::free(heap_fns);
-      std::free(heap_tbls);
       wasm_exporttype_vec_delete(types);
       for (size_t i = 0; i < transferred && i < exts->size; ++i) {
         exts->data[i] = nullptr;
       }
       wasm_extern_vec_delete(exts);
     }
-  } vec_guard{&export_types, &externs, 0, nullptr, nullptr};
+  } vec_guard{&export_types, &externs, 0};
 
   if (export_types.size != externs.size) return false;
 
-  bool has_exported_table = false;
-  for (size_t i = 0; i < externs.size; ++i) {
-    if (externs.data[i] &&
-        wasm_extern_kind(externs.data[i]) == WASM_EXTERN_TABLE) {
-      has_exported_table = true;
-      break;
+  bool need_inst_node = !instance_keep.empty();
+  for (size_t i = 0; !need_inst_node && i < externs.size; ++i) {
+    wasm_extern_t* ext = externs.data[i];
+    if (!ext) continue;
+    const wasm_externkind_t kind = wasm_extern_kind(ext);
+    if (kind == WASM_EXTERN_TABLE ||
+        (kind == WASM_EXTERN_FUNC &&
+         FuncHasRefType(wasm_extern_as_func(ext)))) {
+      need_inst_node = true;
     }
   }
-  JSCWasmFunction* inline_fns[16];
-  JSCWasmTable* inline_tbls[4];
-  JSCWasmFunction** exp_fns = inline_fns;
-  JSCWasmTable** exp_tbls = inline_tbls;
-  size_t n_exp_fns = 0;
-  size_t n_exp_tbls = 0;
-  if (has_exported_table && externs.size > 16) {
-    vec_guard.heap_fns = static_cast<JSCWasmFunction**>(
-        std::malloc(externs.size * sizeof(JSCWasmFunction*)));
-    if (!vec_guard.heap_fns) return false;
-    exp_fns = vec_guard.heap_fns;
+  if (need_inst_node &&
+      !instance_keep.EnsureNode(env, instance_obj, exception)) {
+    return false;
   }
-  if (has_exported_table && externs.size > 4) {
-    vec_guard.heap_tbls = static_cast<JSCWasmTable**>(
-        std::malloc(externs.size * sizeof(JSCWasmTable*)));
-    if (!vec_guard.heap_tbls) return false;
-    exp_tbls = vec_guard.heap_tbls;
+  struct ProtectedKeepNode {
+    JSContextRef ctx;
+    JSObjectRef node;
+    ~ProtectedKeepNode() {
+      if (node) JSValueUnprotect(ctx, node);
+    }
+  } keep_node_guard{ctx, instance_keep.node()};
+  if (keep_node_guard.node) {
+    JSValueProtect(ctx, keep_node_guard.node);
   }
 
   JSValueRef cached_func_proto = nullptr;
@@ -371,14 +364,11 @@ WASM_MINSIZE_HOT bool PopulateJSCExports(JSContextRef ctx, JSCEnv* env,
             export_name_str, &cached_func_proto, &reused);
         if (wrapped && !reused) {
           auto* fn = static_cast<JSCWasmFunction*>(JSObjectGetPrivate(wrapped));
-          if (fn) {
-            if (has_exported_table) exp_fns[n_exp_fns++] = fn;
-            if (!instance_keep.empty() &&
-                !fn->keep_set().MergeFrom(env, wrapped, instance_keep,
-                                          exception)) {
-              fn->ClearHostInfoCache();
-              return false;
-            }
+          if (fn && !instance_keep.empty() &&
+              !fn->keep_set().BindNode(env, wrapped, instance_keep.node(),
+                                       exception)) {
+            fn->ClearHostInfoCache();
+            return false;
           }
         }
         break;
@@ -395,17 +385,13 @@ WASM_MINSIZE_HOT bool PopulateJSCExports(JSContextRef ctx, JSCEnv* env,
         if (wrapped) {
           auto* tbl = static_cast<JSCWasmTable*>(JSObjectGetPrivate(wrapped));
           if (tbl) {
-            bool seen_tbl = false;
-            for (size_t ti = 0; ti < n_exp_tbls; ++ti) {
-              if (exp_tbls[ti] == tbl) {
-                seen_tbl = true;
-                break;
+            if (tbl->keep_set().empty()) {
+              if (!tbl->keep_set().BindNode(env, wrapped, instance_keep.node(),
+                                            exception)) {
+                return false;
               }
-            }
-            if (!seen_tbl) exp_tbls[n_exp_tbls++] = tbl;
-            if (!instance_keep.empty() &&
-                !tbl->keep_set().MergeFrom(env, wrapped, instance_keep,
-                                           exception, wrapped)) {
+            } else if (!instance_keep.LinkTo(env, instance_obj, tbl->keep_set(),
+                                             wrapped, true, exception)) {
               return false;
             }
           }
@@ -440,19 +426,6 @@ WASM_MINSIZE_HOT bool PopulateJSCExports(JSContextRef ctx, JSCEnv* env,
     JSObjectSetProperty(ctx, exports_obj, export_name_str, wrapped,
                         kJSPropertyAttributeNone, exception);
     if (exception && *exception) return false;
-  }
-
-  for (size_t fi = 0; fi < n_exp_fns; ++fi) {
-    for (size_t ti = 0; ti < n_exp_tbls; ++ti) {
-      if (!exp_fns[fi]->keep_set().AddToken(env, exp_fns[fi]->js_object(),
-                                            exp_tbls[ti]->js_object(),
-                                            exception)) {
-        for (size_t k = fi; k < n_exp_fns; ++k) {
-          exp_fns[k]->ClearHostInfoCache();
-        }
-        return false;
-      }
-    }
   }
   return true;
 }
@@ -558,11 +531,7 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmInstance::CallAsConstructor(
   }
 
   wasm::WasmStoreOwner* call_owner = env->store_owner();
-  wasm::WasmStoreOwner::Retain(call_owner);
-  struct OwnerCallGuard {
-    wasm::WasmStoreOwner* owner;
-    ~OwnerCallGuard() { wasm::WasmStoreOwner::Release(owner); }
-  } call_guard{call_owner};
+  wasm::WasmJSCallScope call_guard(call_owner);
 
   const wasm_importtype_vec_t* import_types = mod->ImportTypes();
   const size_t import_count = import_types->size;
@@ -581,6 +550,7 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmInstance::CallAsConstructor(
     }
   } imports_keep_guard{ctx, &imports_keep};
 
+  JSObjectRef inst_node = nullptr;
   if (import_count > 0) {
     if (!BindJSCImports(ctx, env, call_owner, import_obj, import_types,
                         &scratch, exception)) {
@@ -596,17 +566,44 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmInstance::CallAsConstructor(
       if ((exception && *exception) || !imports_keep) return nullptr;
       JSValueProtect(ctx, imports_keep);
     }
-    for (size_t i = 0; i < scratch.n_tables; ++i) {
-      JSCWasmTable* tbl = scratch.imported_tables[i];
-      if (!tbl->keep_set().AddToken(env, tbl->js_object(), imports_keep,
-                                    exception, tbl->js_object())) {
-        return nullptr;
-      }
-      for (size_t k = 0; k < scratch.n_keeps; ++k) {
-        if (!tbl->keep_set().MergeFrom(env, tbl->js_object(),
-                                       *scratch.inherited_keeps[k], exception,
-                                       tbl->js_object())) {
+    if (scratch.n_keep_items > 0 || scratch.n_tables > 0 ||
+        scratch.n_imported_funcs > 0) {
+      inst_node =
+          env->UpdateKeepNode(nullptr, nullptr, imports_keep, exception);
+      if (!inst_node) return nullptr;
+      scratch.PinTemp(inst_node);
+      for (size_t i = 0; i < scratch.n_tables; ++i) {
+        JSCWasmTable* tbl = scratch.imported_tables[i];
+        if (!tbl->keep_set().EnsureNode(env, tbl->js_object(), exception)) {
           return nullptr;
+        }
+        JSObjectRef tbl_node = tbl->keep_set().node();
+        if (tbl_node != inst_node) {
+          if (!env->UpdateKeepNode(nullptr, inst_node, tbl_node, exception) ||
+              !env->UpdateKeepNode(nullptr, tbl_node, inst_node, exception)) {
+            return nullptr;
+          }
+        }
+      }
+      for (size_t k = 0; k < scratch.n_imported_funcs; ++k) {
+        JSCWasmFunction* fn = scratch.imported_funcs[k];
+        if (fn->signature().has_ref_type()) {
+          if (!fn->keep_set().EnsureNode(env, fn->js_object(), exception)) {
+            return nullptr;
+          }
+          JSObjectRef fn_node = fn->keep_set().node();
+          if (fn_node != inst_node) {
+            if (!env->UpdateKeepNode(nullptr, inst_node, fn_node, exception) ||
+                !env->UpdateKeepNode(nullptr, fn_node, inst_node, exception)) {
+              return nullptr;
+            }
+          }
+        } else if (!fn->keep_set().empty()) {
+          JSObjectRef fn_node = fn->keep_set().node();
+          if (fn_node != inst_node &&
+              !env->UpdateKeepNode(nullptr, inst_node, fn_node, exception)) {
+            return nullptr;
+          }
         }
       }
     }
@@ -660,30 +657,17 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmInstance::CallAsConstructor(
   JSObjectRef instance_obj = JSObjectMake(ctx, class_ref(), nullptr);
   if (!RetainWasmRootOnJSCObject(ctx, instance_obj, env->wasm_root(),
                                  exception) ||
-      !inst_data->keep_set().AddToken(env, instance_obj, imports_keep,
-                                      exception)) {
+      (inst_node && !inst_data->keep_set().BindNode(env, instance_obj,
+                                                    inst_node, exception))) {
     return nullptr;
-  }
-  for (size_t i = 0; i < scratch.n_tables; ++i) {
-    if (!inst_data->keep_set().AddToken(env, instance_obj,
-                                        scratch.imported_tables[i]->js_object(),
-                                        exception)) {
-      return nullptr;
-    }
-  }
-  for (size_t k = 0; k < scratch.n_keeps; ++k) {
-    if (!inst_data->keep_set().MergeFrom(
-            env, instance_obj, *scratch.inherited_keeps[k], exception)) {
-      return nullptr;
-    }
   }
   JSObjectSetPrototype(ctx, instance_obj, prototype);
 
   JSObjectRef exports_obj = JSObjectMake(ctx, nullptr, nullptr);
   JSValueRef orig_exports_proto = JSObjectGetPrototype(ctx, exports_obj);
   JSObjectSetPrototype(ctx, exports_obj, JSValueMakeNull(ctx));
-  if (!PopulateJSCExports(ctx, env, exports_obj, mod->module(), wasm_inst,
-                          inst_data->keep_set(), exception)) {
+  if (!PopulateJSCExports(ctx, env, instance_obj, exports_obj, mod->module(),
+                          wasm_inst, inst_data->keep_set(), exception)) {
     if (!exception || !*exception) {
       ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
                        ErrorMessages::kInstantiationFailed_1001, exception);

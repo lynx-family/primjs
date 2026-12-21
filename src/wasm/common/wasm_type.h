@@ -29,6 +29,27 @@ inline void DeleteWasmValRefIfNeeded(wasm_val_t& val) {
   }
 }
 
+inline bool FuncHasRefType(const wasm_func_t* func) {
+  if (!func) return false;
+  wasm_functype_t* ft = wasm_func_type(func);
+  if (!ft) return false;
+  bool has_ref = false;
+  const wasm_valtype_vec_t* params = wasm_functype_params(ft);
+  for (size_t i = 0; !has_ref && params && i < params->size; ++i) {
+    if (wasm_valkind_is_ref(wasm_valtype_kind(params->data[i]))) {
+      has_ref = true;
+    }
+  }
+  const wasm_valtype_vec_t* results = wasm_functype_results(ft);
+  for (size_t i = 0; !has_ref && results && i < results->size; ++i) {
+    if (wasm_valkind_is_ref(wasm_valtype_kind(results->data[i]))) {
+      has_ref = true;
+    }
+  }
+  wasm_functype_delete(ft);
+  return has_ref;
+}
+
 inline char* PrepareWasmCName(const wasm_name_t* name,
                               char (&inline_buf)[128]) {
   const char* data = name ? name->data : "";
@@ -62,7 +83,9 @@ class WasmSignature {
 
   size_t param_count() const { return param_count_; }
   size_t result_count() const { return result_count_; }
+  bool has_ref_param() const { return has_ref_param_; }
   bool has_ref_result() const { return has_ref_result_; }
+  bool has_ref_type() const { return has_ref_param_ || has_ref_result_; }
   const wasm_valkind_t* param_kinds() const {
     return (param_count_ + result_count_ > kInlineCap) ? heap_kinds_
                                                        : inline_kinds_;
@@ -77,6 +100,7 @@ class WasmSignature {
   uint16_t param_count_ = 0;
   uint16_t result_count_ = 0;
   bool ready_ = false;
+  bool has_ref_param_ = false;
   bool has_ref_result_ = false;
   wasm_valkind_t inline_kinds_[kInlineCap] = {};
   wasm_valkind_t* heap_kinds_ = nullptr;

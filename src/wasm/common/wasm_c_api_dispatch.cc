@@ -44,16 +44,20 @@ WASM_MINSIZE bool WasmSignature::EnsureSlow(const wasm_func_t* func) {
   }
   param_count_ = static_cast<uint16_t>(params->size);
   result_count_ = static_cast<uint16_t>(results->size);
-  bool any_ref = false;
+  bool any_ref_param = false;
+  bool any_ref_result = false;
   for (size_t i = 0; i < params->size; ++i) {
-    dst[i] = wasm_valtype_kind(params->data[i]);
+    const wasm_valkind_t pk = wasm_valtype_kind(params->data[i]);
+    dst[i] = pk;
+    any_ref_param |= wasm_valkind_is_ref(pk);
   }
   for (size_t i = 0; i < results->size; ++i) {
     const wasm_valkind_t rk = wasm_valtype_kind(results->data[i]);
     dst[params->size + i] = rk;
-    any_ref |= wasm_valkind_is_ref(rk);
+    any_ref_result |= wasm_valkind_is_ref(rk);
   }
-  has_ref_result_ = any_ref;
+  has_ref_param_ = any_ref_param;
+  has_ref_result_ = any_ref_result;
   wasm_functype_delete(type);
   ready_ = true;
   return true;
@@ -203,6 +207,9 @@ WasmStoreOwner::WasmStoreOwner() {
   pthread_cond_init(&tracked_cv_, nullptr);
   head_.prev = &head_;
   head_.next = &head_;
+#if defined(QJS_UNITTEST)
+  creator_tid_ = pthread_self();
+#endif
 }
 
 WasmStoreOwner::~WasmStoreOwner() {
@@ -243,6 +250,9 @@ WASM_MINSIZE bool WasmStoreOwner::Init() {
 }
 
 WASM_MINSIZE void WasmStoreOwner::ReleaseStore() {
+  // Every queued WasmBufferKeep holds a WasmStoreOwner::Retain reference, so
+  // ref_count_ cannot reach zero while deferred_keeps_ is non-empty.
+  WASM_DCHECK(deferred_keeps_.load(std::memory_order_acquire) == nullptr);
   if (store_) {
     wasm_store_delete(store_);
     store_ = nullptr;
@@ -331,7 +341,109 @@ WASM_MINSIZE void WasmStoreOwner::DrainMatchingHandles(
 WASM_MINSIZE void WasmStoreOwner::DrainHandlesOnExit(void* exit_ctx) {
   DrainMatchingHandles(exit_ctx, true);
   DrainMatchingHandles(exit_ctx, false);
+  DrainDeferredKeepsOnJSThread();
 }
+
+void WasmStoreOwner::PushDeferredKeep(WasmBufferKeep* keep) {
+  WasmBufferKeep* head = deferred_keeps_.load(std::memory_order_relaxed);
+  do {
+    keep->next_deferred = head;
+  } while (!deferred_keeps_.compare_exchange_weak(
+      head, keep, std::memory_order_seq_cst, std::memory_order_relaxed));
+}
+
+WASM_MINSIZE void WasmStoreOwner::DrainDeferredList(WasmBufferKeep* list,
+                                                    bool check_js_thread) {
+#if defined(QJS_UNITTEST)
+  if (check_js_thread && !pthread_equal(pthread_self(), creator_tid_)) {
+    off_thread_live_drains_for_testing_.fetch_add(1, std::memory_order_relaxed);
+  }
+#else
+  (void)check_js_thread;
+#endif
+  while (list) {
+    WasmBufferKeep* next = list->next_deferred;
+    list->next_deferred = nullptr;
+    WasmStoreOwner* keep_owner = list->owner;
+    list->owner = nullptr;
+    if (list->memory) {
+      wasm_memory_delete(list->memory);
+      list->memory = nullptr;
+    }
+    delete list;
+    WasmStoreOwner::Release(keep_owner);
+    list = next;
+  }
+}
+
+void WasmStoreOwner::DrainDeferredKeepsOnJSThread() {
+  if (executor_gate_.load(std::memory_order_acquire) != kGateJSOwned) {
+    return;
+  }
+  while (WasmBufferKeep* list =
+             deferred_keeps_.exchange(nullptr, std::memory_order_seq_cst)) {
+    DrainDeferredList(list, true);
+  }
+}
+
+WASM_MINSIZE void WasmStoreOwner::DrainDeferredAsOrphanCombiner() {
+  for (;;) {
+    uint8_t expected = kGateOrphaned;
+    if (!executor_gate_.compare_exchange_strong(expected, kGateOrphanDraining,
+                                                std::memory_order_seq_cst,
+                                                std::memory_order_seq_cst)) {
+      return;
+    }
+    while (WasmBufferKeep* list =
+               deferred_keeps_.exchange(nullptr, std::memory_order_seq_cst)) {
+      DrainDeferredList(list, false);
+    }
+    executor_gate_.store(kGateOrphaned, std::memory_order_seq_cst);
+    if (deferred_keeps_.load(std::memory_order_seq_cst) == nullptr) {
+      return;
+    }
+  }
+}
+
+void WasmStoreOwner::OrphanJSThread() {
+  if (executor_gate_.load(std::memory_order_acquire) != kGateJSOwned) {
+    return;
+  }
+  DrainDeferredKeepsOnJSThread();
+  executor_gate_.store(kGateOrphaned, std::memory_order_seq_cst);
+  if (deferred_keeps_.load(std::memory_order_seq_cst) != nullptr) {
+    DrainDeferredAsOrphanCombiner();
+  }
+}
+
+void WasmStoreOwner::EnterJSCall() { ++js_call_depth_; }
+
+void WasmStoreOwner::LeaveJSCall() {
+  WASM_DCHECK(js_call_depth_ > 0);
+  if (--js_call_depth_ == 0 && js_detach_pending_) {
+    OrphanJSThread();
+  }
+}
+
+WASM_MINSIZE void WasmStoreOwner::DetachJSThread() {
+  js_detach_pending_ = true;
+  if (js_call_depth_ == 0) {
+    OrphanJSThread();
+  } else {
+    DrainDeferredKeepsOnJSThread();
+  }
+}
+
+#if defined(QJS_UNITTEST)
+size_t WasmStoreOwner::PendingDeferredKeepsForTesting() const {
+  size_t n = 0;
+  for (WasmBufferKeep* cur = deferred_keeps_.load(std::memory_order_acquire);
+       cur != nullptr; cur = cur->next_deferred) {
+    ++n;
+  }
+  return n;
+}
+#endif
 
 WASM_MINSIZE bool WasmStoreOwner::TryRetain(WasmStoreOwner* owner) {
   if (wasm_unlikely(!owner)) return false;
@@ -423,6 +535,26 @@ WASM_MINSIZE bool WasmBufferKeep::DropOnce() {
     WasmStoreOwner::Release(owner);
   }
   return unlinked;
+}
+
+WASM_MINSIZE void WasmBufferKeep::DeferDrop(WasmBufferKeep* keep) {
+  if (!keep) return;
+  if (keep->dropped.exchange(true, std::memory_order_acq_rel)) {
+    return;
+  }
+  WasmStoreOwner* owner = keep->owner;
+  if (!owner) {
+    if (keep->memory) {
+      wasm_memory_delete(keep->memory);
+      keep->memory = nullptr;
+    }
+    delete keep;
+    return;
+  }
+  WasmStoreOwner::Retain(owner);
+  owner->PushDeferredKeep(keep);
+  owner->DrainDeferredAsOrphanCombiner();
+  WasmStoreOwner::Release(owner);
 }
 
 void WasmLogPrint(int level, const char* format, ...) {

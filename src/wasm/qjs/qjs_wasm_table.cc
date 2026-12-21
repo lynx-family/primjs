@@ -247,11 +247,13 @@ LEPUSValue QJSWasmTable::GetIndexCallback(LEPUSContext* ctx,
   if (!was_wrapped && !LEPUS_IsException(wrapped) && LEPUS_IsObject(wrapped)) {
     if (auto* fn = static_cast<QJSWasmFunction*>(
             LEPUS_GetOpaque(wrapped, QJSWasmFunction::class_id()))) {
-      if (!fn->AddKeepToken(ctx, this_val)) {
+      HandleScope wrap_scope(ctx, &wrapped, HANDLE_TYPE_LEPUS_VALUE);
+      if (!tbl->EnsureKeepNode(ctx)) {
         fn->ClearHostInfoCache();
         FreeValueIfRC(ctx, wrapped);
         return LEPUS_ThrowOutOfMemory(ctx);
       }
+      fn->BindKeepNode(ctx, tbl->keep_node());
     }
   }
   return wrapped;
@@ -303,9 +305,18 @@ LEPUSValue QJSWasmTable::SetIndexCallback(LEPUSContext* ctx,
     func_addr = fn->function();
   }
 
-  if (fn && fn->HasKeepTokens() &&
-      !tbl->MergeKeepSet(ctx, *fn, LEPUS_VALUE_GET_PTR(this_val))) {
-    return LEPUS_ThrowOutOfMemory(ctx);
+  if (fn) {
+    const bool ref_sig =
+        fn->EnsureSignature() && fn->signature().has_ref_type();
+    if (ref_sig) {
+      if (!tbl->LinkKeepNodeTo(ctx, *fn, true)) {
+        return LEPUS_ThrowOutOfMemory(ctx);
+      }
+    } else if (fn->HasKeepNode()) {
+      if (!tbl->AddKeepItem(ctx, fn->keep_node())) {
+        return LEPUS_ThrowOutOfMemory(ctx);
+      }
+    }
   }
   if (!wasm_table_set(tbl->table_, static_cast<uint32_t>(index),
                       func_addr ? wasm_func_as_ref(func_addr) : nullptr)) {

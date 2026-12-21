@@ -21,28 +21,31 @@ namespace primjs::jsc {
 
 class JSCEnv;
 
-// Deduplicated C++ + private-WeakMap keep-set for JSC Wasm wrapper objects.
-// Tokens are stored in an internal WeakMap owned by JSCEnv so JS code cannot
-// inspect, overwrite, delete, or block attachment via Object.freeze().
+// Deduplicated private-WeakMap keep-node handle for JSC Wasm wrapper objects.
+// Each node is a GC-managed Set (with null-proto Array fallback) bound to its
+// owning wrapper in JSCEnv's private WeakMap, so JS code cannot inspect,
+// mutate, or block attachment via Object.freeze(), while connected-component
+// edges between nodes are traced natively by JSC's ephemeron collector.
 class JSCKeepSet {
  public:
   JSCKeepSet() = default;
-  ~JSCKeepSet() { std::free(tokens_); }
   JSCKeepSet(const JSCKeepSet&) = delete;
   JSCKeepSet& operator=(const JSCKeepSet&) = delete;
 
-  bool empty() const { return count_ == 0; }
+  bool empty() const { return node_ == nullptr; }
+  JSObjectRef node() const { return node_; }
 
-  bool AddToken(JSCEnv* env, JSObjectRef owner_obj, JSObjectRef token,
-                JSValueRef* exception, JSObjectRef skip_obj = nullptr);
-  bool MergeFrom(JSCEnv* env, JSObjectRef owner_obj, const JSCKeepSet& other,
-                 JSValueRef* exception, JSObjectRef skip_obj = nullptr);
+  bool EnsureNode(JSCEnv* env, JSObjectRef owner_obj, JSValueRef* exception);
+  bool BindNode(JSCEnv* env, JSObjectRef owner_obj, JSObjectRef existing_node,
+                JSValueRef* exception);
+  bool AddItem(JSCEnv* env, JSObjectRef owner_obj, JSObjectRef item,
+               JSValueRef* exception);
+  bool LinkTo(JSCEnv* env, JSObjectRef owner_obj, JSCKeepSet& target,
+              JSObjectRef target_owner_obj, bool symmetric,
+              JSValueRef* exception);
 
  private:
-  JSObjectRef backing_array_ = nullptr;
-  JSObjectRef* tokens_ = nullptr;
-  uint32_t count_ = 0;
-  uint32_t cap_ = 0;
+  JSObjectRef node_ = nullptr;
 };
 
 class JSCEnv {
@@ -139,8 +142,8 @@ class JSCEnv {
                                   void* expected_private,
                                   JSValueRef* exception);
 
-  bool AttachKeepToken(JSObjectRef owner_obj, JSObjectRef backing_array,
-                       JSObjectRef token, JSValueRef* exception);
+  JSObjectRef UpdateKeepNode(JSObjectRef owner_obj, JSObjectRef node_obj,
+                             JSObjectRef item_obj, JSValueRef* exception);
 
 #if defined(QJS_UNITTEST)
   size_t ProtectedRootCountForTesting() const {

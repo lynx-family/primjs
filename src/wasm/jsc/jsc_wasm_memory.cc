@@ -21,8 +21,7 @@ void ReleaseJSCBufferMemory(void* bytes, void* context) {
   (void)bytes;
   if (!context) return;
   auto* keep = static_cast<wasm::WasmBufferKeep*>(context);
-  keep->DropOnce();
-  delete keep;
+  wasm::WasmBufferKeep::DeferDrop(keep);
 }
 }  // namespace
 
@@ -379,6 +378,10 @@ JSValueRef JSCWasmMemory::GrowCallback(JSContextRef ctx, JSObjectRef function,
   if (!memory || !memory->memory_ || argc < 1) {
     return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
                          ErrorMessages::kNoConvertibleNum_1001, exception);
+  }
+  if (memory->store_owner_ &&
+      wasm_unlikely(memory->store_owner_->HasDeferredKeeps())) {
+    memory->store_owner_->DrainDeferredKeepsOnJSThread();
   }
 
   if (!JSValueIsNumber(ctx, argv[0])) {

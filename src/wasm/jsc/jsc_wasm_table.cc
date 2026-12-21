@@ -363,6 +363,7 @@ JSValueRef JSCWasmTable::GetIndexCallback(JSContextRef ctx,
     return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
                          ErrorMessages::kInvalidArgs_1002, exception);
   }
+  env->FlushDeferredUnprotects();
 
   int32_t index = 0;
   if (!JSValueGetInt32(ctx, argv[0], &index, exception) || index < 0) {
@@ -391,7 +392,9 @@ JSValueRef JSCWasmTable::GetIndexCallback(JSContextRef ctx,
       ctx, env, func_ref, nullptr, exception, nullptr, nullptr, &reused);
   if (wrapped && !reused) {
     if (auto* fn = static_cast<JSCWasmFunction*>(JSObjectGetPrivate(wrapped))) {
-      if (!fn->keep_set().AddToken(env, wrapped, thisObject, exception)) {
+      if (!tbl->keep_set().EnsureNode(env, thisObject, exception) ||
+          !fn->keep_set().BindNode(env, wrapped, tbl->keep_set().node(),
+                                   exception)) {
         fn->ClearHostInfoCache();
         return env->undef();
       }
@@ -419,6 +422,7 @@ JSValueRef JSCWasmTable::SetIndexCallback(JSContextRef ctx,
     return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
                          ErrorMessages::kInvalidArgs_1003, exception);
   }
+  env->FlushDeferredUnprotects();
 
   int32_t index = 0;
   if (!JSValueGetInt32(ctx, argv[0], &index, exception) || index < 0) {
@@ -436,13 +440,14 @@ JSValueRef JSCWasmTable::SetIndexCallback(JSContextRef ctx,
 
   JSValueRef value_val = argv[1];
   wasm_func_t* func_addr = nullptr;
+  JSObjectRef fn_obj = nullptr;
   JSCWasmFunction* fn = nullptr;
   if (!JSValueIsNull(ctx, value_val)) {
     if (!JSCWasmFunction::IsWasmFunction(ctx, value_val)) {
       return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
                            ErrorMessages::kInvalidTableElem_1001, exception);
     }
-    JSObjectRef fn_obj = JSValueToObject(ctx, value_val, nullptr);
+    fn_obj = JSValueToObject(ctx, value_val, nullptr);
     fn = static_cast<JSCWasmFunction*>(JSObjectGetPrivate(fn_obj));
     if (!fn || fn->store_owner() != tbl->store_owner_) {
       return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
@@ -452,10 +457,20 @@ JSValueRef JSCWasmTable::SetIndexCallback(JSContextRef ctx,
     func_addr = fn->function();
   }
 
-  if (fn && !fn->keep_set().empty() &&
-      !tbl->keep_set().MergeFrom(env, thisObject, fn->keep_set(), exception,
-                                 thisObject)) {
-    return env->undef();
+  if (fn) {
+    const bool ref_sig =
+        fn->EnsureSignature() && fn->signature().has_ref_type();
+    if (ref_sig) {
+      if (!tbl->keep_set().LinkTo(env, thisObject, fn->keep_set(), fn_obj, true,
+                                  exception)) {
+        return env->undef();
+      }
+    } else if (!fn->keep_set().empty()) {
+      if (!tbl->keep_set().AddItem(env, thisObject, fn->keep_set().node(),
+                                   exception)) {
+        return env->undef();
+      }
+    }
   }
   if (!wasm_table_set(tbl->table_, static_cast<uint32_t>(index),
                       func_addr ? wasm_func_as_ref(func_addr) : nullptr)) {
@@ -480,6 +495,10 @@ JSValueRef JSCWasmTable::GrowCallback(JSContextRef ctx, JSObjectRef function,
   if (!tbl || !tbl->table_ || argc < 1) {
     return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
                          ErrorMessages::kNoConvertibleNum_1003, exception);
+  }
+  if (JSCEnv* env =
+          tbl->store_owner_ ? tbl->store_owner_->active_jsc_env() : nullptr) {
+    env->FlushDeferredUnprotects();
   }
 
   int32_t delta = 0;

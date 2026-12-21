@@ -52,11 +52,11 @@ struct ImportScratch {
   wasm_func_t** bridges = nullptr;
   wasm_global_t** globals = nullptr;
   QJSWasmTable** imported_tables = nullptr;
-  const QJSWasmWrapperBase** inherited_keeps = nullptr;
+  QJSWasmFunction** imported_funcs = nullptr;
   size_t n_bridges = 0;
   size_t n_globals = 0;
   size_t n_tables = 0;
-  size_t n_keeps = 0;
+  size_t n_imported_funcs = 0;
   bool committed = false;
 
   bool Init(size_t count) {
@@ -68,8 +68,7 @@ struct ImportScratch {
     bridges = reinterpret_cast<wasm_func_t**>(raw + cap);
     globals = reinterpret_cast<wasm_global_t**>(raw + cap * 2);
     imported_tables = reinterpret_cast<QJSWasmTable**>(raw + cap * 3);
-    inherited_keeps = static_cast<const QJSWasmWrapperBase**>(
-        static_cast<void*>(raw + cap * 4));
+    imported_funcs = reinterpret_cast<QJSWasmFunction**>(raw + cap * 4);
     return true;
   }
 
@@ -169,8 +168,9 @@ WASM_MINSIZE_HOT bool BindModuleImports(
           } else if (!AppendJSKeepItem(ctx, temp_keep, temp_keep_len, target)) {
             ok = false;
           } else {
-            if (exported->HasKeepTokens()) {
-              scratch->inherited_keeps[scratch->n_keeps++] = exported;
+            if (exported->HasKeepNode() ||
+                exported->signature().has_ref_type()) {
+              scratch->imported_funcs[scratch->n_imported_funcs++] = exported;
             }
             scratch->externs[i] = wasm_func_as_extern(exported->function());
           }
@@ -315,10 +315,12 @@ WASM_MINSIZE_HOT bool BindModuleImports(
   return true;
 }
 
-WASM_MINSIZE_HOT bool PopulateInstanceExports(
-    LEPUSContext* ctx, QJSEnv* env, LEPUSValue exports_obj,
-    wasm_module_t* module, wasm_instance_t* instance,
-    const QJSWasmWrapperBase& instance_keep) {
+WASM_MINSIZE_HOT bool PopulateInstanceExports(LEPUSContext* ctx, QJSEnv* env,
+                                              LEPUSValue exports_obj,
+                                              wasm_module_t* module,
+                                              wasm_instance_t* instance,
+                                              QJSWasmWrapperBase& instance_keep,
+                                              LEPUSValue* pinned_inst_node) {
   wasm_exporttype_vec_t export_types = {0, nullptr};
   wasm_extern_vec_t externs = {0, nullptr};
   wasm_module_exports(module, &export_types);
@@ -334,42 +336,41 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(
   LEPUSValue wrapped = LEPUS_UNDEFINED;
   HandleScope wrap_scope(ctx, &wrapped, HANDLE_TYPE_LEPUS_VALUE);
 
-  bool has_exported_table = false;
-  for (size_t i = 0; ok && i < externs.size; ++i) {
-    if (externs.data[i] &&
-        wasm_extern_kind(externs.data[i]) == WASM_EXTERN_TABLE) {
-      has_exported_table = true;
-      break;
+  bool need_inst_node = instance_keep.HasKeepNode();
+  for (size_t i = 0; ok && !need_inst_node && i < externs.size; ++i) {
+    wasm_extern_t* ext = externs.data[i];
+    if (!ext) continue;
+    const wasm_externkind_t kind = wasm_extern_kind(ext);
+    if (kind == WASM_EXTERN_TABLE ||
+        (kind == WASM_EXTERN_FUNC &&
+         FuncHasRefType(wasm_extern_as_func(ext)))) {
+      need_inst_node = true;
     }
   }
+  if (ok && need_inst_node) {
+    if (!instance_keep.EnsureKeepNode(ctx)) {
+      LEPUS_ThrowOutOfMemory(ctx);
+      ok = false;
+    } else if (pinned_inst_node) {
+      *pinned_inst_node = instance_keep.keep_node();
+    }
+  }
+
   QJSWasmFunction* inline_fns[16];
-  QJSWasmTable* inline_tbls[4];
   QJSWasmFunction** heap_fns = nullptr;
-  QJSWasmTable** heap_tbls = nullptr;
   QJSWasmFunction** exp_fns = inline_fns;
-  QJSWasmTable** exp_tbls = inline_tbls;
   size_t n_exp_fns = 0;
-  size_t n_exp_tbls = 0;
-  if (has_exported_table && externs.size > countof(inline_fns)) {
+  if (ok && externs.size > countof(inline_fns)) {
     heap_fns = static_cast<QJSWasmFunction**>(
         std::malloc(externs.size * sizeof(QJSWasmFunction*)));
     if (!heap_fns) {
       LEPUS_ThrowOutOfMemory(ctx);
       ok = false;
+    } else {
+      exp_fns = heap_fns;
     }
-    exp_fns = heap_fns;
-  }
-  if (has_exported_table && externs.size > countof(inline_tbls)) {
-    heap_tbls = static_cast<QJSWasmTable**>(
-        std::malloc(externs.size * sizeof(QJSWasmTable*)));
-    if (!heap_tbls) {
-      LEPUS_ThrowOutOfMemory(ctx);
-      ok = false;
-    }
-    exp_tbls = heap_tbls;
   }
 
-  const bool has_instance_keep = instance_keep.HasKeepTokens();
   for (size_t i = 0; ok && i < externs.size; ++i) {
 #if defined(QJS_UNITTEST)
     const int limit = wasm::WasmStoreOwner::fail_export_after_for_testing_;
@@ -394,13 +395,9 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(
           if (auto* fn = static_cast<QJSWasmFunction*>(
                   LEPUS_GetOpaque(wrapped, QJSWasmFunction::class_id()))) {
             if (!was_wrapped) {
-              if (has_exported_table) {
-                exp_fns[n_exp_fns++] = fn;
-              }
-              if (has_instance_keep && !fn->MergeKeepSet(ctx, instance_keep)) {
-                fn->ClearHostInfoCache();
-                FreeValueIfRC(ctx, wrapped);
-                wrapped = LEPUS_ThrowOutOfMemory(ctx);
+              exp_fns[n_exp_fns++] = fn;
+              if (instance_keep.HasKeepNode()) {
+                fn->BindKeepNode(ctx, instance_keep.keep_node());
               }
             }
           }
@@ -417,19 +414,9 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(
         if (!LEPUS_IsException(wrapped) && LEPUS_IsObject(wrapped)) {
           if (auto* tbl = static_cast<QJSWasmTable*>(
                   LEPUS_GetOpaque(wrapped, QJSWasmTable::class_id()))) {
-            bool seen_tbl = false;
-            for (size_t ti = 0; ti < n_exp_tbls; ++ti) {
-              if (exp_tbls[ti] == tbl) {
-                seen_tbl = true;
-                break;
-              }
-            }
-            if (!seen_tbl) {
-              exp_tbls[n_exp_tbls++] = tbl;
-            }
-            if (has_instance_keep &&
-                !tbl->MergeKeepSet(ctx, instance_keep,
-                                   LEPUS_VALUE_GET_PTR(wrapped))) {
+            if (!tbl->HasKeepNode()) {
+              tbl->BindKeepNode(ctx, instance_keep.keep_node());
+            } else if (!instance_keep.LinkKeepNodeTo(ctx, *tbl, true)) {
               FreeValueIfRC(ctx, wrapped);
               wrapped = LEPUS_ThrowOutOfMemory(ctx);
             }
@@ -470,22 +457,6 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(
     }
     wrapped = LEPUS_UNDEFINED;
   }
-  for (size_t fi = 0; ok && fi < n_exp_fns; ++fi) {
-    for (size_t ti = 0; ti < n_exp_tbls; ++ti) {
-      if (!exp_fns[fi]->AddKeepToken(ctx, exp_tbls[ti]->js_object())) {
-        LEPUS_ThrowOutOfMemory(ctx);
-        ok = false;
-        break;
-      }
-    }
-  }
-  if (!ok) {
-    for (size_t fi = 0; fi < n_exp_fns; ++fi) {
-      exp_fns[fi]->ClearHostInfoCache();
-    }
-  }
-  std::free(heap_fns);
-  std::free(heap_tbls);
 #if defined(QJS_UNITTEST)
   const int final_limit = wasm::WasmStoreOwner::fail_export_after_for_testing_;
   if (ok && final_limit >= 0 &&
@@ -495,6 +466,12 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(
     ok = false;
   }
 #endif
+  if (!ok) {
+    for (size_t fi = 0; fi < n_exp_fns; ++fi) {
+      exp_fns[fi]->ClearHostInfoCache();
+    }
+  }
+  std::free(heap_fns);
   wasm_exporttype_vec_delete(&export_types);
   for (size_t i = 0; i < transferred && i < externs.size; ++i) {
     externs.data[i] = nullptr;
@@ -575,11 +552,15 @@ WASM_MINSIZE_HOT LEPUSValue QJSWasmInstance::CallAsConstructor(
   uint32_t imports_keep_len = 0;
   LEPUSValue temp_keep = LEPUS_UNDEFINED;
   uint32_t temp_keep_len = 0;
+  LEPUSValue inst_node = LEPUS_UNDEFINED;
+  LEPUSValue pinned_export_node = LEPUS_UNDEFINED;
   LEPUSValue instance_obj = LEPUS_UNDEFINED;
   LEPUSValue exported_obj = LEPUS_UNDEFINED;
   LEPUSValue ret_val = LEPUS_EXCEPTION;
   HandleScope scope(ctx, &imports_keep, HANDLE_TYPE_LEPUS_VALUE);
   scope.PushHandle(&temp_keep, HANDLE_TYPE_LEPUS_VALUE);
+  scope.PushHandle(&inst_node, HANDLE_TYPE_LEPUS_VALUE);
+  scope.PushHandle(&pinned_export_node, HANDLE_TYPE_LEPUS_VALUE);
 
   if (import_count > 0) {
     if (!BindModuleImports(ctx, env, import_obj, import_types, &scratch,
@@ -587,18 +568,38 @@ WASM_MINSIZE_HOT LEPUSValue QJSWasmInstance::CallAsConstructor(
                            &temp_keep_len)) {
       goto cleanup;
     }
-    for (size_t i = 0; i < scratch.n_tables; ++i) {
-      QJSWasmTable* tbl = scratch.imported_tables[i];
-      if (!tbl->AddKeepToken(ctx, imports_keep,
-                             LEPUS_VALUE_GET_PTR(tbl->js_object()))) {
+    if (!LEPUS_IsUndefined(imports_keep) || scratch.n_tables > 0 ||
+        scratch.n_imported_funcs > 0) {
+      inst_node = NewQJSKeepNodeObject(ctx);
+      if (LEPUS_IsException(inst_node)) {
+        inst_node = LEPUS_UNDEFINED;
+        goto cleanup;
+      }
+      if (!QJSKeepNodeAddItem(ctx, inst_node, imports_keep)) {
         LEPUS_ThrowOutOfMemory(ctx);
         goto cleanup;
       }
-      for (size_t k = 0; k < scratch.n_keeps; ++k) {
-        if (!tbl->MergeKeepSet(ctx, *scratch.inherited_keeps[k],
-                               LEPUS_VALUE_GET_PTR(tbl->js_object()))) {
+      for (size_t i = 0; i < scratch.n_tables; ++i) {
+        QJSWasmTable* tbl = scratch.imported_tables[i];
+        if (!tbl->EnsureKeepNode(ctx) ||
+            !QJSKeepNodeLink(ctx, inst_node, tbl->keep_node(), true)) {
           LEPUS_ThrowOutOfMemory(ctx);
           goto cleanup;
+        }
+      }
+      for (size_t k = 0; k < scratch.n_imported_funcs; ++k) {
+        QJSWasmFunction* fn = scratch.imported_funcs[k];
+        if (fn->signature().has_ref_type()) {
+          if (!fn->EnsureKeepNode(ctx) ||
+              !QJSKeepNodeLink(ctx, inst_node, fn->keep_node(), true)) {
+            LEPUS_ThrowOutOfMemory(ctx);
+            goto cleanup;
+          }
+        } else if (fn->HasKeepNode()) {
+          if (!QJSKeepNodeLink(ctx, inst_node, fn->keep_node(), false)) {
+            LEPUS_ThrowOutOfMemory(ctx);
+            goto cleanup;
+          }
         }
       }
     }
@@ -634,20 +635,8 @@ WASM_MINSIZE_HOT LEPUSValue QJSWasmInstance::CallAsConstructor(
 
     auto* opaque = new QJSWasmInstance(LEPUS_GetRuntime(ctx), env->wasm_root(),
                                        env->store_owner(), wasm_inst);
-    bool keep_ok = opaque->AddKeepToken(ctx, imports_keep);
-    for (size_t i = 0; keep_ok && i < scratch.n_tables; ++i) {
-      keep_ok =
-          opaque->AddKeepToken(ctx, scratch.imported_tables[i]->js_object());
-    }
-    for (size_t k = 0; keep_ok && k < scratch.n_keeps; ++k) {
-      keep_ok = opaque->MergeKeepSet(ctx, *scratch.inherited_keeps[k]);
-    }
-    if (wasm_unlikely(!keep_ok)) {
-      opaque->ReleaseRoot(LEPUS_GetRuntime(ctx));
-      delete opaque;
-      FreeValueIfRC(ctx, instance_obj);
-      LEPUS_ThrowOutOfMemory(ctx);
-      goto cleanup;
+    if (!LEPUS_IsUndefined(inst_node)) {
+      opaque->BindKeepNode(ctx, inst_node);
     }
 
     exported_obj = LEPUS_NewObject(ctx);
@@ -660,7 +649,7 @@ WASM_MINSIZE_HOT LEPUSValue QJSWasmInstance::CallAsConstructor(
     scope.PushHandle(&exported_obj, HANDLE_TYPE_LEPUS_VALUE);
 
     if (!PopulateInstanceExports(ctx, env, exported_obj, mod->module(),
-                                 wasm_inst, *opaque)) {
+                                 wasm_inst, *opaque, &pinned_export_node)) {
       opaque->ReleaseRoot(LEPUS_GetRuntime(ctx));
       delete opaque;
       FreeValueIfRC(ctx, exported_obj);
@@ -674,7 +663,9 @@ WASM_MINSIZE_HOT LEPUSValue QJSWasmInstance::CallAsConstructor(
       FreeValueIfRC(ctx, instance_obj);
       goto cleanup;
     }
+    LockQJSEnvMark();
     LEPUS_SetOpaque(instance_obj, opaque);
+    UnlockQJSEnvMark();
     ret_val = instance_obj;
   }
 
@@ -685,6 +676,9 @@ cleanup:
         imports_keep_len;
   }
 #endif
+  if (!LEPUS_IsUndefined(inst_node) && !LEPUS_IsException(inst_node)) {
+    FreeValueIfRC(ctx, inst_node);
+  }
   if (!LEPUS_IsUndefined(temp_keep) && !LEPUS_IsException(temp_keep)) {
     FreeValueIfRC(ctx, temp_keep);
   }

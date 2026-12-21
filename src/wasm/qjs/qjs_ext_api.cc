@@ -62,6 +62,65 @@ ThrowFormattedError(LEPUSContext* ctx, ErrorTypes err, const char* code,
                                LEPUS_PROP_WRITABLE | LEPUS_PROP_CONFIGURABLE);
   return LEPUS_Throw(ctx, error);
 }
+struct QJSKeepNode {
+  pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+  LEPUSValue* items = nullptr;
+  uint32_t count = 0;
+  uint32_t cap = 0;
+};
+
+void KeepNodeFinalizer(LEPUSRuntime* rt, LEPUSValue obj) {
+  const LEPUSClassID cid = GetWasmClassId(WasmQJSClass::kKeepNode);
+  auto* node = static_cast<QJSKeepNode*>(LEPUS_GetOpaque(obj, cid));
+  if (!node) return;
+  LEPUS_SetOpaque(obj, nullptr);
+  pthread_mutex_lock(&node->mutex);
+  LEPUSValue* items = node->items;
+  const uint32_t count = node->count;
+  node->items = nullptr;
+  node->count = 0;
+  node->cap = 0;
+  pthread_mutex_unlock(&node->mutex);
+  pthread_mutex_destroy(&node->mutex);
+  if (rt && !LEPUS_IsGCModeRT(rt)) {
+    for (uint32_t i = 0; i < count; ++i) {
+      LEPUS_FreeValueRT(rt, items[i]);
+    }
+  }
+  std::free(items);
+  delete node;
+}
+
+void KeepNodeGCMark(LEPUSRuntime* rt, LEPUSValueConst obj,
+                    LEPUS_MarkFunc* mark_func, uint64_t trace_tool) {
+  const LEPUSClassID cid = GetWasmClassId(WasmQJSClass::kKeepNode);
+  auto* node = static_cast<QJSKeepNode*>(LEPUS_GetOpaque(obj, cid));
+  if (!node) return;
+  LEPUSValue inline_snap[16];
+  LEPUSValue* snap = inline_snap;
+  pthread_mutex_lock(&node->mutex);
+  const uint32_t count = node->count;
+  if (count == 0) {
+    pthread_mutex_unlock(&node->mutex);
+    return;
+  }
+  if (count > countof(inline_snap)) {
+    snap = static_cast<LEPUSValue*>(std::malloc(count * sizeof(LEPUSValue)));
+    if (!snap) {
+      for (uint32_t i = 0; i < count; ++i) {
+        LEPUS_MarkValue(rt, node->items[i], mark_func, trace_tool);
+      }
+      pthread_mutex_unlock(&node->mutex);
+      return;
+    }
+  }
+  std::memcpy(snap, node->items, count * sizeof(LEPUSValue));
+  pthread_mutex_unlock(&node->mutex);
+  for (uint32_t i = 0; i < count; ++i) {
+    LEPUS_MarkValue(rt, snap[i], mark_func, trace_tool);
+  }
+  if (snap != inline_snap) std::free(snap);
+}
 }  // namespace
 
 void EnsureWasmQJSClassIds() {
@@ -70,7 +129,7 @@ void EnsureWasmQJSClassIds() {
 
 void WasmWrapperFinalizer(LEPUSRuntime* rt, LEPUSValue obj) {
   for (uint8_t i = static_cast<uint8_t>(WasmQJSClass::kModule);
-       i < static_cast<uint8_t>(WasmQJSClass::kCount); ++i) {
+       i <= static_cast<uint8_t>(WasmQJSClass::kFunction); ++i) {
     if (auto* opaque = static_cast<QJSWasmWrapperBase*>(
             LEPUS_GetOpaque(obj, g_wasm_qjs_class_ids[i]))) {
       LEPUS_SetOpaque(obj, nullptr);
@@ -84,14 +143,87 @@ void WasmWrapperFinalizer(LEPUSRuntime* rt, LEPUSValue obj) {
 
 void WasmWrapperGCMark(LEPUSRuntime* rt, LEPUSValueConst obj,
                        LEPUS_MarkFunc* mark_func, uint64_t trace_tool) {
+  QJSWasmWrapperBase* found = nullptr;
+  LockQJSEnvMark();
   for (uint8_t i = static_cast<uint8_t>(WasmQJSClass::kModule);
-       i < static_cast<uint8_t>(WasmQJSClass::kCount); ++i) {
+       i <= static_cast<uint8_t>(WasmQJSClass::kFunction); ++i) {
     if (auto* opaque = static_cast<QJSWasmWrapperBase*>(
             LEPUS_GetOpaque(obj, g_wasm_qjs_class_ids[i]))) {
-      opaque->MarkRoot(rt, mark_func, trace_tool);
-      return;
+      found = opaque;
+      break;
     }
   }
+  UnlockQJSEnvMark();
+  if (found) {
+    found->MarkRoot(rt, mark_func, trace_tool);
+  }
+}
+
+LEPUSValue NewQJSKeepNodeObject(LEPUSContext* ctx) {
+  EnsureWasmQJSClassIds();
+  const LEPUSClassID cid = GetWasmClassId(WasmQJSClass::kKeepNode);
+  LEPUSClassDef def = {.class_name = "WebAssembly.KeepNode",
+                       .finalizer = KeepNodeFinalizer,
+                       .gc_mark = KeepNodeGCMark};
+  if (JSSafeNewClass(ctx, cid, &def)) {
+    return LEPUS_EXCEPTION;
+  }
+  LEPUSValue obj = LEPUS_NewObjectClass(ctx, cid);
+  if (LEPUS_IsException(obj)) return LEPUS_EXCEPTION;
+  LEPUS_SetOpaque(obj, new QJSKeepNode());
+  return obj;
+}
+
+bool QJSKeepNodeAddItem(LEPUSContext* ctx, LEPUSValue node_obj,
+                        LEPUSValueConst item) {
+  if (!LEPUS_IsObject(item)) return true;
+  if (wasm_unlikely(!LEPUS_IsObject(node_obj))) return false;
+  void* ptr = LEPUS_VALUE_GET_PTR(item);
+  if (ptr == LEPUS_VALUE_GET_PTR(node_obj)) return true;
+  const LEPUSClassID cid = GetWasmClassId(WasmQJSClass::kKeepNode);
+  auto* node = static_cast<QJSKeepNode*>(LEPUS_GetOpaque(node_obj, cid));
+  if (wasm_unlikely(!node)) return false;
+  LEPUSRuntime* rt = LEPUS_GetRuntime(ctx);
+  const bool gc = LEPUS_IsGCModeRT(rt);
+  if (gc) {
+    LEPUS_WriteBarrierNoStore(ctx, item);
+  }
+  pthread_mutex_lock(&node->mutex);
+  for (uint32_t i = 0; i < node->count; ++i) {
+    if (LEPUS_VALUE_GET_PTR(node->items[i]) == ptr) {
+      pthread_mutex_unlock(&node->mutex);
+      return true;
+    }
+  }
+  if (node->count == node->cap) {
+    if (node->cap > UINT32_MAX / (2 * sizeof(LEPUSValue))) {
+      pthread_mutex_unlock(&node->mutex);
+      return false;
+    }
+    const uint32_t new_cap = node->cap ? node->cap * 2 : 4;
+    auto* grown = static_cast<LEPUSValue*>(
+        std::realloc(node->items, new_cap * sizeof(LEPUSValue)));
+    if (!grown) {
+      pthread_mutex_unlock(&node->mutex);
+      return false;
+    }
+    node->items = grown;
+    node->cap = new_cap;
+  }
+  node->items[node->count++] = gc ? item : LEPUS_DupValueRT(rt, item);
+  pthread_mutex_unlock(&node->mutex);
+  return true;
+}
+
+bool QJSKeepNodeLink(LEPUSContext* ctx, LEPUSValue src_node,
+                     LEPUSValue dst_node, bool symmetric) {
+  if (!LEPUS_IsObject(src_node) || !LEPUS_IsObject(dst_node)) return false;
+  if (LEPUS_VALUE_GET_PTR(src_node) == LEPUS_VALUE_GET_PTR(dst_node)) {
+    return true;
+  }
+  if (!QJSKeepNodeAddItem(ctx, src_node, dst_node)) return false;
+  if (symmetric && !QJSKeepNodeAddItem(ctx, dst_node, src_node)) return false;
+  return true;
 }
 
 QJSWasmWrapperBase::QJSWasmWrapperBase(LEPUSRuntime* rt, LEPUSValue wasm_root,
@@ -109,7 +241,6 @@ QJSWasmWrapperBase::QJSWasmWrapperBase(LEPUSRuntime* rt, LEPUSValue wasm_root,
 
 QJSWasmWrapperBase::~QJSWasmWrapperBase() {
   UnlinkAndDetach();
-  std::free(keep_set_);
   pthread_mutex_destroy(&keep_mutex_);
 }
 
@@ -152,109 +283,103 @@ void QJSWasmWrapperBase::ReleaseRoot(LEPUSRuntime* rt) {
   pthread_mutex_lock(&keep_mutex_);
   LEPUSValue root = wasm_root_;
   wasm_root_ = LEPUS_UNDEFINED;
-  LEPUSValue* keeps = keep_set_;
-  const uint32_t count = keep_count_;
-  keep_set_ = nullptr;
-  keep_count_ = 0;
-  keep_cap_ = 0;
+  LEPUSValue node = keep_node_;
+  keep_node_ = LEPUS_UNDEFINED;
   pthread_mutex_unlock(&keep_mutex_);
 
   if (rt && !LEPUS_IsGCModeRT(rt)) {
     if (!LEPUS_IsUndefined(root)) {
       LEPUS_FreeValueRT(rt, root);
     }
-    for (uint32_t i = 0; i < count; ++i) {
-      LEPUS_FreeValueRT(rt, keeps[i]);
+    if (!LEPUS_IsUndefined(node)) {
+      LEPUS_FreeValueRT(rt, node);
     }
   }
-  std::free(keeps);
 }
 
 void QJSWasmWrapperBase::MarkRoot(LEPUSRuntime* rt, LEPUS_MarkFunc* mark_func,
                                   uint64_t trace_tool) const {
   pthread_mutex_lock(&keep_mutex_);
-  if (!LEPUS_IsUndefined(wasm_root_)) {
-    LEPUS_MarkValue(rt, wasm_root_, mark_func, trace_tool);
-  }
-  for (uint32_t i = 0; i < keep_count_; ++i) {
-    LEPUS_MarkValue(rt, keep_set_[i], mark_func, trace_tool);
-  }
+  LEPUSValue root = wasm_root_;
+  LEPUSValue node = keep_node_;
   pthread_mutex_unlock(&keep_mutex_);
+  if (!LEPUS_IsUndefined(root)) {
+    LEPUS_MarkValue(rt, root, mark_func, trace_tool);
+  }
+  if (!LEPUS_IsUndefined(node)) {
+    LEPUS_MarkValue(rt, node, mark_func, trace_tool);
+  }
 }
 
-bool QJSWasmWrapperBase::AddKeepToken(LEPUSContext* ctx, LEPUSValueConst val,
-                                      const void* skip_ptr) {
-  if (!LEPUS_IsObject(val)) return true;
-  void* ptr = LEPUS_VALUE_GET_PTR(val);
-  if (ptr == skip_ptr) return true;
-  LEPUSRuntime* rt = LEPUS_GetRuntime(ctx);
-  const bool gc = LEPUS_IsGCModeRT(rt);
-  if (gc) {
-    LEPUS_WriteBarrierNoStore(ctx, val);
+bool QJSWasmWrapperBase::HasKeepNode() const {
+  pthread_mutex_lock(&keep_mutex_);
+  const bool has = !LEPUS_IsUndefined(keep_node_);
+  pthread_mutex_unlock(&keep_mutex_);
+  return has;
+}
+
+LEPUSValue QJSWasmWrapperBase::keep_node() const {
+  pthread_mutex_lock(&keep_mutex_);
+  LEPUSValue node = keep_node_;
+  pthread_mutex_unlock(&keep_mutex_);
+  return node;
+}
+
+bool QJSWasmWrapperBase::EnsureKeepNode(LEPUSContext* ctx) {
+  if (HasKeepNode()) return true;
+  LEPUSValue created = NewQJSKeepNodeObject(ctx);
+  if (LEPUS_IsException(created)) return false;
+  if (LEPUS_IsGCMode(ctx)) {
+    LEPUS_WriteBarrierNoStore(ctx, created);
   }
   pthread_mutex_lock(&keep_mutex_);
-  for (uint32_t i = 0; i < keep_count_; ++i) {
-    if (LEPUS_VALUE_GET_PTR(keep_set_[i]) == ptr) {
-      pthread_mutex_unlock(&keep_mutex_);
-      return true;
-    }
+  if (LEPUS_IsUndefined(keep_node_)) {
+    keep_node_ = created;
+    created = LEPUS_UNDEFINED;
   }
-  if (keep_count_ == keep_cap_) {
-    if (keep_cap_ > UINT32_MAX / (2 * sizeof(LEPUSValue))) {
-      pthread_mutex_unlock(&keep_mutex_);
-      return false;
-    }
-    const uint32_t new_cap = keep_cap_ ? keep_cap_ * 2 : 4;
-    auto* grown = static_cast<LEPUSValue*>(
-        std::realloc(keep_set_, new_cap * sizeof(LEPUSValue)));
-    if (!grown) {
-      pthread_mutex_unlock(&keep_mutex_);
-      return false;
-    }
-    keep_set_ = grown;
-    keep_cap_ = new_cap;
-  }
-  keep_set_[keep_count_++] = gc ? val : LEPUS_DupValueRT(rt, val);
   pthread_mutex_unlock(&keep_mutex_);
+  if (!LEPUS_IsUndefined(created)) {
+    FreeValueIfRC(ctx, created);
+  }
   return true;
 }
 
-bool QJSWasmWrapperBase::MergeKeepSet(LEPUSContext* ctx,
-                                      const QJSWasmWrapperBase& other,
-                                      const void* skip_ptr) {
-  if (&other == this) return true;
-  pthread_mutex_lock(&other.keep_mutex_);
-  const uint32_t n = other.keep_count_;
-  if (n == 0) {
-    pthread_mutex_unlock(&other.keep_mutex_);
-    return true;
+void QJSWasmWrapperBase::BindKeepNode(LEPUSContext* ctx,
+                                      LEPUSValueConst node_obj) {
+  if (!LEPUS_IsObject(node_obj)) return;
+  if (LEPUS_IsGCMode(ctx)) {
+    LEPUS_WriteBarrierNoStore(ctx, node_obj);
   }
-  LEPUSValue inline_snap[8];
-  LEPUSValue* snapshot =
-      (n <= countof(inline_snap))
-          ? inline_snap
-          : static_cast<LEPUSValue*>(std::malloc(n * sizeof(LEPUSValue)));
-  if (snapshot) {
-    std::memcpy(snapshot, other.keep_set_, n * sizeof(LEPUSValue));
+  LEPUSValue retained = DupValueIfRC(ctx, node_obj);
+  LEPUSValue old_node = LEPUS_UNDEFINED;
+  pthread_mutex_lock(&keep_mutex_);
+  old_node = keep_node_;
+  keep_node_ = retained;
+  pthread_mutex_unlock(&keep_mutex_);
+  if (!LEPUS_IsUndefined(old_node)) {
+    FreeValueIfRC(ctx, old_node);
   }
-  pthread_mutex_unlock(&other.keep_mutex_);
-  if (!snapshot) return false;
-  bool ok = true;
-  for (uint32_t i = 0; i < n; ++i) {
-    if (!AddKeepToken(ctx, snapshot[i], skip_ptr)) {
-      ok = false;
-      break;
-    }
-  }
-  if (snapshot != inline_snap) std::free(snapshot);
-  return ok;
 }
 
-bool QJSWasmWrapperBase::HasKeepTokens() const {
-  pthread_mutex_lock(&keep_mutex_);
-  const bool has = keep_count_ != 0;
-  pthread_mutex_unlock(&keep_mutex_);
-  return has;
+bool QJSWasmWrapperBase::AddKeepItem(LEPUSContext* ctx, LEPUSValueConst item) {
+  if (!LEPUS_IsObject(item)) return true;
+  if (!EnsureKeepNode(ctx)) return false;
+  LEPUSValue node = keep_node();
+  HandleScope scope(ctx, &node, HANDLE_TYPE_LEPUS_VALUE);
+  return QJSKeepNodeAddItem(ctx, node, item);
+}
+
+bool QJSWasmWrapperBase::LinkKeepNodeTo(LEPUSContext* ctx,
+                                        QJSWasmWrapperBase& target,
+                                        bool symmetric) {
+  if (&target == this) return true;
+  if (!EnsureKeepNode(ctx)) return false;
+  LEPUSValue src = keep_node();
+  HandleScope scope(ctx, &src, HANDLE_TYPE_LEPUS_VALUE);
+  if (!target.EnsureKeepNode(ctx)) return false;
+  LEPUSValue dst = target.keep_node();
+  scope.PushHandle(&dst, HANDLE_TYPE_LEPUS_VALUE);
+  return QJSKeepNodeLink(ctx, src, dst, symmetric);
 }
 
 bool JSSafeNewClass(LEPUSContext* ctx, LEPUSClassID class_id,

@@ -9,6 +9,10 @@
 
 #include <atomic>
 
+namespace primjs::wasm {
+class WasmStoreOwner;
+}
+
 namespace primjs::jsc {
 
 class JSCEnv;
@@ -28,6 +32,7 @@ class JSCWasmExt {
 #if defined(QJS_UNITTEST)
   static bool SetCurrentPrismReleaseCountForTesting(
       JSContextRef ctx, std::atomic_int* release_count);
+  static wasm::WasmStoreOwner* GetCurrentStoreOwnerForTesting(JSContextRef ctx);
 #endif
 
   static JSClassRef wasm_class_ref();

@@ -321,11 +321,10 @@ JSValueRef JSCWasmFunction::CallWith(JSContextRef ctx, JSCEnv* env, size_t argc,
   wasm_val_t* results = values + param_count;
 
   wasm::WasmStoreOwner* call_owner = store_owner_;
-  wasm::WasmStoreOwner::Retain(call_owner);
-  struct OwnerCallGuard {
-    wasm::WasmStoreOwner* owner;
-    ~OwnerCallGuard() { wasm::WasmStoreOwner::Release(owner); }
-  } call_guard{call_owner};
+  wasm::WasmJSCallScope call_guard(call_owner);
+  if (call_owner && wasm_unlikely(call_owner->HasDeferredKeeps())) {
+    call_owner->DrainDeferredKeepsOnJSThread();
+  }
 
   const JSValueRef undef = env->undef();
   for (size_t i = 0; i < param_count; ++i) {

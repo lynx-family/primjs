@@ -38,7 +38,8 @@ enum class WasmQJSClass : uint8_t {
   kMemory = 3,
   kTable = 4,
   kFunction = 5,
-  kCount = 6,
+  kKeepNode = 6,
+  kCount = 7,
 };
 
 extern LEPUSClassID
@@ -86,6 +87,12 @@ inline LEPUSValue DupValueIfRC(LEPUSContext* ctx, LEPUSValueConst v) {
   return LEPUS_IsGCModeRT(rt) ? v : LEPUS_DupValueRT(rt, v);
 }
 
+LEPUSValue NewQJSKeepNodeObject(LEPUSContext* ctx);
+bool QJSKeepNodeAddItem(LEPUSContext* ctx, LEPUSValue node_obj,
+                        LEPUSValueConst item);
+bool QJSKeepNodeLink(LEPUSContext* ctx, LEPUSValue src_node,
+                     LEPUSValue dst_node, bool symmetric);
+
 // Shared base for native opaque payloads that keep `wasm_root` reachable and
 // participate in deterministic context-exit store reclamation.
 class QJSWasmWrapperBase {
@@ -104,11 +111,14 @@ class QJSWasmWrapperBase {
   void ReleaseRoot(LEPUSRuntime* rt);
   void MarkRoot(LEPUSRuntime* rt, LEPUS_MarkFunc* mark_func,
                 uint64_t trace_tool) const;
-  bool AddKeepToken(LEPUSContext* ctx, LEPUSValueConst val,
-                    const void* skip_ptr = nullptr);
-  bool MergeKeepSet(LEPUSContext* ctx, const QJSWasmWrapperBase& other,
-                    const void* skip_ptr = nullptr);
-  bool HasKeepTokens() const;
+
+  bool HasKeepNode() const;
+  LEPUSValue keep_node() const;
+  bool EnsureKeepNode(LEPUSContext* ctx);
+  void BindKeepNode(LEPUSContext* ctx, LEPUSValueConst node_obj);
+  bool AddKeepItem(LEPUSContext* ctx, LEPUSValueConst item);
+  bool LinkKeepNodeTo(LEPUSContext* ctx, QJSWasmWrapperBase& target,
+                      bool symmetric);
 
   LEPUSValue wasm_root() const { return wasm_root_; }
   wasm::WasmStoreOwner* store_owner() const { return store_owner_; }
@@ -123,9 +133,7 @@ class QJSWasmWrapperBase {
   bool native_detached_ = false;
   mutable pthread_mutex_t keep_mutex_ = PTHREAD_MUTEX_INITIALIZER;
   LEPUSValue wasm_root_ = LEPUS_UNDEFINED;
-  LEPUSValue* keep_set_ = nullptr;
-  uint32_t keep_count_ = 0;
-  uint32_t keep_cap_ = 0;
+  LEPUSValue keep_node_ = LEPUS_UNDEFINED;
 };
 
 bool JSValueGetInt32(LEPUSContext* ctx, LEPUSValue js_val, int32_t* res);

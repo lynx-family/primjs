@@ -217,7 +217,9 @@ WASM_MINSIZE void QJSWebAssembly::RegisterWebAssembly(
 
   js_env->SetWasmRoot(wasm_obj);
   store_owner->SetActiveQJSEnv(js_env);
+  LockQJSEnvMark();
   LEPUS_SetOpaque(wasm_obj, js_env);
+  UnlockQJSEnvMark();
 
   if (!QJSWasmModule::Register(ctx, wasm_obj) ||
       !QJSWasmInstance::Register(ctx, wasm_obj) ||
