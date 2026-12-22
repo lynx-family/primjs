@@ -577,6 +577,9 @@ struct LEPUSRuntime {
   // Appended to keep existing field offsets.
   volatile int32_t profiler_unsafe_depth;
 #endif
+  // Allocated by the first backtrace that needs a line number. Appended to keep
+  // existing field offsets.
+  struct JSBacktraceLineCache *backtrace_line_cache;
 };
 
 // Marks a region where tables read by the CPU profiler's signal handler may
@@ -3600,6 +3603,10 @@ QJS_HIDE void build_backtrace_frame(LEPUSContext *ctx, LEPUSStackFrame *sf,
 QJS_HIDE void get_backtrace(LEPUSContext *ctx, DynBuf *dbuf, BOOL is_debug_mode,
                             LEPUSValueConst error_obj, const uint8_t *cur_pc,
                             int backtrace_flags);
+/* Must run before the memory of a freed or collected function bytecode can be
+   reused, and after its line table is replaced. */
+QJS_HIDE void js_invalidate_backtrace_line_cache(LEPUSRuntime *rt);
+QJS_HIDE void js_free_backtrace_line_cache(LEPUSRuntime *rt);
 QJS_HIDE LEPUSValue JS_GetIterator(LEPUSContext *ctx, LEPUSValueConst obj,
                                    BOOL is_async);
 QJS_HIDE LEPUSValue JS_GetIterator2(LEPUSContext *ctx, LEPUSValueConst obj,

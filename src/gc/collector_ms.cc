@@ -737,6 +737,10 @@ void MarkSweepCollector::DoFinalizerPhase(bool is_concurrent_gc) {
   TRACE_EVENT("PRIMJS_DoFinalizerPhase");
   SCOPED_GC_LOG_EVENT(GCEventType::kDoFinalizer);
 
+  // Dead bytecode is known by now, but none of its memory is reused before the
+  // sweep.
+  js_invalidate_backtrace_line_cache(ros->GetRuntime());
+
   FinalizerPrologue(is_concurrent_gc);
   if (!is_concurrent_gc) {
     finalizer->JSShapeArrayFinalizer();
