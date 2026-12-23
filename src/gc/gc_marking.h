@@ -34,6 +34,10 @@ class GCMarking {
   void PostTask();
   void PostInNode();
 
+  // While tasks are deferred, full mark nodes only collect in the global list
+  // and wait for the next mark task. Change this only while no worker runs.
+  void SetDeferMarkTasks(bool defer) { deferMarkTasks_ = defer; }
+
   typedef void (*VisitEntry0)(void *ptr, GCWorkStack &workStack);
 
   void VisitEntry(int alloc_tag, void *ptr, GCWorkStack &workStack);
@@ -47,6 +51,7 @@ class GCMarking {
   LEPUSRuntime *rt_{nullptr};
   __attribute__((unused)) MplThreadPool *workerThreadPool_ = nullptr;
   std::vector<GCWorkStack> workStacks_;
+  bool deferMarkTasks_ = false;
 };
 
 }  // namespace ROS_GC

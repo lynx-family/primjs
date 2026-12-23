@@ -107,8 +107,10 @@ bool GCTracer::TriggerConcurrentMarking() {
     return false;
   }
   auto usedHeapSize = space_->usedHeapSize;
-  const size_t headroom = space_->GetHeapHeadroom();
-  if (headroom < kRosDefaultPageGroupSize) {
+  // What the mutator can still allocate while the concurrent phases run.
+  const size_t free_page_size = space_->usedMemSize - space_->allocatedPageSize;
+  const size_t allocatable = space_->GetHeapHeadroom() + free_page_size;
+  if (allocatable < kRosDefaultPageGroupSize) {
     return false;
   }
   constexpr double kSurvivalRateThreshold = 0.93;
@@ -122,15 +124,27 @@ bool GCTracer::TriggerConcurrentMarking() {
   auto marking_speed = CurrentMarkSpeed();
   auto sweeping_speed = CurrentSweepSpeed();
 
-  // auto allocatedInternalSize = lastAllocatedInternalSize_;
-  auto alloc_duration = headroom / alloc_speed;
-  auto mark_duration1 = lastAllocatedInternalSize_ / marking_speed;
+  auto alloc_duration = allocatable / alloc_speed;
+  // The marking speed is measured over all allocated bytes, not only the live
+  // ones, so the estimate has to start from the same size. Marking that starts
+  // too late runs out of headroom and has to finish in a pause.
+  auto mark_duration1 = ros_->GetAllocatedInternalSize() / marking_speed;
   auto mark_duration2 = usedHeapSize / sweeping_speed;
 
   double remain_size =
       (alloc_duration - mark_duration1 - mark_duration2) * alloc_speed;
 
   return remain_size < (double)kPageSize;
+}
+
+bool GCTracer::TryTriggerEarlyConcurrentMarking() {
+  // Before the first concurrent marking its speed is a guess, which would start
+  // a collection right after the previous one.
+  if (cms_gc_is_running_ || concurrentMark_.count == 0) return false;
+  // Collections are postponed in this mode, so asking for one while there are
+  // free pages would only raise the heap limit.
+  if (ros_->InGCPauseSuppressionMode()) return false;
+  return TryTriggerConcurrentPhases();
 }
 
 bool GCTracer::TryTriggerConcurrentPhases() {

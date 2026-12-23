@@ -193,6 +193,10 @@ address_t Space::Alloc(size_t reqSize, bool allowExtension, uint32_t &idx,
     return retAddress;
   }
   if (usedMemSize - allocatedPageSize >= reqSize) {
+    if (allowExtension && forceLevel == kEagerLevelMin &&
+        GetGCTracer()->TryTriggerEarlyConcurrentMarking()) {
+      return 0;
+    }
     retAddress = GetChunk(reqSize, idx);
     if (retAddress != 0) {
       return retAddress;

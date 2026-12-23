@@ -2652,5 +2652,75 @@ TEST_F(HeapTest, ConcurrentMarkGeneratorSyncAndAsyncVarRefs) {
   ASSERT_FALSE(LEPUS_IsException(ok));
   EXPECT_TRUE(LEPUS_ToBool(ctx, ok));
 }
+
+TEST_F(HeapTest, EarlyConcurrentMarkingNeedsMeasuredSpeed) {
+  if (!ctx->gc_enable) {
+    GTEST_SKIP() << "concurrent marking is specific to tracing GC";
+  }
+
+  // The default speed is so low that using it would start another collection
+  // as soon as the previous one ends.
+  LEPUSRuntime *rt = ctx->rt;
+  ROS_GC::GCTracer *tracer = rt->ros_->GetGCTracer();
+  EXPECT_FALSE(tracer->TryTriggerEarlyConcurrentMarking());
+  for (int i = 0; i < 20000; ++i) LEPUS_NewObject(ctx);
+  rt->collector_->RunFullCollection(0, ROS_GC::kEagerLevelMin, true);
+  EXPECT_FALSE(tracer->TryTriggerEarlyConcurrentMarking());
+}
+
+static std::atomic<int> marks_on_js_thread{0};
+static std::atomic<int> marks_on_all_threads{0};
+static std::thread::id js_thread;
+
+static void CountMarkingThread(LEPUSRuntime *, LEPUSValueConst,
+                               LEPUS_MarkFunc *, uint64_t) {
+  ++marks_on_all_threads;
+  if (std::this_thread::get_id() == js_thread) ++marks_on_js_thread;
+}
+
+TEST_F(HeapTest, InitialMarkPauseOnlyCollectsRoots) {
+  if (!ctx->gc_enable) {
+    GTEST_SKIP() << "concurrent marking is specific to tracing GC";
+  }
+
+  LEPUSRuntime *rt = ctx->rt;
+  LEPUSClassID class_id = 0;
+  LEPUS_NewClassID(&class_id);
+  LEPUSClassDef class_def = {};
+  class_def.class_name = "MarkCounter";
+  class_def.gc_mark = CountMarkingThread;
+  ASSERT_EQ(LEPUS_NewClass(rt, class_id, &class_def), 0);
+  LEPUS_SetClassProto(ctx, class_id, LEPUS_NewObject(ctx));
+
+  // Reachable only through a global array, so marking one of the objects means
+  // that the heap is being traced.
+  constexpr int kObjectCount = 20000;
+  LEPUSValue array = LEPUS_NewArray(ctx);
+  HandleScope scope(ctx, &array, HANDLE_TYPE_LEPUS_VALUE);
+  LEPUSValue global = LEPUS_GetGlobalObject(ctx);
+  LEPUS_SetPropertyStr(ctx, global, "markCounters", array);
+  LEPUSValue object = LEPUS_UNDEFINED;
+  scope.PushHandle(&object, HANDLE_TYPE_LEPUS_VALUE);
+  for (int i = 0; i < kObjectCount; ++i) {
+    object = LEPUS_NewObjectClass(ctx, class_id);
+    ASSERT_FALSE(LEPUS_IsException(object));
+    LEPUS_SetPropertyUint32(ctx, array, i, object);
+  }
+
+  rt->collector_->EnureConcurrentIsCompleted();
+  js_thread = std::this_thread::get_id();
+  for (int round = 0; round < 5; ++round) {
+    marks_on_js_thread = 0;
+    marks_on_all_threads = 0;
+    rt->ros_->GetGCTracer()->SetGCTaskType(ROS_GC::GCTaskType::kDoConMark);
+    rt->collector_->RunFullCollection();
+    ASSERT_TRUE(rt->ros_->GetConcurrentMarkState());
+    EXPECT_EQ(marks_on_js_thread, 0);
+
+    // The final pause may help, but every object is marked exactly once.
+    rt->collector_->EnureConcurrentIsCompleted();
+    EXPECT_EQ(marks_on_all_threads, kObjectCount);
+  }
+}
 #endif
 }  // namespace heap_test
