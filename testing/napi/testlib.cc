@@ -2074,6 +2074,53 @@ TEST_P(NAPITest, ThrowingFinalizationCleanupDoesNotFailCall) {
   EXPECT_FALSE(env.IsExceptionPending());
 }
 
+TEST_P(NAPITest, GetValueUint32LegacyCoercionAndAdapterCheck) {
+  HandleScope hscope(env);
+  napi_env raw_env = static_cast<napi_env>(env);
+
+  struct CoercionCase {
+    const char* expr;
+    uint32_t expected;
+    bool is_number;
+  };
+  const CoercionCase cases[] = {
+      {"0", 0U, true},
+      {"42", 42U, true},
+      {"-1", 0xffffffffU, true},
+      {"'0'", 0U, false},
+      {"'42'", 42U, false},
+      {"'4294967295'", 0xffffffffU, false},
+      {"''", 0U, false},
+      {"true", 1U, false},
+      {"false", 0U, false},
+      {"null", 0U, false},
+      {"new Number(7)", 7U, false},
+      {"({ valueOf: function() { return 9; } })", 9U, false},
+  };
+
+  for (const auto& tc : cases) {
+    Value val = env.RunScript(tc.expr);
+    uint32_t legacy_out = 0xdeadbeefU;
+    EXPECT_EQ(raw_env->napi_get_value_uint32(raw_env, val, &legacy_out),
+              napi_ok)
+        << tc.expr;
+    EXPECT_EQ(legacy_out, tc.expected) << tc.expr;
+    EXPECT_EQ(val.As<Number>().Uint32Value(), tc.expected) << tc.expr;
+    EXPECT_FALSE(env.IsExceptionPending()) << tc.expr;
+
+    uint32_t adapter_out = 0xdeadbeefU;
+    napi_status adapter_status =
+        napi_get_value_uint32_primjs(raw_env, val, &adapter_out);
+    if (tc.is_number) {
+      EXPECT_EQ(adapter_status, napi_ok) << tc.expr;
+      EXPECT_EQ(adapter_out, tc.expected) << tc.expr;
+    } else {
+      EXPECT_EQ(adapter_status, napi_number_expected) << tc.expr;
+      EXPECT_EQ(adapter_out, 0xdeadbeefU) << tc.expr;
+    }
+  }
+}
+
 INSTANTIATE_TEST_SUITE_P(
     EngineTest, NAPITest, ::testing::ValuesIn(test::runtimeFactory),
     [](const testing::TestParamInfo<NAPITest::ParamType>& info) {
