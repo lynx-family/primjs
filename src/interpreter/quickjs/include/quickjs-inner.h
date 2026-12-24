@@ -2226,6 +2226,20 @@ extern FILE *log_f;
 #define JS_ATOM_MAX_INT (JS_ATOM_TAG_INT - 1)
 #define JS_ATOM_MAX ((1U << 30) - 1)
 
+/* Return an integral float64 property key as int, so that it takes the fast
+   paths of int keys. -0 becomes 0, as both name the property "0". Any other
+   key is returned unchanged. */
+static inline LEPUSValue js_float64_key_to_int(LEPUSValue prop) {
+  if (LEPUS_VALUE_IS_FLOAT64(prop)) {
+    double d = LEPUS_VALUE_GET_FLOAT64(prop);
+    if (d >= 0 && d <= JS_ATOM_MAX_INT) {
+      int32_t idx = (int32_t)d;
+      if (idx == d) return LEPUS_MKVAL(LEPUS_TAG_INT, idx);
+    }
+  }
+  return prop;
+}
+
 /* return the max count from the hash size */
 #define JS_ATOM_COUNT_RESIZE(n) ((n) * 2)
 

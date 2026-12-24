@@ -9402,6 +9402,7 @@ LEPUSValue JS_GetPropertyValue(LEPUSContext *ctx, LEPUSValueConst this_obj,
   JSAtom atom;
   LEPUSValue ret;
 
+  if (unlikely(!LEPUS_VALUE_IS_INT(prop))) prop = js_float64_key_to_int(prop);
   if (likely(LEPUS_VALUE_IS_OBJECT(this_obj) && LEPUS_VALUE_IS_INT(prop))) {
     LEPUSObject *p;
     uint32_t idx;
@@ -10273,6 +10274,9 @@ retry:
 /* flags can be LEPUS_PROP_THROW or LEPUS_PROP_THROW_STRICT */
 int JS_SetPropertyValue(LEPUSContext *ctx, LEPUSValueConst this_obj,
                         LEPUSValue prop, LEPUSValue val, int flags) {
+  if (unlikely(!LEPUS_VALUE_IS_INT(prop)) && LEPUS_VALUE_IS_OBJECT(this_obj)) {
+    prop = js_float64_key_to_int(prop);
+  }
   if (likely(LEPUS_VALUE_IS_OBJECT(this_obj) && LEPUS_VALUE_IS_INT(prop))) {
     LEPUSObject *p;
     uint32_t idx;
