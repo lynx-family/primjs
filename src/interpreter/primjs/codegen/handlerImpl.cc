@@ -121,8 +121,11 @@ void HandlerImpl::GenBinaryArithOp(PrimjsOpcode opcode) {
       res = Float64Div(v1, v2);
 
       son::node::Label exit(this);
+      // Same as LEPUS_NewFloat64: tag the quotient as int if it converts back
+      // to the same bits. fcvtzs saturates and maps NaN to 0, so -0, NaN,
+      // Infinity and 2^31 never match and stay float64.
       auto res_int = CastDoubleToInt32(res);
-      auto d = ZExtToInt64(res_int);
+      auto d = BitCastDoubleToInt64(CastInt32ToDouble(res_int));
       auto t = BitCastDoubleToInt64(res);
       Branch(Equal(d, t), &set_int, &set_double);
       Bind(&set_int);
@@ -795,7 +798,8 @@ void HandlerImpl::GenUnaryArithOp(PrimjsOpcode opcode) {
       res = Float64Add(op1_float64_val, DoubleValue(1.0));
     } else {
       vmassert(opcode == PrimjsOpcode::OP_neg, "must be");
-      res = Float64Sub(DoubleValue(0.0), op1_float64_val);
+      // 0.0 - x would turn +0 into +0 instead of -0.
+      res = Float64Sub(DoubleValue(-0.0), op1_float64_val);
     }
 
     if ((opcode == PrimjsOpcode::OP_dec) || (opcode == PrimjsOpcode::OP_inc)) {

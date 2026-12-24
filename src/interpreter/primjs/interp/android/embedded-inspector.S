@@ -2259,19 +2259,16 @@
 	cmp	x8, x9
 	b.hi	.LBB37_5
 // %bb.4:                               // %B3
-	movi	d0, #0000000000000000
-	fmov	d1, x8
-	mov	x10, #562949953421312           // =0x2000000000000
-	ldrb	w8, [x19], #1
+	ldrb	w9, [x19], #1
+	fmov	d0, x8
+	mov	x10, #-9222809086901354496      // =0x8002000000000000
 	sub	x20, x20, #8
-	add	x8, x25, x8, lsl #3
-	fsub	d0, d0, d1
-	ldr	x1, [x8, #1944]
-	mov	x8, #9221683186994511872        // =0x7ffa000000000000
-	fmov	x9, d0
+	add	x9, x25, x9, lsl #3
+	add	x8, x8, x10
 	fcmp	d0, d0
-	add	x9, x9, x10
-	csel	x22, x8, x9, vs
+	ldr	x1, [x9, #1944]
+	mov	x9, #9221683186994511872        // =0x7ffa000000000000
+	csel	x22, x9, x8, vs
 	br	x1
 .LBB37_5:                               // %B13
 	mov	x0, x24
@@ -2912,19 +2909,21 @@
 	scvtf	d0, w22
 	scvtf	d1, w21
 	mov	x10, #562949953421312           // =0x2000000000000
-	ldrb	w8, [x19], #1
+	ldrb	w9, [x19], #1
 	mov	x12, #9221683186994511872       // =0x7ffa000000000000
 	sub	x20, x20, #16
-	add	x8, x25, x8, lsl #3
+	add	x9, x25, x9, lsl #3
 	fdiv	d0, d0, d1
-	ldr	x1, [x8, #1944]
-	fcvtzs	w9, d0
+	ldr	x1, [x9, #1944]
+	fcvtzs	w8, d0
 	fmov	x11, d0
 	fcmp	d0, d0
 	add	x10, x11, x10
+	scvtf	d1, w8
 	csel	x10, x12, x10, vs
-	cmp	x9, x11
-	orr	x8, x9, #0xfffe000000000000
+	orr	x8, x8, #0xfffe000000000000
+	fmov	x12, d1
+	cmp	x12, x11
 	csel	x22, x8, x10, eq
 	br	x1
 .LBB49_2:                               // %B1
@@ -6966,18 +6965,15 @@
 	cmp	x8, x9
 	b.hi	.LBB155_5
 // %bb.4:                               // %B3
-	movi	d0, #0000000000000000
-	fmov	d1, x8
-	mov	x10, #562949953421312           // =0x2000000000000
-	ldrb	w8, [x19], #1
-	add	x8, x25, x8, lsl #3
-	fsub	d0, d0, d1
-	ldr	x1, [x8, #1944]
-	mov	x8, #9221683186994511872        // =0x7ffa000000000000
-	fmov	x9, d0
+	ldrb	w9, [x19], #1
+	fmov	d0, x8
+	mov	x10, #-9222809086901354496      // =0x8002000000000000
+	add	x9, x25, x9, lsl #3
+	add	x8, x8, x10
 	fcmp	d0, d0
-	add	x9, x9, x10
-	csel	x22, x8, x9, vs
+	ldr	x1, [x9, #1944]
+	mov	x9, #9221683186994511872        // =0x7ffa000000000000
+	csel	x22, x9, x8, vs
 	br	x1
 .LBB155_5:                              // %B13
 	mov	x8, x20
@@ -7620,19 +7616,21 @@
 	scvtf	d0, w22
 	scvtf	d1, w21
 	mov	x10, #562949953421312           // =0x2000000000000
-	ldrb	w8, [x19], #1
+	ldrb	w9, [x19], #1
 	mov	x12, #9221683186994511872       // =0x7ffa000000000000
 	sub	x20, x20, #8
-	add	x8, x25, x8, lsl #3
+	add	x9, x25, x9, lsl #3
 	fdiv	d0, d0, d1
-	ldr	x1, [x8, #1944]
-	fcvtzs	w9, d0
+	ldr	x1, [x9, #1944]
+	fcvtzs	w8, d0
 	fmov	x11, d0
 	fcmp	d0, d0
 	add	x10, x11, x10
+	scvtf	d1, w8
 	csel	x10, x12, x10, vs
-	cmp	x9, x11
-	orr	x8, x9, #0xfffe000000000000
+	orr	x8, x8, #0xfffe000000000000
+	fmov	x12, d1
+	cmp	x12, x11
 	csel	x22, x8, x10, eq
 	br	x1
 .LBB167_2:                              // %B1
@@ -11684,18 +11682,15 @@
 	cmp	x8, x9
 	b.hi	.LBB273_5
 // %bb.4:                               // %B3
-	movi	d0, #0000000000000000
-	fmov	d1, x8
-	mov	x10, #562949953421312           // =0x2000000000000
-	ldrb	w8, [x19], #1
-	add	x8, x25, x8, lsl #3
-	fsub	d0, d0, d1
-	ldr	x1, [x8, #3888]
-	mov	x8, #9221683186994511872        // =0x7ffa000000000000
-	fmov	x9, d0
+	ldrb	w9, [x19], #1
+	fmov	d0, x8
+	mov	x10, #-9222809086901354496      // =0x8002000000000000
+	add	x9, x25, x9, lsl #3
+	add	x8, x8, x10
 	fcmp	d0, d0
-	add	x9, x9, x10
-	csel	x21, x8, x9, vs
+	ldr	x1, [x9, #3888]
+	mov	x9, #9221683186994511872        // =0x7ffa000000000000
+	csel	x21, x9, x8, vs
 	br	x1
 .LBB273_5:                              // %B13
 	add	x8, x20, #16
@@ -12351,20 +12346,22 @@
 // %bb.1:                               // %B23
 	scvtf	d0, w22
 	scvtf	d1, w21
-	mov	x10, #562949953421312           // =0x2000000000000
-	ldrb	w8, [x19], #1
+	mov	x11, #562949953421312           // =0x2000000000000
+	ldrb	w9, [x19], #1
 	mov	x12, #9221683186994511872       // =0x7ffa000000000000
-	add	x8, x25, x8, lsl #3
+	add	x9, x25, x9, lsl #3
 	fdiv	d0, d0, d1
-	ldr	x1, [x8, #1944]
-	fcvtzs	w9, d0
-	fmov	x11, d0
+	ldr	x1, [x9, #1944]
+	fcvtzs	w8, d0
+	fmov	x10, d0
 	fcmp	d0, d0
-	add	x10, x11, x10
-	csel	x10, x12, x10, vs
-	cmp	x9, x11
-	orr	x8, x9, #0xfffe000000000000
-	csel	x22, x8, x10, eq
+	add	x11, x10, x11
+	scvtf	d1, w8
+	csel	x11, x12, x11, vs
+	orr	x8, x8, #0xfffe000000000000
+	fmov	x12, d1
+	cmp	x12, x10
+	csel	x22, x8, x11, eq
 	br	x1
 .LBB285_2:                              // %B1
 	mov	x8, #-562949953421312           // =0xfffe000000000000
