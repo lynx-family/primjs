@@ -3556,6 +3556,67 @@ TEST_F(CommonQjsTest, ZeroBigIntRoundTripsThroughSnapshots) {
   }
 }
 
+// A BigInt which fits in a short BigInt must never be allocated: the strict
+// equality bytecode handlers do not compare a short BigInt with a heap one.
+TEST_F(CommonQjsTest, ShortBigIntRepresentation) {
+  const int64_t values[] = {0,
+                            1,
+                            -1,
+                            INT32_MAX,
+                            INT32_MIN,
+                            static_cast<int64_t>(INT32_MAX) + 1,
+                            static_cast<int64_t>(INT32_MIN) - 1,
+                            INT64_MAX,
+                            INT64_MIN};
+  auto check = [&](LEPUSValue val, int64_t expected) {
+    HandleScope scope(ctx_, &val, HANDLE_TYPE_LEPUS_VALUE);
+    const bool is_short =
+        expected >= JS_SHORT_BIG_INT_MIN && expected <= JS_SHORT_BIG_INT_MAX;
+    EXPECT_EQ(LEPUS_VALUE_GET_TAG(val),
+              is_short ? LEPUS_TAG_SHORT_BIG_INT : LEPUS_TAG_BIG_INT);
+    EXPECT_EQ(LEPUS_VALUE_IS_SHORT_BIG_INT(val), is_short);
+    EXPECT_EQ(LEPUS_VALUE_HAS_REF_COUNT(val), !is_short);
+    EXPECT_TRUE(LEPUS_VALUE_IS_BIG_INT(val));
+    EXPECT_TRUE(LEPUS_IsBigInt(val));
+    if (is_short) EXPECT_EQ(LEPUS_VALUE_GET_SHORT_BIG_INT(val), expected);
+
+    EXPECT_FALSE(LEPUS_IsNumber(val));
+    EXPECT_FALSE(LEPUS_VALUE_IS_INT(val));
+    EXPECT_FALSE(LEPUS_VALUE_IS_FLOAT64(val));
+    EXPECT_FALSE(LEPUS_VALUE_IS_OBJECT(val));
+    EXPECT_FALSE(LEPUS_VALUE_IS_STRING(val));
+    EXPECT_FALSE(LEPUS_VALUE_IS_BOOL(val));
+    EXPECT_FALSE(LEPUS_VALUE_IS_NULL(val));
+    EXPECT_FALSE(LEPUS_VALUE_IS_UNDEFINED(val));
+    EXPECT_FALSE(LEPUS_VALUE_IS_EXCEPTION(val));
+    EXPECT_FALSE(LEPUS_VALUE_IS_UNINITIALIZED(val));
+    EXPECT_FALSE(LEPUS_VALUE_IS_CATCH_OFFSET(val));
+
+    int64_t result = 0;
+    EXPECT_EQ(LEPUS_ToBigInt64(ctx_, &result, val), 0);
+    EXPECT_EQ(result, expected);
+    if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, val);
+  };
+
+  JSBigIntBuf buf1, buf2;
+  for (int64_t v : values) {
+    check(LEPUS_NewBigInt64(ctx_, v), v);
+    if (v >= 0) check(LEPUS_NewBigUint64(ctx_, v), v);
+    // results computed from heap operands
+    JSBigInt* p = js_bigint_new_si64(ctx_, v);
+    ASSERT_NE(p, nullptr);
+    check(JS_CompactBigInt(ctx_, p), v);
+    p = js_bigint_add(ctx_, js_bigint_set_si64(&buf1, v / 2),
+                      js_bigint_set_si64(&buf2, v - v / 2), 0);
+    ASSERT_NE(p, nullptr);
+    check(JS_CompactBigInt(ctx_, p), v);
+  }
+
+  LEPUSValue max_uint64 = LEPUS_NewBigUint64(ctx_, UINT64_MAX);
+  EXPECT_EQ(LEPUS_VALUE_GET_TAG(max_uint64), LEPUS_TAG_BIG_INT);
+  if (!ctx_->rt->gc_enable) LEPUS_FreeValue(ctx_, max_uint64);
+}
+
 // A function read from a snapshot has no source text, so toString must return
 // the NativeFunction syntax: 'function', an optional accessor and name, then
 // '() { [native code] }'. It has no async or generator form, and a name that

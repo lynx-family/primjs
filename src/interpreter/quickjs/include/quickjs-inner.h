@@ -4172,12 +4172,16 @@ LEPUSValue js_new_string_char_Impl(LEPUSContext *ctx, uint16_t c);
 uint32_t JS_GetStringCharFast_GC(LEPUSValueConst str, uint32_t index);
 
 inline BOOL JS_IsBigInt(LEPUSContext *ctx, LEPUSValueConst v) {
-  return LEPUS_VALUE_GET_TAG(v) == LEPUS_TAG_BIG_INT;
+  return LEPUS_VALUE_IS_BIG_INT(v);
+}
+
+inline BOOL tag_is_bigint(int64_t tag) {
+  return tag == LEPUS_TAG_BIG_INT || tag == LEPUS_TAG_SHORT_BIG_INT;
 }
 
 inline BOOL tag_is_number(int64_t tag) {
-  return (tag == LEPUS_TAG_INT || tag == LEPUS_TAG_BIG_INT ||
-          tag == LEPUS_TAG_FLOAT64);
+  return (tag == LEPUS_TAG_INT || tag == LEPUS_TAG_FLOAT64 ||
+          tag_is_bigint(tag));
 }
 
 inline BOOL tag_is_string(uint64_t tag) {

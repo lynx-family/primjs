@@ -552,6 +552,8 @@ void HandlerImpl::GenCompareOp(PrimjsOpcode opcode) {
                 Int64Value(opcode == PrimjsOpcode::OP_strict_neq ? 1 : 0));
           }
           Bind(&check_string_or_bigint);
+          // Short BigInts need no slow path: equal ones have the same bits,
+          // which was checked above, and they never equal a heap BigInt.
           auto cond1 = BoolOr(op1_is_string, IsBigIntValue(op1));
           auto cond2 = BoolOr(op2_is_string, IsBigIntValue(op2));
           Branch(BoolAnd(cond1, cond2), &call_slow, &not_string_and_not_bigint,
