@@ -550,8 +550,34 @@ static napi_status napi_get_value_int32(napi_env env, napi_value value,
 
 static napi_status napi_get_value_uint32(napi_env env, napi_value value,
                                          uint32_t *result) {
-  CALL_JSVM(PRIMJS_JSVM_CALL(OH_JSVM_GetValueUint32, env->ctx->vm_env_,
-                             NapiValueToJS(value), result));
+  RETURN_STATUS_IF_FALSE(env, value != nullptr, napi_invalid_arg);
+  RETURN_STATUS_IF_FALSE(env, result != nullptr, napi_invalid_arg);
+  auto *vm_env = env->ctx->vm_env_;
+  JSVM_Value js_value = NapiValueToJS(value);
+  auto jsvm_ret =
+      PRIMJS_JSVM_CALL(OH_JSVM_GetValueUint32, vm_env, js_value, result);
+  if (jsvm_ret == JSVM_NUMBER_EXPECTED) {
+    JSVM_HandleScope scope = nullptr;
+    CALL_JSVM(PRIMJS_JSVM_CALL(OH_JSVM_OpenHandleScope, vm_env, &scope));
+    struct HandleScopeGuard {
+      JSVM_Env vm_env;
+      JSVM_HandleScope handle_scope;
+      ~HandleScopeGuard() {
+        PRIMJS_JSVM_CALL(OH_JSVM_CloseHandleScope, vm_env, handle_scope);
+      }
+    } scope_guard{vm_env, scope};
+    JSVM_Value coerced = nullptr;
+    CALL_JSVM(
+        PRIMJS_JSVM_CALL(OH_JSVM_CoerceToNumber, vm_env, js_value, &coerced));
+    CALL_JSVM(
+        PRIMJS_JSVM_CALL(OH_JSVM_GetValueUint32, vm_env, coerced, result));
+    return napi_clear_last_error(env);
+  }
+  if (jsvm_ret != JSVM_OK) {
+    return CheckAndSetException(
+        env, jsvm_ret,
+        "PRIMJS_JSVM_CALL(OH_JSVM_GetValueUint32, vm_env, js_value, result)");
+  }
   return napi_clear_last_error(env);
 }
 
