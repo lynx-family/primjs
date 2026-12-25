@@ -7,7 +7,7 @@
 // LICENSE file in the root directory of this source tree.
 
 #include "quickjs/include/quickjs-inner.h"
-#if !defined(_WIN32)
+#if !defined(_WIN32) && defined(ENABLE_QUICKJS_DEBUGGER)
 #include "gc/trace-gc.h"
 #include "inspector/cpuprofiler/profile_generator.h"
 #include "inspector/cpuprofiler/tracing_cpu_profiler.h"
