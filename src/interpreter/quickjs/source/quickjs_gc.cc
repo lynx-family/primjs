@@ -13806,6 +13806,11 @@ static LEPUSValue __JS_EvalInternal_GC(
   if (flags & LEPUS_EVAL_FLAG_COMPILE_ONLY) {
     ret_val = fun_obj;
   } else {
+#ifdef ENABLE_QUICKJS_DEBUGGER
+    if (unlikely(ctx->bytecode_coverage)) {
+      TrackDynamicBytecode(ctx, fun_obj, eval_type, debugger_eval);
+    }
+#endif
     ret_val = JS_EvalFunctionInternal(ctx, fun_obj, this_obj, var_refs, sf);
   }
   return ret_val;
