@@ -253,6 +253,7 @@ void SetFunctionDebugPC2LineBufLen(LEPUSContext *ctx, LEPUSFunctionBytecode *b,
     b->debug.pc2line_buf = NULL;
     b->debug.pc2line_len = 0;
   }
+  js_invalidate_backtrace_line_cache(ctx->rt);
 }
 
 uint32_t GetFunctionDebugId(LEPUSFunctionBytecode *b) {
