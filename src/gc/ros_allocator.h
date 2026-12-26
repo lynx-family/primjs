@@ -799,6 +799,10 @@ class RosAllocImpl : public Allocator {
  public:
   int js_ref_count = 0;
   size_t outer_heap_size = 0;
+  // Total reported through Node-API, and its lowest value since the last
+  // collection it triggered.
+  int64_t napi_external_size = 0;
+  int64_t napi_external_low = 0;
   int gc_cnt = 0;
 };  // class RosAllocImpl
 

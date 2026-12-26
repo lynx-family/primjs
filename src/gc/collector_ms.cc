@@ -563,7 +563,10 @@ void MarkSweepCollector::DoOnlyFinalizer() {
 
 void MarkSweepCollector::RunFinalCollection() {
   TRACE_EVENT("PRIMJS_RunFinalCollection");
+  // A collection started by a finalizer would skip the remaining finalizers.
+  SetForbidGC();
   DoOnlyFinalizer();
+  ResetForbidGC();
   DestroyThreadPool();
 }
 
