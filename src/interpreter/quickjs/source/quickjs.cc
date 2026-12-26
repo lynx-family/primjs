@@ -55990,8 +55990,24 @@ int64_t NapiAdjustExternalMemory(LEPUSRuntime *rt, int64_t size) {
   int64_t adjusted_value = 0;
 #ifdef ENABLE_COMPATIBLE_MM
   if (rt->gc_enable) {
-    rt->ros_->outer_heap_size += size;
-    adjusted_value = rt->ros_->outer_heap_size;
+    auto *ros = rt->ros_;
+    ros->napi_external_size += size;
+    ros->napi_external_low =
+        std::min(ros->napi_external_low, ros->napi_external_size);
+    // Scale with the retained memory so that a growing live set does not
+    // trigger a collection for every report.
+    constexpr int64_t kMinGrowth = 32 * 1024 * 1024;
+    const int64_t retained =
+        static_cast<int64_t>(ros->GetAllocatedSize()) + ros->napi_external_low;
+    if (size > 0 &&
+        ros->napi_external_size - ros->napi_external_low >
+            std::max(kMinGrowth, retained / 2) &&
+        !ros->InGCPauseSuppressionMode() && !rt->collector_->IsForbidGC()) {
+      rt->collector_->RunFullCollection();
+      // Finalizers have already subtracted what they released.
+      ros->napi_external_low = ros->napi_external_size;
+    }
+    adjusted_value = ros->napi_external_size;
   }
 #endif
   return adjusted_value;
