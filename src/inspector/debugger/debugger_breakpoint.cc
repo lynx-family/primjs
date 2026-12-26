@@ -103,29 +103,16 @@ QJS_STATIC void GetPCLineColumn(LEPUSContext *ctx, const uint8_t *&p,
                                 struct LEPUSFunctionBytecode *b,
                                 int64_t &line_col_numn, int32_t &line,
                                 int64_t &column) {
+  uint64_t dpc = 0;
   int64_t diff = 0;
-  int ret, op;
-  if (p < p_end) {
-    op = *(p)++;
-    if (op == 0) {
-      uint64_t val;
-      ret = get_leb128_u64(&val, p, p_end);
-      if (ret < 0) goto fail;
-      pc += val;
-      p += ret;
-      ret = get_sleb128_u64(&diff, p, p_end);
-      if (ret < 0) {
-      fail:
-        /* should never happen */
-        return;
-      }
-      p += ret;
-    } else {
-      op -= PC2LINE_OP_FIRST;
-      pc += (op / PC2LINE_RANGE);
-      diff = (op % PC2LINE_RANGE) + PC2LINE_BASE;
-    }
+  if (p < p_end && js_pc2line_next(b->pc2line_compact, &p, p_end, line_col_numn,
+                                   &dpc, &diff)) {
+    /* should never happen: stop at the malformed entry */
+    p = p_end;
+    dpc = 0;
+    diff = 0;
   }
+  pc += static_cast<int>(dpc);
   ComputeLineCol(line_col_numn, &line, &column);
   line_col_numn += diff;
   return;

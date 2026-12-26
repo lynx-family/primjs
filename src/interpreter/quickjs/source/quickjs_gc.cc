@@ -13422,14 +13422,13 @@ __exception int js_parse_function_decl2_GC(
         emit_op(s, OP_return);
 
       if (!(fd->js_mode & JS_MODE_STRIP)) {
-        /* save the function source code */
+        /* record the function source code, copied when the script is
+           compiled */
         /* the end of the function source code is after the last
            token of the function source stored into s->last_ptr */
         fd->source_len = s->last_ptr - ptr;
         fd->source_offset = js_parse_source_offset(s, ptr);
-        fd->source = js_strmalloc_gc(ctx, (const char *)ptr, fd->source_len);
-        if (!fd->source) goto fail;
-        WriteBarrierNoStore(ctx, (void *)fd->source);
+        fd->source_text = (const char *)ptr;
       }
       goto done;
     }
@@ -13447,12 +13446,10 @@ __exception int js_parse_function_decl2_GC(
     if (js_parse_source_element(s)) goto fail;
   }
   if (!(fd->js_mode & JS_MODE_STRIP)) {
-    /* save the function source code */
+    /* record the function source code, copied when the script is compiled */
     fd->source_len = s->buf_ptr - ptr;
     fd->source_offset = js_parse_source_offset(s, ptr);
-    fd->source = js_strmalloc_gc(ctx, (const char *)ptr, fd->source_len);
-    if (!fd->source) goto fail;
-    WriteBarrierNoStore(ctx, (void *)fd->source);
+    fd->source_text = (const char *)ptr;
   }
 
   if (next_token(s)) {
@@ -13624,8 +13621,6 @@ static __exception int js_parse_program(JSParseState *s) {
   } else {
     emit_op(s, OP_return_undef);
   }
-
-  get_caller_string(fd);
   return 0;
 }
 
@@ -13681,6 +13676,7 @@ static LEPUSValue __JS_EvalInternal_GC(
   JSFunctionDef *fd;
   LEPUSModuleDef *m;
   LEPUSScriptSource *script = nullptr;
+  JSSharedSource *shared_source = nullptr;
   ScopedNulTerminatedInput nul_input;
   const char *input = nul_input.Init(raw_input, input_len);
   if (unlikely(!input)) return LEPUS_ThrowOutOfMemory(ctx);
@@ -13783,6 +13779,8 @@ static LEPUSValue __JS_EvalInternal_GC(
 #if defined(ENABLE_HEAPPROFILER) || defined(ENABLE_QUICKJS_DEBUGGER)
     fd->source_id = js_next_source_id(ctx->rt);
 #endif
+    /* the function definitions keep the shared source alive */
+    if (js_attach_function_sources(ctx, s, fd, &shared_source)) goto fail;
   }
   /* create the function object and all the enclosed functions */
   fun_obj = js_create_function(ctx, fd);

@@ -166,6 +166,7 @@ void Visitor::VisitJSFunctionDef(void *ptr, GCWorkStack &workStack) noexcept {
 
   workStack.push_back((address_t)fd->pc2line.buf);
   workStack.push_back((address_t)fd->source);
+  workStack.push_back((address_t)fd->shared_source);
   workStack.push_back((address_t)fd->coverage_slots);
 }
 
@@ -183,7 +184,9 @@ void Visitor::VisitLEPUSFunctionBytecode(void *ptr,
   // debug
   if (b->has_debug) {
     workStack.push_back((address_t)b->debug.pc2line_buf);
-    workStack.push_back((address_t)b->debug.source);
+    /* a source inside the shared buffer is not a heap object */
+    if (!b->source_in_shared) workStack.push_back((address_t)b->debug.source);
+    workStack.push_back((address_t)b->debug.shared_source);
     workStack.push_back((address_t)b->debug.caller_slots);
   }
   workStack.push_back((address_t)b->coverage_info);
