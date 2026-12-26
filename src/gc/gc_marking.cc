@@ -163,6 +163,7 @@ void GCMarking::PostTask() {
 }
 
 void GCMarking::PostInNode() {
+  if (deferMarkTasks_) return;
   if (!workerThreadPool_->CheckCanDistributeTask()) return;
   PostTask();
 }
