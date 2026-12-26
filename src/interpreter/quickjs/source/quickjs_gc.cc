@@ -3588,6 +3588,7 @@ LEPUSValueConst JS_GetPrototype_GC(LEPUSContext *ctx, LEPUSValueConst val) {
   LEPUSObject *p;
 
   switch (LEPUS_VALUE_GET_NORM_TAG(val)) {
+    case LEPUS_TAG_SHORT_BIG_INT:
     case LEPUS_TAG_BIG_INT:
       val = ctx->class_proto[JS_CLASS_BIG_INT];
       break;
@@ -5347,6 +5348,7 @@ int JS_SetPropertyInternalImpl_GC(LEPUSContext *ctx, LEPUSValueConst this_obj,
         }
 // <Primjs begin>
 #ifdef ENABLE_LEPUSNG
+      case LEPUS_TAG_SHORT_BIG_INT:
       case LEPUS_TAG_BIG_INT:
         p = NULL;
         p1 = NULL;
@@ -6725,6 +6727,8 @@ int JS_ToBoolFree_GC(LEPUSContext *ctx, LEPUSValue val) {
       BOOL ret = JS_GetSeparableString(val)->len != 0;
       return ret;
     }
+    case LEPUS_TAG_SHORT_BIG_INT:
+      return LEPUS_VALUE_GET_SHORT_BIG_INT(val) != 0;
     case LEPUS_TAG_BIG_INT: {
       JSBigInt *p = static_cast<JSBigInt *>(LEPUS_VALUE_GET_PTR(val));
       BOOL ret = FALSE;
@@ -6764,6 +6768,7 @@ static LEPUSValue JS_ToNumberHintFree(LEPUSContext *ctx, LEPUSValue val,
 redo:
   tag = LEPUS_VALUE_GET_NORM_TAG(val);
   switch (tag) {
+    case LEPUS_TAG_SHORT_BIG_INT:
     case LEPUS_TAG_BIG_INT:
       if (flag != TON_FLAG_NUMERIC) {
         return LEPUS_ThrowTypeError(ctx, "cannot convert bigint to number");
@@ -7347,6 +7352,8 @@ static BOOL JS_NumberIsNegativeOrMinusZero(LEPUSContext *ctx,
       u.d = LEPUS_VALUE_GET_FLOAT64(val);
       return (u.u64 >> 63);
     }
+    case LEPUS_TAG_SHORT_BIG_INT:
+      return LEPUS_VALUE_GET_SHORT_BIG_INT(val) < 0;
     case LEPUS_TAG_BIG_INT: {
       JSBigInt *p = LEPUS_VALUE_GET_BIGINT(val);
       /* Note: integer zeros are not necessarily positive */
@@ -7409,6 +7416,7 @@ static LEPUSValue JS_ToStringInternal(LEPUSContext *ctx, LEPUSValueConst val,
     case LEPUS_TAG_FLOAT64:
       return js_dtoa2(ctx, LEPUS_VALUE_GET_FLOAT64(val), 10, 0,
                       JS_DTOA_FORMAT_FREE);
+    case LEPUS_TAG_SHORT_BIG_INT:
     case LEPUS_TAG_BIG_INT:
       return js_bigint_to_string(ctx, val);
 #ifdef ENABLE_LEPUSNG
@@ -7787,8 +7795,13 @@ static BOOL js_strict_eq2(LEPUSContext *ctx, LEPUSValue op1, LEPUSValue op2,
         res = (d1 == d2); /* if NaN return false and +0 == -0 */
       }
       goto done_no_free;
+    case LEPUS_TAG_SHORT_BIG_INT:
+      /* never equal to a LEPUS_TAG_BIG_INT value, see JS_CompactBigInt() */
+      res = tag2 == LEPUS_TAG_SHORT_BIG_INT &&
+            LEPUS_VALUE_GET_SHORT_BIG_INT(op1) ==
+                LEPUS_VALUE_GET_SHORT_BIG_INT(op2);
+      break;
     case LEPUS_TAG_BIG_INT: {
-      JSBigIntBuf buf1, buf2;
       JSBigInt *p1, *p2;
 
       if (tag2 != LEPUS_TAG_BIG_INT) {
@@ -7925,6 +7938,7 @@ __exception int js_operator_typeof_gc(LEPUSContext *ctx, LEPUSValue op1) {
       break;
 #endif
       // <Primjs end>
+    case LEPUS_TAG_SHORT_BIG_INT:
     case LEPUS_TAG_BIG_INT:
       atom = LEPUS_NewAtom(ctx, "bigint");
       break;
@@ -14275,6 +14289,7 @@ LEPUSValue JS_ToObject_GC(LEPUSContext *ctx, LEPUSValueConst val) {
     case LEPUS_TAG_OBJECT:
     case LEPUS_TAG_EXCEPTION:
       return val;
+    case LEPUS_TAG_SHORT_BIG_INT:
     case LEPUS_TAG_BIG_INT:
       obj = JS_NewObjectClass_GC(ctx, JS_CLASS_BIG_INT);
       goto set_value;
@@ -18214,6 +18229,9 @@ static LEPUSValue js_number_constructor(LEPUSContext *ctx,
     val = JS_ToNumeric(ctx, argv[0]);
     if (LEPUS_IsException(val)) return val;
     switch (LEPUS_VALUE_GET_TAG(val)) {
+      case LEPUS_TAG_SHORT_BIG_INT:
+        val = LEPUS_NewInt64(ctx, LEPUS_VALUE_GET_SHORT_BIG_INT(val));
+        break;
       case LEPUS_TAG_BIG_INT: {
         JSBigInt *p = LEPUS_VALUE_GET_BIGINT(val);
         double d;
@@ -22245,6 +22263,7 @@ static LEPUSValue js_json_check(LEPUSContext *ctx, JSONStringifyContext *jsc,
     case LEPUS_TAG_FLOAT64:
     case LEPUS_TAG_BOOL:
     case LEPUS_TAG_NULL:
+    case LEPUS_TAG_SHORT_BIG_INT:
     case LEPUS_TAG_BIG_INT:
     case LEPUS_TAG_EXCEPTION:
     case LEPUS_TAG_SEPARABLE_STRING:
@@ -22584,6 +22603,10 @@ static int json_write_value_stream_gc(LEPUSContext *ctx,
     return json_write_primitive_gc(jsc->b, value0, primitive_kind);
   }
 
+  if (LEPUS_VALUE_IS_SHORT_BIG_INT(value0)) {
+    return json_write_number_gc(
+        jsc->b, static_cast<double>(LEPUS_VALUE_GET_SHORT_BIG_INT(value0)));
+  }
   if (LEPUS_VALUE_GET_NORM_TAG(value0) == LEPUS_TAG_BIG_INT) {
 #if JS_LIMB_BITS == 64
     JSBigInt *p = LEPUS_VALUE_GET_BIGINT(value0);
@@ -27237,6 +27260,7 @@ redo:
     case LEPUS_TAG_INT:
       val = LEPUS_NewBigInt64(ctx, LEPUS_VALUE_GET_INT(val));
       break;
+    case LEPUS_TAG_SHORT_BIG_INT:
     case LEPUS_TAG_BIG_INT:
       break;
     case LEPUS_TAG_FLOAT64: {
@@ -27338,10 +27362,15 @@ static LEPUSValue js_bigint_asUintN(LEPUSContext *ctx, LEPUSValueConst this_val,
 
   a = JS_ToBigInt(ctx, argv[1]);
   if (LEPUS_IsException(a)) return LEPUS_EXCEPTION;
-  JSBigInt *r, *p = LEPUS_VALUE_GET_BIGINT(a);
   if (bits == 0) {
     return LEPUS_NewBigInt64(ctx, 0);
   }
+  if (LEPUS_VALUE_IS_SHORT_BIG_INT(a)) {
+    res = js_bigint_short_as_n(ctx, a, bits, asIntN);
+    if (!LEPUS_IsUninitialized(res)) return res;
+  }
+  JSBigIntBuf buf;
+  JSBigInt *r, *p = JS_ToBigIntBuf(&buf, a);
   if (bits >= p->len * JS_LIMB_BITS && (asIntN || !js_bigint_sign(p))) {
     res = a;
   } else {
@@ -28516,7 +28545,7 @@ static LEPUSValue js_typed_array_indexOf(LEPUSContext *ctx,
     d = LEPUS_VALUE_GET_FLOAT64(argv[0]);
     v64 = d;
     is_int = (v64 == d);
-  } else if (tag == LEPUS_TAG_BIG_INT) {
+  } else if (tag_is_bigint(tag)) {
     is_big = 1;
   } else {
     goto done;
@@ -30303,8 +30332,8 @@ LEPUSValue prim_js_unary_arith_slow_gc(LEPUSContext *ctx, LEPUSValue op1,
                                        OPCodeEnum op) {
   int v;
   int64_t tag;
-  JSBigIntBuf buf1;
-  JSBigInt *p1;
+  if (LEPUS_VALUE_IS_SHORT_BIG_INT(op1) && op != OP_plus)
+    return js_bigint_unary_op(ctx, op1, op);
   HandleScope func_scope(ctx, &op1, HANDLE_TYPE_LEPUS_VALUE);
   /* fast path for float64 */
   if (LEPUS_TAG_IS_FLOAT64(LEPUS_VALUE_GET_TAG(op1))) goto handle_float64;
@@ -30335,32 +30364,11 @@ LEPUSValue prim_js_unary_arith_slow_gc(LEPUSContext *ctx, LEPUSValue op1,
       }
       return LEPUS_NewInt64(ctx, v64);
     } break;
-    case LEPUS_TAG_BIG_INT: {
-      JSBigInt *r;
-      p1 = (JSBigInt *)LEPUS_VALUE_GET_PTR(op1);
-      switch (op) {
-        case OP_plus:
-          LEPUS_ThrowTypeError(ctx, "bigint argument with unary +");
-          goto exception;
-        case OP_inc:
-        case OP_dec: {
-          JSBigIntBuf buf2;
-          JSBigInt *p2;
-          p2 = js_bigint_set_si(&buf2, 2 * (op - OP_dec) - 1);
-          r = js_bigint_add(ctx, p1, p2, 0);
-        } break;
-        case OP_neg:
-          r = js_bigint_neg(ctx, p1);
-          break;
-        case OP_not:
-          r = js_bigint_not(ctx, p1);
-          break;
-        default:
-          abort();
-      }
-      if (!r) goto exception;
-      return JS_CompactBigInt(ctx, r);
-    } break;
+    case LEPUS_TAG_SHORT_BIG_INT:
+    case LEPUS_TAG_BIG_INT:
+      if (op == OP_plus)
+        return LEPUS_ThrowTypeError(ctx, "bigint argument with unary +");
+      return js_bigint_unary_op(ctx, op1, op);
     default:
     handle_float64: {
       double d;
@@ -30386,15 +30394,18 @@ exception:
   return LEPUS_EXCEPTION;
 }
 
-/* Compute BigInt op1 + op2, op1 - op2 or op1 * op2 when the result fits on
-   the stack (see JS_BIGINT_STACK_LIMBS): the operands are then read before
-   the result is allocated and need no handles. Return LEPUS_UNINITIALIZED
-   otherwise. */
+/* Compute 'op1 op op2' for two short BigInts, or BigInt op1 + op2, op1 - op2 or
+   op1 * op2 when the result fits on the stack (see JS_BIGINT_STACK_LIMBS): the
+   operands are then read before the result is allocated and need no handles.
+   Return LEPUS_UNINITIALIZED otherwise. */
 static LEPUSValue js_bigint_small_arith_gc(LEPUSContext *ctx, LEPUSValue op1,
                                            LEPUSValue op2, OPCodeEnum op) {
+  JSBigIntBuf buf1, buf2;
   JSBigInt *p1, *p2, *r;
-  p1 = (JSBigInt *)LEPUS_VALUE_GET_PTR(op1);
-  p2 = (JSBigInt *)LEPUS_VALUE_GET_PTR(op2);
+  if (LEPUS_VALUE_IS_SHORT_BIG_INT(op1) && LEPUS_VALUE_IS_SHORT_BIG_INT(op2))
+    return js_bigint_short_binary_op(ctx, op1, op2, op);
+  p1 = JS_ToBigIntBuf(&buf1, op1);
+  p2 = JS_ToBigIntBuf(&buf2, op2);
   switch (op) {
     case OP_add:
     case OP_sub:
@@ -30452,12 +30463,8 @@ LEPUSValue prim_js_add_slow_gc(LEPUSContext *ctx, LEPUSValue op1,
 
   /* Both operands are primitives here and ToNumeric() leaves BigInts
      unchanged, so skip the conversions. */
-  if (tag1 == LEPUS_TAG_BIG_INT && tag2 == LEPUS_TAG_BIG_INT) {
-    JSBigInt *r;
-    r = js_bigint_add(ctx, (JSBigInt *)LEPUS_VALUE_GET_PTR(op1),
-                      (JSBigInt *)LEPUS_VALUE_GET_PTR(op2), 0);
-    if (!r) goto exception;
-    return JS_CompactBigInt(ctx, r);
+  if (tag_is_bigint(tag1) && tag_is_bigint(tag2)) {
+    return js_bigint_binary_op(ctx, op1, op2, OP_add);
   }
 
   op1 = JS_ToNumericFree(ctx, op1);
@@ -30495,47 +30502,11 @@ no_inline LEPUSValue prim_js_not_slow_gc(LEPUSContext *ctx, LEPUSValue op) {
   HandleScope func_scope(ctx, &op, HANDLE_TYPE_LEPUS_VALUE);
   if (LEPUS_IsException(op)) return LEPUS_EXCEPTION;
 
-  if (LEPUS_VALUE_IS_BIG_INT(op)) {
-    JSBigInt *r;
-    r = js_bigint_not(ctx, LEPUS_VALUE_GET_BIGINT(op));
-    if (!r) return LEPUS_EXCEPTION;
-    return JS_CompactBigInt(ctx, r);
-  }
+  if (LEPUS_VALUE_IS_BIG_INT(op)) return js_bigint_unary_op(ctx, op, OP_not);
   if (unlikely(JS_ToInt32Free(ctx, &v1, op))) {
     return LEPUS_EXCEPTION;
   }
   return LEPUS_NewInt32(ctx, ~v1);
-}
-
-static LEPUSValue js_binary_arith_bigint_gc(LEPUSContext *ctx, LEPUSValue op1,
-                                            LEPUSValue op2, OPCodeEnum op) {
-  JSBigInt *p1, *p2, *r;
-  p1 = (JSBigInt *)LEPUS_VALUE_GET_PTR(op1);
-  p2 = (JSBigInt *)LEPUS_VALUE_GET_PTR(op2);
-  switch (op) {
-    case OP_add:
-      r = js_bigint_add(ctx, p1, p2, 0);
-      break;
-    case OP_sub:
-      r = js_bigint_add(ctx, p1, p2, 1);
-      break;
-    case OP_mul:
-      r = js_bigint_mul(ctx, p1, p2);
-      break;
-    case OP_div:
-      r = js_bigint_divrem(ctx, p1, p2, FALSE);
-      break;
-    case OP_mod:
-      r = js_bigint_divrem(ctx, p1, p2, TRUE);
-      break;
-    case OP_pow:
-      r = js_bigint_pow(ctx, p1, p2);
-      break;
-    default:
-      abort();
-  }
-  if (!r) return LEPUS_EXCEPTION;
-  return JS_CompactBigInt(ctx, r);
 }
 
 LEPUSValue prim_js_binary_arith_slow_gc(LEPUSContext *ctx, LEPUSValue op1,
@@ -30557,8 +30528,8 @@ LEPUSValue prim_js_binary_arith_slow_gc(LEPUSContext *ctx, LEPUSValue op1,
     goto handle_float64;
   }
   /* ToNumeric() leaves BigInts unchanged. */
-  if (tag1 == LEPUS_TAG_BIG_INT && tag2 == LEPUS_TAG_BIG_INT) {
-    return js_binary_arith_bigint_gc(ctx, op1, op2, op);
+  if (tag_is_bigint(tag1) && tag_is_bigint(tag2)) {
+    return js_bigint_binary_op(ctx, op1, op2, op);
   }
   op1 = JS_ToNumericFree(ctx, op1);
   if (LEPUS_IsException(op1)) {
@@ -30601,8 +30572,8 @@ LEPUSValue prim_js_binary_arith_slow_gc(LEPUSContext *ctx, LEPUSValue op1,
         abort();
     }
     return LEPUS_NewInt64(ctx, v);
-  } else if (tag1 == LEPUS_TAG_BIG_INT && tag2 == LEPUS_TAG_BIG_INT) {
-    return js_binary_arith_bigint_gc(ctx, op1, op2, op);
+  } else if (tag_is_bigint(tag1) && tag_is_bigint(tag2)) {
+    return js_bigint_binary_op(ctx, op1, op2, op);
   } else {
     double dr;
     /* float64 result */
@@ -30645,6 +30616,10 @@ LEPUSValue prim_js_binary_logic_slow_gc(LEPUSContext *ctx, LEPUSValue op1,
                                         LEPUSValue op2, OPCodeEnum op) {
   uint32_t v1, v2, r;
   int64_t tag1, tag2;
+  if (LEPUS_VALUE_IS_SHORT_BIG_INT(op1) && LEPUS_VALUE_IS_SHORT_BIG_INT(op2)) {
+    LEPUSValue res = js_bigint_short_binary_op(ctx, op1, op2, op);
+    if (!LEPUS_IsUninitialized(res)) return res;
+  }
   HandleScope func_scope(ctx, &op1, HANDLE_TYPE_LEPUS_VALUE);
   func_scope.PushHandle(&op2, HANDLE_TYPE_LEPUS_VALUE);
   op1 = JS_ToNumericFree(ctx, op1);
@@ -30654,36 +30629,8 @@ LEPUSValue prim_js_binary_logic_slow_gc(LEPUSContext *ctx, LEPUSValue op1,
   tag1 = LEPUS_VALUE_GET_TAG(op1);
   tag2 = LEPUS_VALUE_GET_TAG(op2);
 
-  if (tag1 == LEPUS_TAG_BIG_INT && tag2 == LEPUS_TAG_BIG_INT) {
-    JSBigInt *p1, *p2, *r;
-    JSBigIntBuf buf1, buf2;
-    p1 = LEPUS_VALUE_GET_BIGINT(op1);
-    p2 = LEPUS_VALUE_GET_BIGINT(op2);
-    switch (op) {
-      case OP_and:
-      case OP_or:
-      case OP_xor:
-        r = js_bigint_logic(ctx, p1, p2, op);
-        break;
-      case OP_shl:
-      case OP_sar: {
-        js_slimb_t shift;
-        shift = js_bigint_get_si_sat(p2);
-        if (shift > INT32_MAX)
-          shift = INT32_MAX;
-        else if (shift < -INT32_MAX)
-          shift = -INT32_MAX;
-        if (op == OP_sar) shift = -shift;
-        if (shift >= 0)
-          r = js_bigint_shl(ctx, p1, shift);
-        else
-          r = js_bigint_shr(ctx, p1, -shift);
-      } break;
-      default:
-        abort();
-    }
-    if (!r) goto exception;
-    return JS_CompactBigInt(ctx, r);
+  if (tag_is_bigint(tag1) && tag_is_bigint(tag2)) {
+    return js_bigint_binary_op(ctx, op1, op2, op);
   }
 
   if (unlikely(JS_ToInt32Free(ctx, reinterpret_cast<int32_t *>(&v1), op1))) {
@@ -30746,6 +30693,8 @@ LEPUSValue prim_js_relation_slow_gc(LEPUSContext *ctx, LEPUSValue op1,
                                     LEPUSValue op2, OPCodeEnum op) {
   int res;
   int64_t tag1, tag2;
+  if (LEPUS_VALUE_IS_BIG_INT(op1) && LEPUS_VALUE_IS_BIG_INT(op2))
+    return LEPUS_NewBool(ctx, js_compare_bigint(ctx, op, op1, op2));
   HandleScope func_scope(ctx, &op1, HANDLE_TYPE_LEPUS_VALUE);
   func_scope.PushHandle(&op2, HANDLE_TYPE_LEPUS_VALUE);
 
@@ -30799,16 +30748,15 @@ LEPUSValue prim_js_relation_slow_gc(LEPUSContext *ctx, LEPUSValue op1,
               tag2 == LEPUS_TAG_INT || tag2 == LEPUS_TAG_FLOAT64)) {
     goto float64_compare;
   } else {
-    if ((((tag1 == LEPUS_TAG_BIG_INT) && tag_is_string(tag2)) ||
-         ((tag2 == LEPUS_TAG_BIG_INT) && tag_is_string(tag1)))) {
+    if ((tag_is_bigint(tag1) && tag_is_string(tag2)) ||
+        (tag_is_bigint(tag2) && tag_is_string(tag1))) {
       if (tag_is_string(tag1)) {
         op1 = JS_StringToBigInt(ctx, op1);
-        if (LEPUS_VALUE_GET_TAG(op1) != LEPUS_TAG_BIG_INT)
-          goto invalid_bigint_string;
+        if (!LEPUS_VALUE_IS_BIG_INT(op1)) goto invalid_bigint_string;
       }
       if (tag_is_string(tag2)) {
         op2 = JS_StringToBigInt(ctx, op2);
-        if (LEPUS_VALUE_GET_TAG(op2) != LEPUS_TAG_BIG_INT) {
+        if (!LEPUS_VALUE_IS_BIG_INT(op2)) {
         invalid_bigint_string:
           res = FALSE;
           goto done;
@@ -30828,7 +30776,7 @@ LEPUSValue prim_js_relation_slow_gc(LEPUSContext *ctx, LEPUSValue op1,
     tag1 = LEPUS_VALUE_GET_NORM_TAG(op1);
     tag2 = LEPUS_VALUE_GET_NORM_TAG(op2);
 
-    if (tag1 == LEPUS_TAG_BIG_INT || tag2 == LEPUS_TAG_BIG_INT) {
+    if (tag_is_bigint(tag1) || tag_is_bigint(tag2)) {
       res = js_compare_bigint(ctx, op, op1, op2);
     } else {
       double d1, d2;
@@ -30918,15 +30866,14 @@ redo:
     res = js_strict_eq2(ctx, op1, op2, JS_EQ_STRICT);
   } else if ((tag_is_string(tag1) && tag_is_number(tag2)) ||
              (tag_is_string(tag2) && tag_is_number(tag1))) {
-    if (tag1 == LEPUS_TAG_BIG_INT || tag2 == LEPUS_TAG_BIG_INT) {
+    if (tag_is_bigint(tag1) || tag_is_bigint(tag2)) {
       if (tag_is_string(tag1)) {
         op1 = JS_StringToBigInt(ctx, op1);
-        if (LEPUS_VALUE_GET_TAG(op1) != LEPUS_TAG_BIG_INT)
-          goto invalid_bigint_string;
+        if (!LEPUS_VALUE_IS_BIG_INT(op1)) goto invalid_bigint_string;
       }
       if (tag_is_string(tag2)) {
         op2 = JS_StringToBigInt(ctx, op2);
-        if (LEPUS_VALUE_GET_TAG(op2) != LEPUS_TAG_BIG_INT) {
+        if (!LEPUS_VALUE_IS_BIG_INT(op2)) {
         invalid_bigint_string:
           res = FALSE;
           goto done;
