@@ -67,8 +67,6 @@ test/built-ins/Array/prototype/slice/create-proto-from-ctor-realm-non-array.js:2
 test/built-ins/Array/prototype/splice/create-proto-from-ctor-realm-array.js:28: TypeError: $262.createRealm is not a function
 test/built-ins/Array/prototype/splice/create-proto-from-ctor-realm-non-array.js:29: TypeError: $262.createRealm is not a function
 test/built-ins/ArrayBuffer/proto-from-ctor-realm.js:21: TypeError: $262.createRealm is not a function
-test/built-ins/AsyncFromSyncIteratorPrototype/next/absent-value-not-passed.js:21: TypeError: $DONE() not called
-test/built-ins/AsyncFromSyncIteratorPrototype/return/absent-value-not-passed.js:21: TypeError: $DONE() not called
 test/built-ins/AsyncFunction/proto-from-ctor-realm.js:35: TypeError: $262.createRealm is not a function
 test/built-ins/AsyncGeneratorFunction/proto-from-ctor-realm-prototype.js:31: TypeError: $262.createRealm is not a function
 test/built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js:36: TypeError: $262.createRealm is not a function
