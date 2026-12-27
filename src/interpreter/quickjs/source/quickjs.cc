@@ -50262,7 +50262,7 @@ QJS_STATIC LEPUSValue js_async_from_sync_iterator_next(LEPUSContext *ctx,
       goto reject;
     }
   }
-  value = JS_IteratorNext2(ctx, s->sync_iter, method, 1, argv, &done);
+  value = JS_IteratorNext2(ctx, s->sync_iter, method, argc > 0, argv, &done);
   LEPUS_FreeValue(ctx, method);
   if (LEPUS_IsException(value)) goto reject;
   if (done == 2) {

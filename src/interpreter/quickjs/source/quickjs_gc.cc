@@ -26150,7 +26150,7 @@ static LEPUSValue js_async_from_sync_iterator_next(LEPUSContext *ctx,
       goto reject;
     }
   }
-  value = JS_IteratorNext2(ctx, s->sync_iter, method, 1, argv, &done);
+  value = JS_IteratorNext2(ctx, s->sync_iter, method, argc > 0, argv, &done);
   if (LEPUS_IsException(value)) goto reject;
   func_scope.PushHandle(&value, HANDLE_TYPE_LEPUS_VALUE);
   if (done == 2) {
