@@ -1,0 +1,8 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+
+def ndk27Value = rootProject.findProperty('ndk27')?.toString()
+def useNdk27 = ndk27Value != null && ndk27Value.equalsIgnoreCase('true')
+def ndkVersionOverride = rootProject.findProperty('ndk_version')?.toString()?.trim()
+rootProject.ext.ndkVersion = ndkVersionOverride ?: (useNdk27 ? '27.3.13750724' : null)

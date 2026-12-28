@@ -11,6 +11,9 @@ apply from: '../publish.gradle'
 android {
     namespace 'com.lynx.primjs'
     compileSdk 30
+    if (rootProject.ext.ndkVersion != null) {
+        ndkVersion rootProject.ext.ndkVersion
+    }
 
     defaultConfig {
         minSdk 16
