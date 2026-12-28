@@ -2543,6 +2543,8 @@ TEST_F(HeapTest, PushObjLEPUSStackFrameSkipsAttachedSyncVarRef) {
   Visitor::VisitJSGeneratorData(async_inner, work_stack);
   EXPECT_TRUE(rt->ros_->IsObjectMarked(async_captured_hdr));
 
+  // DeinitNode() requires an empty stack.
+  while (auto *node = work_stack.PopOutNode()) work_stack.FinishNode(node);
   work_stack.DeinitNode();
   rt->collector_->ResetBitmap();
   rt->ros_->GetPageGroups().ResetPageListIfNeeded();
