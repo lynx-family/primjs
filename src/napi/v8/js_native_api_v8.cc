@@ -290,7 +290,12 @@ void napi_attach_v8(napi_env env, v8::Local<v8::Context> ctx) {
 }
 
 void napi_detach_v8(napi_env env) {
-  if (!napi_run_adapter_cleanup_hooks(env) || env->ctx == nullptr) return;
+  if (env == nullptr || env->ctx == nullptr) return;
+
+  // The embedder may have exited the isolate. Cleanup hooks and callback
+  // finalizers need its thread-local write barrier during GC marking.
+  v8::Isolate::Scope isolate_scope(env->ctx->isolate);
+  if (!napi_run_adapter_cleanup_hooks(env)) return;
   delete env->ctx;
   env->ctx = nullptr;
 }

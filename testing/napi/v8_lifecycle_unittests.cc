@@ -32,17 +32,18 @@ class V8RuntimeWithoutOuterHandleScope : public test::NAPIRuntime {
   ~V8RuntimeWithoutOuterHandleScope() override {
     Detach();
     {
+      v8::Isolate::Scope isolate_scope(isolate_);
       v8::HandleScope scope(isolate_);
       context_.Get(isolate_)->Exit();
       context_.Reset();
     }
-    isolate_scope_.reset();
     isolate_->Dispose();
   }
 
   void Detach() {
-    // Match the production order, with the setup scope already destroyed.
     napi_detach_runtime(_env);
+    // The embedder can exit the last isolate scope before detaching N-API.
+    isolate_scope_.reset();
     napi_detach_v8(_env);
   }
 
@@ -58,6 +59,7 @@ class V8RuntimeWithoutOuterHandleScope : public test::NAPIRuntime {
 TEST(NAPIV8LifecycleTest, AdapterCleanupCreatesHandlesWithoutOuterScope) {
   struct State {
     napi_env env = nullptr;
+    v8::Isolate* isolate = nullptr;
     napi_ref reference = nullptr;
     int cleanup_calls = 0;
     int finalizers = 0;
@@ -66,6 +68,7 @@ TEST(NAPIV8LifecycleTest, AdapterCleanupCreatesHandlesWithoutOuterScope) {
   // Keep callback state alive if an assertion triggers early teardown.
   auto runtime = std::make_unique<V8RuntimeWithoutOuterHandleScope>();
   state.env = runtime->Env();
+  state.isolate = runtime->isolate();
   {
     v8::HandleScope scope(runtime->isolate());
     napi_value object, number;
@@ -81,6 +84,7 @@ TEST(NAPIV8LifecycleTest, AdapterCleanupCreatesHandlesWithoutOuterScope) {
                   state.env, &state,
                   [](napi_env, void* data, void*) {
                     auto* state = static_cast<State*>(data);
+                    EXPECT_EQ(v8::Isolate::TryGetCurrent(), state->isolate);
                     EXPECT_EQ(state->cleanup_calls, 1);
                     ++state->finalizers;
                   },
@@ -91,6 +95,7 @@ TEST(NAPIV8LifecycleTest, AdapterCleanupCreatesHandlesWithoutOuterScope) {
             state.env,
             [](void* data) {
               auto* state = static_cast<State*>(data);
+              EXPECT_EQ(v8::Isolate::TryGetCurrent(), state->isolate);
               ++state->cleanup_calls;
               ASSERT_EQ(state->finalizers, 0);
               napi_value object, value, created;
@@ -124,6 +129,7 @@ TEST(NAPIV8LifecycleTest, AdapterCleanupCreatesHandlesWithoutOuterScope) {
   }
   ASSERT_EQ(v8::HandleScope::NumberOfHandles(runtime->isolate()), 0);
   runtime->Detach();
+  EXPECT_EQ(v8::Isolate::TryGetCurrent(), nullptr);
   EXPECT_EQ(state.cleanup_calls, 1);
   EXPECT_EQ(state.finalizers, 1);
   EXPECT_EQ(state.reference, nullptr);
@@ -271,15 +277,14 @@ TEST(NAPIV8LifecycleTest, DeletingStrongReferenceCancelsItsCallback) {
 }
 
 TEST(NAPIV8LifecycleTest, NativeCallbackIsIgnoredAfterContextDetach) {
-  test::NAPIRuntimeV8SingleMode runtime;
+  V8RuntimeWithoutOuterHandleScope runtime;
   Napi::Env env = runtime.Env();
   int callback_count = 0;
   auto callback = [](const Napi::CallbackInfo& info) -> Napi::Value {
     ++*static_cast<int*>(info.Data());
     return info.Env().Undefined();
   };
-  v8::Isolate* isolate = v8::Isolate::GetCurrent();
-  v8::Local<v8::Context> context = isolate->GetCurrentContext();
+  v8::Isolate* isolate = runtime.isolate();
   {
     v8::HandleScope scope(isolate);
     env.Global().Set(
@@ -289,9 +294,15 @@ TEST(NAPIV8LifecycleTest, NativeCallbackIsIgnoredAfterContextDetach) {
     Napi::Function::New(env, callback, "collected", &callback_count);
   }
   isolate->LowMemoryNotification();
+  // Request incremental marking so clearing the callback can hit the barrier.
+  isolate->MemoryPressureNotification(v8::MemoryPressureLevel::kModerate);
+  runtime.Detach();
+  EXPECT_EQ(v8::Isolate::TryGetCurrent(), nullptr);
 
   // Like a shared context, the V8 context outlives the N-API context.
-  napi_detach_v8(env);
+  v8::Isolate::Scope isolate_scope(isolate);
+  v8::HandleScope handle_scope(isolate);
+  v8::Local<v8::Context> context = isolate->GetCurrentContext();
   v8::Local<v8::Value> value =
       context->Global()
           ->Get(context,
