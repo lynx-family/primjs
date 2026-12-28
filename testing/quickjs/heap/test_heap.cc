@@ -1773,6 +1773,238 @@ TEST_F(HeapTest, MemoryPolicyKeepsLepusNGStartupLimitUntilFirstCollection) {
   EXPECT_LT(rt->ros_->GetHeapSize(), 32 * MB);
 }
 
+#ifdef ENABLE_COMPATIBLE_MM
+constexpr int64_t kExternalMB = 1024 * 1024;
+
+TEST_F(HeapTest, ExternalMemoryQueryPreservesLargeBalance) {
+  auto *rt = LEPUS_GetRuntime(ctx);
+  constexpr int64_t step = 64 * kExternalMB;
+  constexpr int64_t large = INT64_MAX - step;
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, large), large);
+  const int before = rt->ros_->gc_cnt;
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, step), INT64_MAX);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, 0), INT64_MAX);
+  EXPECT_EQ(rt->ros_->napi_external_low, large);
+  EXPECT_EQ(rt->ros_->gc_cnt, before);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, -INT64_MAX), 0);
+}
+
+TEST_F(HeapTest, ExternalMemoryGrowthSpansSignedRange) {
+  auto *rt = LEPUS_GetRuntime(ctx);
+  const int before = rt->ros_->gc_cnt;
+  LEPUS_SetGCPauseSuppressionMode(rt, true);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, INT64_MIN), INT64_MIN);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, INT64_MAX), -1);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, 1), 0);
+  LEPUS_SetGCPauseSuppressionMode(rt, false);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, 0), 0);
+  EXPECT_EQ(rt->ros_->napi_external_low, INT64_MIN);
+  EXPECT_EQ(rt->ros_->gc_cnt, before);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, 1), 1);
+  EXPECT_EQ(rt->ros_->gc_cnt, before + 1);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, -1), 0);
+}
+
+TEST_F(HeapTest, ExternalMemoryRefundRestoresPressure) {
+  auto *rt = LEPUS_GetRuntime(ctx);
+  for (int64_t peak : {INT64_MAX - 1, INT64_MAX}) {
+    const int before = rt->ros_->gc_cnt;
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, peak), peak);
+    for (int i = 0; i < 3; ++i) {
+      const int64_t next = peak == INT64_MAX ? INT64_MIN : INT64_MAX;
+      EXPECT_EQ(NapiAdjustExternalMemory(rt, 1), next);
+      EXPECT_EQ(NapiAdjustExternalMemory(rt, 0), next);
+      EXPECT_EQ(NapiAdjustExternalMemory(rt, -1), peak);
+    }
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, -peak), 0);
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, 0), 0);
+    EXPECT_EQ(rt->ros_->gc_cnt, before + 1);
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, 1), 1);
+    EXPECT_EQ(rt->ros_->gc_cnt, before + 1);
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, -1), 0);
+  }
+}
+
+TEST_F(HeapTest, ExternalMemoryBelowMinimumTracksGrowth) {
+  auto *rt = LEPUS_GetRuntime(ctx);
+  const int before = rt->ros_->gc_cnt;
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, INT64_MIN), INT64_MIN);
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, -1), INT64_MAX);
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, 0), INT64_MAX);
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, 1), INT64_MIN);
+  }
+  EXPECT_EQ(rt->ros_->gc_cnt, before);
+  constexpr int64_t step = 64 * kExternalMB;
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, -step), INT64_MAX - step + 1);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, step), INT64_MIN);
+  EXPECT_EQ(rt->ros_->gc_cnt, before + 1);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, INT64_MAX), -1);
+  EXPECT_EQ(rt->ros_->gc_cnt, before + 2);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, 1), 0);
+}
+
+TEST_F(HeapTest, ExternalMemoryAboveMaximumTracksGrowth) {
+  auto *rt = LEPUS_GetRuntime(ctx);
+  const int before = rt->ros_->gc_cnt;
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, INT64_MAX), INT64_MAX);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, INT64_MAX), -2);
+  EXPECT_EQ(rt->ros_->gc_cnt, before + 2);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, -INT64_MAX), INT64_MAX);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, -INT64_MAX), 0);
+  EXPECT_EQ(rt->ros_->gc_cnt, before + 2);
+}
+
+TEST_F(HeapTest, ExternalMemoryCollectsOnlyAfterEnoughGrowth) {
+  LEPUSRuntime *rt = LEPUS_GetRuntime(ctx);
+  const int before = rt->ros_->gc_cnt;
+  // Balanced reports below the limit do not add up.
+  for (int i = 0; i < 1000; ++i) {
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, 16 * kExternalMB), 16 * kExternalMB);
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, -16 * kExternalMB), 0);
+  }
+  EXPECT_EQ(rt->ros_->gc_cnt, before);
+  // Retained memory raises the limit, so the collections stay rare.
+  for (int i = 1; i <= 1024; ++i) {
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, kExternalMB), i * kExternalMB);
+  }
+  EXPECT_GT(rt->ros_->gc_cnt, before);
+  EXPECT_LE(rt->ros_->gc_cnt, before + 10);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, -1024 * kExternalMB), 0);
+}
+
+TEST_F(HeapTest, ExternalMemoryWaitsForGCPauseSuppression) {
+  LEPUSRuntime *rt = LEPUS_GetRuntime(ctx);
+  const int before = rt->ros_->gc_cnt;
+  LEPUS_SetGCPauseSuppressionMode(rt, true);
+  NapiAdjustExternalMemory(rt, 256 * kExternalMB);
+  EXPECT_EQ(rt->ros_->gc_cnt, before);
+  LEPUS_SetGCPauseSuppressionMode(rt, false);
+  NapiAdjustExternalMemory(rt, 1);
+  EXPECT_EQ(rt->ros_->gc_cnt, before + 1);
+}
+
+// The finalizer of the buffer reports each entry of `on_free`. Tests keep
+// owners static because a buffer that a failing test leaks is freed with the
+// runtime.
+struct ExternalOwner {
+  std::vector<int64_t> on_free;
+  int freed = 0;
+  uint8_t data = 0;
+
+  LEPUSValue NewBuffer(LEPUSContext *ctx) {
+    return LEPUS_NewArrayBuffer(
+        ctx, &data, 1,
+        [](LEPUSRuntime *rt, void *opaque, void *) {
+          auto *owner = static_cast<ExternalOwner *>(opaque);
+          ++owner->freed;
+          for (int64_t size : owner->on_free)
+            NapiAdjustExternalMemory(rt, size);
+        },
+        this, false);
+  }
+};
+
+static void StartConcurrentMark(LEPUSRuntime *rt) {
+  rt->ros_->GetGCTracer()->SetGCTaskType(ROS_GC::GCTaskType::kDoConMark);
+  rt->collector_->RunFullCollection();
+}
+
+TEST_F(HeapTest, ExternalMemoryCollectsGarbageCreatedDuringConcurrentMark) {
+  static ExternalOwner owner;
+  owner = {{-256 * kExternalMB}};
+  LEPUSRuntime *rt = LEPUS_GetRuntime(ctx);
+  StartConcurrentMark(rt);
+  ASSERT_TRUE(rt->ros_->GetConcurrentMarkState());
+  LEPUS_SetGCPauseSuppressionMode(rt, true);
+  {
+    HandleScope scope(rt);
+    LEPUSValue owner_buffer = owner.NewBuffer(ctx);
+    scope.PushHandle(&owner_buffer, HANDLE_TYPE_LEPUS_VALUE);
+    NapiAdjustExternalMemory(rt, 256 * kExternalMB);
+  }
+  LEPUS_SetGCPauseSuppressionMode(rt, false);
+  ASSERT_TRUE(rt->ros_->GetConcurrentMarkState());
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, 1), 1);
+  EXPECT_EQ(owner.freed, 1);
+}
+
+TEST_F(HeapTest, ExternalMemoryCollectsGarbageCreatedDuringConcurrentSweep) {
+  static ExternalOwner owner;
+  owner = {{-256 * kExternalMB}};
+  LEPUSRuntime *rt = LEPUS_GetRuntime(ctx);
+  StartConcurrentMark(rt);
+  ASSERT_TRUE(rt->collector_->TriggerConcurrentSweep(0));
+  LEPUS_SetGCPauseSuppressionMode(rt, true);
+  {
+    HandleScope scope(rt);
+    LEPUSValue owner_buffer = owner.NewBuffer(ctx);
+    scope.PushHandle(&owner_buffer, HANDLE_TYPE_LEPUS_VALUE);
+    NapiAdjustExternalMemory(rt, 256 * kExternalMB);
+  }
+  LEPUS_SetGCPauseSuppressionMode(rt, false);
+  ASSERT_TRUE(rt->ros_->GetConcurrentSweepState());
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, 1), 1);
+  EXPECT_EQ(owner.freed, 1);
+}
+
+TEST_F(HeapTest, ExternalMemoryRetriesAfterFinalizerReportsGrowth) {
+  static ExternalOwner inner;
+  inner = {{-256 * kExternalMB}};
+  static ExternalOwner outer;
+  outer = {{-40 * kExternalMB, 256 * kExternalMB}};
+  LEPUSRuntime *rt = LEPUS_GetRuntime(ctx);
+  {
+    HandleScope inner_scope(rt);
+    LEPUSValue inner_buffer = inner.NewBuffer(ctx);
+    inner_scope.PushHandle(&inner_buffer, HANDLE_TYPE_LEPUS_VALUE);
+    {
+      HandleScope outer_scope(rt);
+      LEPUSValue outer_buffer = outer.NewBuffer(ctx);
+      outer_scope.PushHandle(&outer_buffer, HANDLE_TYPE_LEPUS_VALUE);
+    }
+    // The finalizer reports the memory that `inner` owns.
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, 40 * kExternalMB),
+              256 * kExternalMB);
+    ASSERT_EQ(outer.freed, 1);
+    ASSERT_EQ(inner.freed, 0);
+  }
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, 1), 1);
+  EXPECT_EQ(inner.freed, 1);
+}
+
+TEST_F(HeapTest, ExternalMemoryReportDuringTeardownKeepsFinalizers) {
+  if (!ctx->gc_enable) {
+    GTEST_SKIP() << "requires tracing GC";
+  }
+  constexpr int kCount = 100;
+  static int freed;
+  static uint8_t data[kCount];
+  freed = 0;
+  LEPUSRuntime *rt = LEPUS_NewRuntime();
+  LEPUSContext *context = LEPUS_NewContext(rt);
+  for (int i = 0; i < kCount; ++i) {
+    LEPUS_NewArrayBuffer(
+        context, data + i, 1,
+        [](LEPUSRuntime *rt, void *, void *) {
+          if (++freed == 1) NapiAdjustExternalMemory(rt, 256 * kExternalMB);
+        },
+        nullptr, false);
+  }
+  LEPUS_FreeContext(context);
+  LEPUS_FreeRuntime(rt);
+  EXPECT_EQ(freed, kCount);
+}
+
+TEST_F(HeapTest, ExternalMemoryTotalSurvivesOuterObjectReports) {
+  LEPUSRuntime *rt = LEPUS_GetRuntime(ctx);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, kExternalMB), kExternalMB);
+  UpdateOuterObjSize(rt, 512 * kExternalMB);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, 0), kExternalMB);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, -kExternalMB), 0);
+}
+#endif
+
 TEST_F(HeapTest, LoadingBytecodeDoesNotRegisterFunctionsForFinalization) {
   if (!ctx->gc_enable) {
     GTEST_SKIP() << "finalizer registrations are specific to tracing GC";
