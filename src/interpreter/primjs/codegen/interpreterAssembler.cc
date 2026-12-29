@@ -385,7 +385,7 @@ void InterpreterAssembler::DebuggerCallEachOp() {
 #ifdef ENABLE_QUICKJS_DEBUGGER
   son::node::Label not_debugger_mode(this);
 
-  auto debug_mode = GetIsDebuggerMode();
+  auto debug_mode = GetInspectorDispatchEnabled();
   BranchIfFalse(debug_mode, &not_debugger_mode);
   {
     // DebuggerCallEachOp(ctx, pc + 1, b);
@@ -404,7 +404,7 @@ void InterpreterAssembler::DebuggerCallEachFunc() {
 #ifdef ENABLE_QUICKJS_DEBUGGER
   son::node::Label not_debugger_mode(this);
 
-  auto debug_mode = GetIsDebuggerMode();
+  auto debug_mode = GetInspectorDispatchEnabled();
   BranchIfFalse(debug_mode, &not_debugger_mode);
   {
     // DebuggerCallEachFunc(ctx, pc + 1);

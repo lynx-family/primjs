@@ -11,6 +11,11 @@ extern "C" {
 #include "quickjs/include/quickjs.h"
 }
 
+#include "gc/trace-gc.h"
+#if defined(ENABLE_QUICKJS_DEBUGGER) && !defined(NO_QUICKJS_COMPILER)
+#include "quickjs/include/quickjs-inner.h"
+#endif
+
 namespace {
 
 std::string CoverageFunctionRecord(const std::string& dump,
@@ -69,6 +74,239 @@ bool CoverageRecordHasCount(const std::string& function_record, int count) {
   return function_record.find("," + std::to_string(count) + "]") !=
          std::string::npos;
 }
+
+#if defined(ENABLE_QUICKJS_DEBUGGER) && !defined(NO_QUICKJS_COMPILER)
+// The fixture contains straight-line code and "if (x) return A; return B;".
+// Read instruction boundaries from separately compiled bytecode without
+// running a callback. The arguments determine the counts. The instruction
+// after the first return is the false target, independent of the jump decoder.
+void ExpectInstructions(const std::string& dump, const std::string& path,
+                        LEPUSValue compiled, int calls, int false_calls = -1) {
+  SCOPED_TRACE(path);
+  ASSERT_EQ(LEPUS_TAG_FUNCTION_BYTECODE, LEPUS_VALUE_GET_TAG(compiled));
+  const auto* code =
+      static_cast<LEPUSFunctionBytecode*>(LEPUS_VALUE_GET_PTR(compiled));
+  auto pair = [](int pc, int count) {
+    return "[" + std::to_string(pc) + "," + std::to_string(count) + "]";
+  };
+  std::string blocks = pair(0, calls);
+  std::string branches;
+  std::string hits;
+  int count = calls;
+  int jump = -1;
+  for (int pc = 0; pc < code->byte_code_len;) {
+    const auto op = code->byte_code_buf[pc];
+    const int next = pc + short_opcode_info(op).size;
+    ASSERT_GT(next, pc);
+    ASSERT_LE(next, code->byte_code_len);
+    if (count > 0) {
+      if (!hits.empty()) hits += ",";
+      hits += pair(pc, count);
+    }
+    if (op == OP_if_false
+#if SHORT_OPCODES
+        || op == OP_if_false8
+#endif
+    ) {
+      ASSERT_GE(false_calls, 0);
+      ASSERT_EQ(-1, jump);
+      jump = pc;
+      count = calls - false_calls;
+      blocks += "," + pair(next, count);
+    } else if (op == OP_return && next < code->byte_code_len) {
+      ASSERT_NE(-1, jump);
+      branches = "[" + std::to_string(jump) + "," + std::to_string(next) + "," +
+                 std::to_string(false_calls) + "," + std::to_string(count) +
+                 "]";
+      count = false_calls;
+      blocks += "," + pair(next, count);
+    }
+    pc = next;
+  }
+  EXPECT_EQ(false_calls >= 0, !branches.empty());
+
+  const auto start = dump.find("\"path\":\"" + path + "\"");
+  ASSERT_NE(std::string::npos, start);
+  const auto end = dump.find('}', start);
+  ASSERT_NE(std::string::npos, end);
+  EXPECT_EQ("\"path\":\"" + path + "\",\"blocks\":[" + blocks +
+                "],\"branches\":[" + branches + "],\"hits\":[" + hits + "]",
+            dump.substr(start, end - start));
+}
+
+TEST(QjsCoverage, LoadedBytecodeCountsEveryDynamicInstruction) {
+  constexpr char kSource[] =
+      "var f = new Function('x', 'if (x) return 5; return 1;');"
+      "var g = eval('(function(x) { if (x) return 7; return 3; })');"
+      "var h = (0, eval)('(function() { return 8; })');"
+      "f(true) + f(false) + f(true) + g(false) + g(false);";
+  LEPUSRuntime* rt = LEPUS_NewRuntime();
+  ASSERT_NE(rt, nullptr);
+  LEPUSContext* ctx = LEPUS_NewContext(rt);
+  ASSERT_NE(ctx, nullptr);
+  auto compiled = LEPUS_Eval(ctx, kSource, strlen(kSource), "precompiled.js",
+                             LEPUS_EVAL_FLAG_COMPILE_ONLY);
+  ASSERT_FALSE(LEPUS_IsException(compiled));
+  size_t length = 0;
+  auto* bytes =
+      LEPUS_WriteObject(ctx, &length, compiled, LEPUS_WRITE_OBJ_BYTECODE);
+  ASSERT_NE(bytes, nullptr);
+  auto root = LEPUS_EvalBinary(ctx, bytes, length, LEPUS_EVAL_BINARY_LOAD_ONLY);
+  ASSERT_EQ(LEPUS_TAG_FUNCTION_BYTECODE, LEPUS_VALUE_GET_TAG(root));
+  const auto runtime_id =
+      static_cast<LEPUSFunctionBytecode*>(LEPUS_VALUE_GET_PTR(root))
+          ->runtime_id;
+  ASSERT_EQ(1, LEPUS_TrackBytecodeCoverage(ctx, root, 100));
+  auto value = LEPUS_EvalFunction(ctx, root, LEPUS_UNDEFINED);
+  ASSERT_FALSE(LEPUS_IsException(value));
+  EXPECT_EQ(17, LEPUS_VALUE_GET_INT(value));
+
+  // An unrelated script must not inherit the last tracked caller.
+  constexpr char kOther[] = "new Function('return 42;')();";
+  auto other = LEPUS_Eval(ctx, kOther, strlen(kOther), "other.js", 0);
+  ASSERT_FALSE(LEPUS_IsException(other));
+  EXPECT_EQ(42, LEPUS_VALUE_GET_INT(other));
+  if (!LEPUS_IsGCMode(ctx)) {
+    LEPUS_FreeValue(ctx, other);
+    LEPUS_FreeValue(ctx, value);
+    LEPUS_FreeValue(ctx, compiled);
+    lepus_free(ctx, bytes);
+  }
+  LEPUS_RunGC(rt);
+  const char* json = LEPUS_TakeBytecodeCoverage(ctx, 100, &length);
+  ASSERT_NE(nullptr, json);
+  std::string dump(json, length);
+  JS_FreeCoverageDumpString(json);
+  EXPECT_EQ(std::string::npos, dump.find("dynamicRegistrationFailures"));
+  size_t functions = 0;
+  for (size_t pos = 0; (pos = dump.find("\"path\":", pos)) != std::string::npos;
+       ++pos) {
+    ++functions;
+  }
+  EXPECT_EQ(7u, functions);
+
+  // Compile references after taking the snapshot. Only direct eval inherits
+  // the caller's runtime ID, which can affect the emitted instruction stream.
+  auto reference = LEPUS_Eval(ctx, kSource, strlen(kSource), "precompiled.js",
+                              LEPUS_EVAL_FLAG_COMPILE_ONLY);
+  ExpectInstructions(dump, "root", reference, 1);
+  if (!LEPUS_IsGCMode(ctx)) LEPUS_FreeValue(ctx, reference);
+  struct Reference {
+    const char* source;
+    int32_t runtime_id;
+    int calls;
+    int false_calls;
+  };
+  const Reference references[] = {
+      {"(function anonymous(x) { if (x) return 5; return 1; })", -1, 3, 1},
+      {"(function(x) { if (x) return 7; return 3; })", runtime_id, 2, 2},
+      {"(function() { return 8; })", -1, 0, -1},
+  };
+  int index = 0;
+  for (const auto& ref : references) {
+    auto wrapper = LEPUS_Eval_WITH_COVERAGE(
+        ctx, ref.source, strlen(ref.source), "<input>",
+        LEPUS_EVAL_FLAG_COMPILE_ONLY, 0, ref.runtime_id);
+    ASSERT_EQ(LEPUS_TAG_FUNCTION_BYTECODE, LEPUS_VALUE_GET_TAG(wrapper));
+    const auto path = "root/dynamic/" + std::to_string(index++);
+    ExpectInstructions(dump, path, wrapper, 1);
+    const auto* code =
+        static_cast<LEPUSFunctionBytecode*>(LEPUS_VALUE_GET_PTR(wrapper));
+    ASSERT_GT(code->cpool_count, 0);
+    ExpectInstructions(dump, path + "/0", code->cpool[0], ref.calls,
+                       ref.false_calls);
+    if (!LEPUS_IsGCMode(ctx)) LEPUS_FreeValue(ctx, wrapper);
+  }
+  LEPUS_FreeContext(ctx);
+  LEPUS_FreeRuntime(rt);
+}
+
+#endif
+
+#ifdef ENABLE_QUICKJS_DEBUGGER
+TEST(QjsCoverage, LoadedBytecodeCountsBothEdgesAndStopsOnTake) {
+  constexpr char kSource[] =
+      "function choose(x) { if(x) return 5; return 1; }"
+      "choose(false) + choose(true) + choose(true);";
+  LEPUSRuntime* rt = LEPUS_NewRuntime();
+  ASSERT_NE(rt, nullptr);
+  LEPUSContext* ctx = LEPUS_NewContext(rt);
+  ASSERT_NE(ctx, nullptr);
+
+  auto compiled = LEPUS_Eval(ctx, kSource, strlen(kSource), "precompiled.js",
+                             LEPUS_EVAL_FLAG_COMPILE_ONLY);
+  ASSERT_FALSE(LEPUS_IsException(compiled));
+  size_t length = 0;
+  auto* bytes =
+      LEPUS_WriteObject(ctx, &length, compiled, LEPUS_WRITE_OBJ_BYTECODE);
+  ASSERT_NE(bytes, nullptr);
+  auto root = LEPUS_EvalBinary(ctx, bytes, length, LEPUS_EVAL_BINARY_LOAD_ONLY);
+  ASSERT_FALSE(LEPUS_IsException(root));
+  ASSERT_EQ(1, LEPUS_TrackBytecodeCoverage(ctx, root, 100));
+  EXPECT_EQ(0, LEPUS_TrackBytecodeCoverage(ctx, root, 101));
+  EXPECT_EQ(0, LEPUS_TrackBytecodeCoverage(ctx, LEPUS_NULL, 102));
+  // Attaching and detaching a debugger must not remove the counter hook.
+  JS_AttachDebugger(ctx);
+  JS_DetachDebugger(ctx);
+  auto value = LEPUS_EvalFunction(ctx, root, LEPUS_UNDEFINED);
+  ASSERT_FALSE(LEPUS_IsException(value));
+  EXPECT_EQ(11, LEPUS_VALUE_GET_INT(value));
+  if (!LEPUS_IsGCMode(ctx)) {
+    LEPUS_FreeValue(ctx, value);
+    LEPUS_FreeValue(ctx, compiled);
+    lepus_free(ctx, bytes);
+  }
+  LEPUS_RunGC(rt);
+
+  EXPECT_EQ(nullptr, LEPUS_TakeBytecodeCoverage(ctx, 101, &length));
+  EXPECT_EQ(0u, length);
+  const char* json = LEPUS_TakeBytecodeCoverage(ctx, 100, &length);
+  ASSERT_NE(nullptr, json);
+  std::string dump(json, length);
+  JS_FreeCoverageDumpString(json);
+  EXPECT_NE(std::string::npos, dump.find("\"path\":\"root\""));
+  EXPECT_NE(std::string::npos, dump.find("\"path\":\"root/0\""));
+  EXPECT_NE(std::string::npos, dump.find("\"hits\":[[0,3]"));
+  EXPECT_NE(std::string::npos, dump.find(",1,2]],\"hits\""));
+  EXPECT_EQ(nullptr, LEPUS_TakeBytecodeCoverage(ctx, 100, &length));
+  EXPECT_EQ(0u, length);
+  LEPUS_FreeContext(ctx);
+  LEPUS_FreeRuntime(rt);
+}
+
+TEST(QjsCoverage, TakingOneRootLeavesOtherRootsLiveUntilTeardown) {
+  LEPUSRuntime* rt = LEPUS_NewRuntime();
+  ASSERT_NE(rt, nullptr);
+  LEPUSContext* ctx = LEPUS_NewContext(rt);
+  ASSERT_NE(ctx, nullptr);
+  constexpr char kSource[] = "(function unused() {return 0;});";
+  for (int i = 0; i < 3; ++i) {
+    auto root = LEPUS_Eval(ctx, kSource, strlen(kSource), "same.js",
+                           LEPUS_EVAL_FLAG_COMPILE_ONLY);
+    ASSERT_FALSE(LEPUS_IsException(root));
+    ASSERT_EQ(1, LEPUS_TrackBytecodeCoverage(ctx, root, i));
+    if (i == 1) {
+      const char* dump = LEPUS_TakeBytecodeCoverage(ctx, 0, nullptr);
+      ASSERT_NE(nullptr, dump);
+      EXPECT_NE(nullptr, strstr(dump, "\"blocks\":[[0,0]]"));
+      JS_FreeCoverageDumpString(dump);
+      auto result = LEPUS_EvalFunction(ctx, root, LEPUS_UNDEFINED);
+      ASSERT_FALSE(LEPUS_IsException(result));
+      if (!LEPUS_IsGCMode(ctx)) LEPUS_FreeValue(ctx, result);
+    } else if (!LEPUS_IsGCMode(ctx)) {
+      LEPUS_FreeValue(ctx, root);
+    }
+  }
+  const char* dump = LEPUS_TakeBytecodeCoverage(ctx, 1, nullptr);
+  ASSERT_NE(nullptr, dump);
+  EXPECT_NE(nullptr, strstr(dump, "\"blocks\":[[0,1]]"));
+  EXPECT_NE(nullptr, strstr(dump, "\"blocks\":[[0,0]]"));
+  JS_FreeCoverageDumpString(dump);
+  // ID 2 is deliberately abandoned. Freeing the context releases its root.
+  LEPUS_FreeContext(ctx);
+  LEPUS_FreeRuntime(rt);
+}
+#endif  // ENABLE_QUICKJS_DEBUGGER
 
 TEST(QjsCoverage, CoverageCompileOnlyCannotGenerateCodeCache) {
   constexpr int32_t kRuntimeId = 101;

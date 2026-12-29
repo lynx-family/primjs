@@ -131,8 +131,8 @@ class AccessBuilder {
     return offsetof(DebuggerQuickStackFrame, pthis);
   }
 
-  static constexpr int debugger_mode_offset() {
-    return offsetof(LEPUSContext, debugger_mode);
+  static constexpr int inspector_dispatch_offset() {
+    return offsetof(LEPUSContext, inspector_dispatch);
   }
 #endif
 

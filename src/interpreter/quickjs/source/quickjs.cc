@@ -60,7 +60,10 @@ extern "C" {
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <deque>
 #include <mutex>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 #if defined(ANDROID) || defined(__ANDROID__) || defined(OS_IOS) || \
@@ -2690,7 +2693,14 @@ ContextFreedCallbackRegistry &GetContextFreedCallbackRegistry() {
 }
 }  // namespace
 
+#ifdef ENABLE_QUICKJS_DEBUGGER
+static void FreeBytecodeCoverage(LEPUSContext *ctx);
+#endif
+
 void LEPUS_NotifyContextFreed(LEPUSContext *ctx) {
+#ifdef ENABLE_QUICKJS_DEBUGGER
+  FreeBytecodeCoverage(ctx);
+#endif
   std::vector<LEPUSContextFreedCallback> callbacks;
   {
     auto &registry = GetContextFreedCallbackRegistry();
@@ -15490,8 +15500,369 @@ QJS_STATIC inline __exception int js_poll_interrupts(LEPUSContext *ctx) {
   }
 }
 
+#ifdef ENABLE_PRIMJS_SNAPSHOT
+extern "C" void InstallDebuggerBcHandler(LEPUSContext *ctx, bool attach);
+#endif
+
+#ifdef ENABLE_QUICKJS_DEBUGGER
+// Per-context counters follow a VM when the embedder moves it to another
+// thread. No bytecode, line table, or source-coverage slot is rewritten.
+struct JSBytecodeCoverage {
+  struct Branch {
+    uint32_t pc, target, next;
+    uint32_t taken = 0, fallthrough = 0;
+  };
+
+  struct Counter {
+    uint32_t hits = 0;
+    uint32_t branch = 0;  // One-based index into branches.
+  };
+
+  struct Script;
+  struct Function {
+    LEPUSFunctionBytecode *code;
+    std::string path;
+    std::vector<Counter> counters;
+    std::vector<uint32_t> blocks;
+    std::vector<Branch> branches;
+    Script *owner;
+
+    bool Init();
+  };
+
+  struct Root {
+    LEPUSValue root = LEPUS_UNDEFINED;
+    LEPUSValue *handle = nullptr;
+    void Release(LEPUSContext *ctx) {
+      if (handle) {
+        DisposeGlobal(ctx->rt, handle);
+      } else {
+        LEPUS_FreeValue(ctx, root);
+      }
+    }
+  };
+
+  struct Script {
+    // Appending an eval tree must not invalidate current or the function map.
+    std::deque<Function> functions;
+    std::vector<Root> roots;
+    size_t bytes = 0;
+    uint32_t dynamic_failures = 0;
+    void Release(LEPUSContext *ctx) {
+      for (auto &root : roots) root.Release(ctx);
+    }
+  };
+
+  std::unordered_map<int32_t, Script> scripts;
+  std::unordered_map<LEPUSFunctionBytecode *, Function *> functions;
+  size_t bytes = 0;
+  Function *current = nullptr;
+  Branch *pending = nullptr;
+
+  void Hit(LEPUSFunctionBytecode *code, const uint8_t *pc) {
+    if (!current || current->code != code) {
+      pending = nullptr;
+      const auto it = functions.find(code);
+      if (it == functions.end()) return;
+      current = it->second;
+    }
+    const auto offset = static_cast<size_t>(pc - code->byte_code_buf);
+    if (offset >= current->counters.size()) return;
+    // A conditional jump cannot invoke JS. Its immediate successor in this
+    // frame identifies the edge, even if several jumps share a destination.
+    if (pending) {
+      if (offset == pending->target) {
+        if (pending->taken != UINT32_MAX) ++pending->taken;
+      } else if (offset == pending->next) {
+        if (pending->fallthrough != UINT32_MAX) ++pending->fallthrough;
+      }
+      pending = nullptr;
+    }
+    auto &counter = current->counters[offset];
+    if (counter.hits != UINT32_MAX) ++counter.hits;
+    if (counter.branch) pending = &current->branches[counter.branch - 1];
+  }
+};
+
+static void FreeBytecodeCoverage(LEPUSContext *ctx) {
+  auto *state = ctx->bytecode_coverage;
+  if (!state) return;
+  ctx->bytecode_coverage = nullptr;
+  for (auto &entry : state->scripts) entry.second.Release(ctx);
+  delete state;
+}
+
+bool JSBytecodeCoverage::Function::Init() {
+  const auto *buf = code->byte_code_buf;
+  const uint32_t length = code->byte_code_len;
+  counters.resize(length);
+  enum { kInstruction = 1, kBlock = 2 };
+  std::vector<uint8_t> flags(length, 0);
+  flags[0] = kBlock;
+  for (uint32_t pc = 0; pc < length;) {
+    const int op = buf[pc];
+    if (op == OP_invalid || op >= OP_COUNT) return false;
+    const auto &info = short_opcode_info(op);
+    if (!info.size || info.size > length - pc) return false;
+    const uint32_t next = pc + info.size;
+    flags[pc] |= kInstruction;
+
+    // Jump displacements are relative to the start of the operand.
+    int64_t target = static_cast<int64_t>(pc) + 1;
+    switch (info.fmt) {
+#if SHORT_OPCODES
+      case OP_FMT_label8:
+        target += static_cast<int8_t>(buf[pc + 1]);
+        break;
+      case OP_FMT_label16:
+        target += static_cast<int16_t>(get_u16(buf + pc + 1));
+        break;
+#endif
+      case OP_FMT_label:
+      case OP_FMT_label_u16:
+        target += static_cast<int32_t>(get_u32(buf + pc + 1));
+        break;
+      case OP_FMT_atom_label_u8:
+      case OP_FMT_atom_label_u16:
+        target += 4 + static_cast<int64_t>(
+                          static_cast<int32_t>(get_u32(buf + pc + 5)));
+        break;
+      default:
+        target = -1;
+        break;
+    }
+    if (target != -1) {
+      if (target < 0 || target >= length) return false;
+      flags[target] |= kBlock;
+      if (op == OP_if_false || op == OP_if_true
+#if SHORT_OPCODES
+          || op == OP_if_false8 || op == OP_if_true8
+#endif
+      ) {
+        branches.push_back({pc, static_cast<uint32_t>(target), next});
+        counters[pc].branch = static_cast<uint32_t>(branches.size());
+      }
+    }
+    if (next < length &&
+        (target != -1 || op == OP_return || op == OP_return_undef ||
+         op == OP_return_async || op == OP_tail_call ||
+         op == OP_tail_call_method || op == OP_throw || op == OP_throw_var ||
+         op == OP_ret || op == OP_initial_yield || op == OP_yield ||
+         op == OP_yield_star || op == OP_async_yield_star || op == OP_await)) {
+      flags[next] |= kBlock;
+    }
+    pc = next;
+  }
+  for (uint32_t pc = 0; pc < length; ++pc) {
+    if (flags[pc] == kBlock) return false;  // Jump into an operand.
+    if (flags[pc] & kBlock) blocks.push_back(pc);
+  }
+  return true;
+}
+
+// Bound registration, including path growth in deeply nested constant pools.
+static bool AddBytecodeTree(LEPUSContext *ctx, JSBytecodeCoverage &state,
+                            JSBytecodeCoverage::Script &script, LEPUSValue root,
+                            std::string path) {
+  constexpr size_t kMaxBytes = 2u << 20;
+  constexpr size_t kMaxFunctions = 16384;
+  constexpr size_t kMaxPath = 1024;
+  // Validate a whole tree before publishing any pointers or counters.
+  std::vector<JSBytecodeCoverage::Function> added;
+  size_t total = 0;
+  auto enqueue = [&](LEPUSFunctionBytecode *code, std::string path) {
+    if (state.functions.size() + added.size() >= kMaxFunctions ||
+        code->byte_code_len <= 0 || path.size() > kMaxPath ||
+        state.functions.count(code)) {
+      return false;
+    }
+    const size_t bytes = static_cast<size_t>(code->byte_code_len) + path.size();
+    if (bytes > kMaxBytes - state.bytes - total) return false;
+    total += bytes;
+    added.push_back({code, std::move(path), {}, {}, {}, &script});
+    return true;
+  };
+  if (!enqueue(static_cast<LEPUSFunctionBytecode *>(LEPUS_VALUE_GET_PTR(root)),
+               std::move(path))) {
+    return false;
+  }
+  std::unordered_set<LEPUSFunctionBytecode *> seen;
+  for (size_t i = 0; i < added.size(); ++i) {
+    auto *code = added[i].code;
+    if (!seen.insert(code).second || !added[i].Init()) return false;
+    for (int j = 0; j < code->cpool_count; ++j) {
+      const auto child = code->cpool[j];
+      if (LEPUS_VALUE_GET_TAG(child) != LEPUS_TAG_FUNCTION_BYTECODE) continue;
+      if (!enqueue(
+              static_cast<LEPUSFunctionBytecode *>(LEPUS_VALUE_GET_PTR(child)),
+              added[i].path + "/" + std::to_string(j))) {
+        return false;
+      }
+    }
+  }
+  // Keep even short-lived eval trees alive until the snapshot is consumed.
+  // Otherwise the allocator could reuse an address for a different function.
+  JSBytecodeCoverage::Root retained;
+  if (ctx->gc_enable) {
+    retained.handle = GlobalizeReference(ctx->rt, root, false);
+    if (!retained.handle) return false;
+  } else {
+    retained.root = LEPUS_DupValue(ctx, root);
+  }
+  script.roots.push_back(retained);
+  script.bytes += total;
+  state.bytes += total;
+  for (auto &fn : added) {
+    script.functions.push_back(std::move(fn));
+    auto &saved = script.functions.back();
+    state.functions.emplace(saved.code, &saved);
+  }
+  return true;
+}
+
+#ifndef NO_QUICKJS_COMPILER
+QJS_HIDE void TrackDynamicBytecode(LEPUSContext *ctx, LEPUSValue root,
+                                   int eval_type, bool debugger_eval) {
+  if (debugger_eval || (eval_type != LEPUS_EVAL_TYPE_DIRECT &&
+                        eval_type != LEPUS_EVAL_TYPE_INDIRECT)) {
+    return;
+  }
+  auto &state = *ctx->bytecode_coverage;
+  // Indirect eval and Function constructors may have native frames above
+  // their JS caller. Never attribute an unrelated eval to the last hit.
+  for (auto *sf = ctx->rt->current_stack_frame; sf; sf = sf->prev_frame) {
+    auto *caller = JS_GetFunctionBytecode(sf->cur_func);
+    if (!caller) continue;
+    auto it = state.functions.find(caller);
+    if (it == state.functions.end()) return;
+    auto &script = *it->second->owner;
+    const auto index = script.roots.size() - 1 + script.dynamic_failures;
+    if (!AddBytecodeTree(ctx, state, script, root,
+                         "root/dynamic/" + std::to_string(index)) &&
+        script.dynamic_failures != UINT32_MAX) {
+      ++script.dynamic_failures;
+    }
+    return;
+  }
+}
+#endif
+
+static const char *DumpBytecodeCoverage(
+    const JSBytecodeCoverage::Script &script, size_t *length) {
+  DynBuf out;
+  dbuf_init(&out);
+  dbuf_putstr(&out, "{\"functions\":[");
+  bool first = true;
+  for (const auto &f : script.functions) {
+    dbuf_printf(&out, "%s{\"path\":\"%s\",\"blocks\":[", first ? "" : ",",
+                f.path.c_str());
+    first = false;
+    for (auto pc : f.blocks) {
+      dbuf_printf(&out, "%s[%u,%u]", pc ? "," : "", pc, f.counters[pc].hits);
+    }
+    dbuf_putstr(&out, "],\"branches\":[");
+    bool first_edge = true;
+    for (const auto &edge : f.branches) {
+      dbuf_printf(&out, "%s[%u,%u,", first_edge ? "" : ",", edge.pc,
+                  edge.target);
+      first_edge = false;
+      if (edge.target == edge.next ||
+          static_cast<uint64_t>(edge.taken) + edge.fallthrough !=
+              f.counters[edge.pc].hits) {
+        dbuf_putstr(&out, "null,null]");
+      } else {
+        dbuf_printf(&out, "%u,%u]", edge.taken, edge.fallthrough);
+      }
+    }
+    // A throw or suspension can stop execution part way through a block.
+    dbuf_putstr(&out, "],\"hits\":[");
+    bool first_hit = true;
+    for (uint32_t pc = 0; pc < f.counters.size(); ++pc) {
+      if (!f.counters[pc].hits) continue;
+      dbuf_printf(&out, "%s[%u,%u]", first_hit ? "" : ",", pc,
+                  f.counters[pc].hits);
+      first_hit = false;
+    }
+    dbuf_putstr(&out, "]}");
+  }
+  dbuf_putc(&out, ']');
+  if (script.dynamic_failures) {
+    dbuf_printf(&out, ",\"dynamicRegistrationFailures\":%u",
+                script.dynamic_failures);
+  }
+  dbuf_putc(&out, '}');
+  dbuf_putc(&out, '\0');
+  if (dbuf_error(&out)) {
+    dbuf_free(&out);
+    return nullptr;
+  }
+  if (length) *length = out.size - 1;
+  return reinterpret_cast<const char *>(out.buf);
+}
+#endif  // ENABLE_QUICKJS_DEBUGGER
+
+int LEPUS_TrackBytecodeCoverage(LEPUSContext *ctx, LEPUSValue root,
+                                int32_t id) {
+#ifdef ENABLE_QUICKJS_DEBUGGER
+  if (!ctx || id < 0 ||
+      LEPUS_VALUE_GET_TAG(root) != LEPUS_TAG_FUNCTION_BYTECODE) {
+    return 0;
+  }
+  HandleScope scope(ctx, &root, HANDLE_TYPE_LEPUS_VALUE);
+  JSBytecodeCoverage fresh;
+  auto &state = ctx->bytecode_coverage ? *ctx->bytecode_coverage : fresh;
+  if (state.scripts.count(id) || state.scripts.size() >= 128) return 0;
+  if (!AddBytecodeTree(ctx, state, state.scripts[id], root, "root")) {
+    state.scripts.erase(id);
+    return 0;
+  }
+  if (!ctx->bytecode_coverage) {
+    ctx->bytecode_coverage = new JSBytecodeCoverage(std::move(fresh));
+#ifdef ENABLE_PRIMJS_SNAPSHOT
+    if (ctx->rt->use_primjs) InstallDebuggerBcHandler(ctx, true);
+#endif
+  }
+  return 1;
+#else
+  return 0;
+#endif
+}
+
+const char *LEPUS_TakeBytecodeCoverage(LEPUSContext *ctx, int32_t id,
+                                       size_t *length) {
+  if (length) *length = 0;
+#ifdef ENABLE_QUICKJS_DEBUGGER
+  auto *state = ctx ? ctx->bytecode_coverage : nullptr;
+  if (!state) return nullptr;
+  auto it = state->scripts.find(id);
+  if (it == state->scripts.end()) return nullptr;
+  auto &script = it->second;
+  const char *dump = DumpBytecodeCoverage(script, length);
+  for (auto &f : script.functions) {
+    if (state->current == &f) {
+      state->pending = nullptr;
+      state->current = nullptr;
+    }
+    state->functions.erase(f.code);
+  }
+  state->bytes -= script.bytes;
+  script.Release(ctx);
+  state->scripts.erase(it);
+  if (state->scripts.empty()) {
+    FreeBytecodeCoverage(ctx);
+#ifdef ENABLE_PRIMJS_SNAPSHOT
+    if (ctx->rt->use_primjs) InstallDebuggerBcHandler(ctx, ctx->debugger_mode);
+#endif
+  }
+  return dump;
+#else
+  return nullptr;
+#endif
+}
+
 #ifdef ENABLE_QUICKJS_DEBUGGER
 void DebuggerCallEachFunc(LEPUSContext *ctx, const uint8_t *pc) {
+  if (!ctx->debugger_mode || !ctx->debugger_info) return;
 #ifdef ENABLE_COMPATIBLE_MM
   if (ctx->rt->gc_enable) {
     ctx->rt->collector_->SetForbidGC();
@@ -15517,6 +15888,8 @@ void DebuggerCallEachFunc(LEPUSContext *ctx, const uint8_t *pc) {
 
 void DebuggerCallEachOp(LEPUSContext *ctx, const uint8_t *pc,
                         LEPUSFunctionBytecode *b) {
+  if (ctx->bytecode_coverage) ctx->bytecode_coverage->Hit(b, pc - 1);
+  if (!ctx->debugger_mode || !ctx->debugger_info) return;
 #ifdef ENABLE_COMPATIBLE_MM
   if (ctx->gc_enable) {
     ctx->rt->collector_->SetForbidGC();
@@ -15613,7 +15986,15 @@ QJS_STATIC LEPUSValue JS_CallInternal(LEPUSContext *caller_ctx,
 #define SWITCH(pc) goto *dispatch_table[opcode = *pc++];
 #define CASE(op) case_##op
 #define DEFAULT case_default
+#ifdef ENABLE_QUICKJS_DEBUGGER
+#define BREAK                                           \
+  do {                                                  \
+    if (unlikely(ctx->bytecode_coverage)) goto restart; \
+    SWITCH(pc)                                          \
+  } while (0)
+#else
 #define BREAK SWITCH(pc)
+#endif
 #endif
   // <Primjs begin>
 #ifdef ENABLE_VIRTUAL_STACK
@@ -15727,6 +16108,8 @@ restart:
 #ifdef ENABLE_QUICKJS_DEBUGGER
     if (is_debug_mode) {
       DebuggerCallEachOp(ctx, pc + 1, b);
+    } else if (unlikely(ctx->bytecode_coverage)) {
+      ctx->bytecode_coverage->Hit(b, pc);
     }
 #endif
     // <Primjs end>
@@ -33285,6 +33668,11 @@ QJS_STATIC LEPUSValue __JS_EvalInternal(
   if (flags & LEPUS_EVAL_FLAG_COMPILE_ONLY) {
     ret_val = fun_obj;
   } else {
+#ifdef ENABLE_QUICKJS_DEBUGGER
+    if (unlikely(ctx->bytecode_coverage)) {
+      TrackDynamicBytecode(ctx, fun_obj, eval_type, debugger_eval);
+    }
+#endif
     ret_val = JS_EvalFunctionInternal(ctx, fun_obj, this_obj, var_refs, sf);
   }
   return ret_val;
@@ -55094,10 +55482,6 @@ LEPUS_BOOL LEPUS_IsPrimjsEnabled(LEPUSRuntime *rt) {
 #endif
 }
 
-#ifdef ENABLE_PRIMJS_SNAPSHOT
-extern "C" void InstallDebuggerBcHandler(LEPUSContext *ctx, bool attach);
-#endif
-
 void JS_AttachDebugger(LEPUSContext *ctx) {
   ctx->debugger_mode = TRUE;
 #ifdef ENABLE_PRIMJS_SNAPSHOT
@@ -55108,7 +55492,11 @@ void JS_AttachDebugger(LEPUSContext *ctx) {
 void JS_DetachDebugger(LEPUSContext *ctx) {
   ctx->debugger_mode = FALSE;
 #ifdef ENABLE_PRIMJS_SNAPSHOT
+#ifdef ENABLE_QUICKJS_DEBUGGER
+  InstallDebuggerBcHandler(ctx, ctx->bytecode_coverage != nullptr);
+#else
   InstallDebuggerBcHandler(ctx, false);
+#endif
 #endif
 }
 

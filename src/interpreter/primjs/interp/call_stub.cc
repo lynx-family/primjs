@@ -262,6 +262,9 @@ static constexpr int NUM_OF_TOS_STATES = 3;
 
 extern "C" PRIMJS_INTERNAL_SYMBOL void InstallDebuggerBcHandler(
     LEPUSContext *ctx, bool attach) {
+#ifdef ENABLE_QUICKJS_DEBUGGER
+  ctx->inspector_dispatch = attach;
+#endif
   if (!attach) {
     ctx->dispatch_table = primjs_dispatch_table;
     return;

@@ -3861,7 +3861,7 @@ void HandlerImpl::GenPushConst(PrimjsOpcode opcode) {
 #ifdef ENABLE_QUICKJS_DEBUGGER
   son::node::Label not_debugger_mode(this);
 
-  auto debug_mode = GetIsDebuggerMode();
+  auto debug_mode = GetInspectorDispatchEnabled();
   BranchIfFalse(debug_mode, &not_debugger_mode);
   {
     auto desc = son::node::CallDescriptors::DebuggerPause();

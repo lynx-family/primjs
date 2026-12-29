@@ -1181,7 +1181,13 @@ struct LEPUSContext {
                             // externally via SetFunctionVarDefs before debugger
                             // variable inspection can work.
   char *lynx_target_sdk_version;
+#ifdef ENABLE_QUICKJS_DEBUGGER
+  // Keep the dispatch bit at the offset used by existing snapshot handlers.
+  // Both debugger attachment and bytecode counting need per-opcode callbacks.
+  BOOL inspector_dispatch;
+#else
   BOOL debugger_mode;
+#endif
   BOOL debugger_parse_script;  // for shared context debugger
   BOOL debugger_need_polling;
   BOOL console_inspect;
@@ -1206,6 +1212,10 @@ struct LEPUSContext {
   // Keep new fields at the end: the interpreter handlers use field offsets.
   JSShape *regexp_shape = nullptr;
   JSShape *regexp_result_shape = nullptr;
+#ifdef ENABLE_QUICKJS_DEBUGGER
+  BOOL debugger_mode;
+  struct JSBytecodeCoverage *bytecode_coverage = nullptr;
+#endif
 };
 
 typedef union JSFloat64Union {
@@ -3868,6 +3878,10 @@ QJS_HIDE LEPUSValue JS_EvalInternal(LEPUSContext *, LEPUSValue, const char *,
                                     bool = false, LEPUSStackFrame * = nullptr,
                                     int start_line_num = 0,
                                     int32_t runtime_id = -1);
+#ifdef ENABLE_QUICKJS_DEBUGGER
+QJS_HIDE void TrackDynamicBytecode(LEPUSContext *ctx, LEPUSValue root,
+                                   int eval_type, bool debugger_eval);
+#endif
 #endif
 
 LEPUSValue js_array_reduce_gc(LEPUSContext *ctx, LEPUSValueConst this_val,

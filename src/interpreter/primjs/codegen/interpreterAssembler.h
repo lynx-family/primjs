@@ -647,9 +647,9 @@ class InterpreterAssembler : public CodeAssembler {
     return LoadByteOffset(son::node::MachineType::kInt64, ctx, offset);
   }
 #ifdef ENABLE_QUICKJS_DEBUGGER
-  son::node::Node* GetIsDebuggerMode() {
+  son::node::Node* GetInspectorDispatchEnabled() {
     auto ctx = GetCtx();
-    auto offset = AccessBuilder::debugger_mode_offset();
+    auto offset = AccessBuilder::inspector_dispatch_offset();
     auto val = LoadByteOffset(son::node::MachineType::kInt32, ctx, offset);
     return NotEqual(val, Int32Value(0));
   }
