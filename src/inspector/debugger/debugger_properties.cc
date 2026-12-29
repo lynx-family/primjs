@@ -123,6 +123,7 @@
 #define QJSDebuggerType(V)              \
   V(LEPUS_TAG_INT, number)              \
   V(LEPUS_TAG_BIG_INT, bigint)          \
+  V(LEPUS_TAG_SHORT_BIG_INT, bigint)    \
   V(LEPUS_TAG_STRING, string)           \
   V(LEPUS_TAG_SEPARABLE_STRING, string) \
   V(LEPUS_TAG_BOOL, boolean)            \
@@ -544,6 +545,7 @@ LEPUSValue GetValue(LEPUSContext* ctx, LEPUSValue value,
     case LEPUS_TAG_INT:
     case LEPUS_TAG_FLOAT64:
     case LEPUS_TAG_BIG_INT:
+    case LEPUS_TAG_SHORT_BIG_INT:
     case LEPUS_TAG_STRING:
     case LEPUS_TAG_SEPARABLE_STRING:
     case LEPUS_TAG_BOOL:
@@ -1137,6 +1139,7 @@ LEPUSValue GetDescription(LEPUSContext* ctx, LEPUSValue value) {
     case LEPUS_TAG_INT:
     case LEPUS_TAG_FLOAT64:
     case LEPUS_TAG_BIG_INT:
+    case LEPUS_TAG_SHORT_BIG_INT:
     case LEPUS_TAG_BOOL: {
       description = LEPUS_ToString(ctx, value);
       break;

@@ -41,7 +41,14 @@
 #define JS_LIMB_BITS 32
 #endif
 
+/* Number of bits of the integer stored in a LEPUS_TAG_SHORT_BIG_INT value. It
+   must be <= JS_LIMB_BITS. */
+#if defined(LEPUS_NAN_BOXING) || \
+    (defined(__aarch64__) && !defined(OS_WIN) && !DISABLE_NANBOX)
+#define JS_SHORT_BIG_INT_BITS 32
+#else
 #define JS_SHORT_BIG_INT_BITS JS_LIMB_BITS
+#endif
 
 #if JS_LIMB_BITS == 32
 
@@ -62,6 +69,20 @@ typedef uint128_t js_dlimb_t;
 
 #define JS_LIMB_DIGITS 19
 
+#endif
+
+/* js_short_bigint_t holds a short BigInt and js_short_dbigint_t the sum,
+   difference or product of two of them. */
+#if JS_SHORT_BIG_INT_BITS == 32
+typedef int32_t js_short_bigint_t;
+typedef int64_t js_short_dbigint_t;
+#define JS_SHORT_BIG_INT_MIN INT32_MIN
+#define JS_SHORT_BIG_INT_MAX INT32_MAX
+#else
+typedef int64_t js_short_bigint_t;
+typedef int128_t js_short_dbigint_t;
+#define JS_SHORT_BIG_INT_MIN INT64_MIN
+#define JS_SHORT_BIG_INT_MAX INT64_MAX
 #endif
 
 typedef struct JSBigInt {
@@ -181,10 +202,15 @@ js_limb_t mp_shr(js_limb_t *tab_r, const js_limb_t *tab, int n, int shift,
 
 JSBigInt *js_bigint_new(LEPUSContext *ctx, int len);
 
-JSBigInt *js_bigint_set_si(JSBigIntBuf *buf, js_slimb_t a);
+inline JSBigInt *js_bigint_set_si(JSBigIntBuf *buf, js_slimb_t a) {
+  JSBigInt *r = (JSBigInt *)buf->big_int_buf;
+  r->header.ref_count = 0; /* fail safe */
+  r->len = 1;
+  r->tab[0] = a;
+  return r;
+}
 
 JSBigInt *js_bigint_set_si64(JSBigIntBuf *buf, int64_t a);
-/* val must be a short big int */
 
 __maybe_unused void js_bigint_dump1(LEPUSContext *ctx, const char *str,
                                     const js_limb_t *tab, int len);
@@ -370,11 +396,65 @@ inline const js_limb_t radix_base_table[JS_RADIX_MAX - 1] = {
 
 inline int is_digit(int c) { return c >= '0' && c <= '9'; }
 
+/* A BigInt which fits in js_short_bigint_t is always represented as a
+   LEPUS_TAG_SHORT_BIG_INT value: the strict equality bytecode handlers rely on
+   a short BigInt never being equal to a LEPUS_TAG_BIG_INT one. So use
+   JS_CompactBigInt() instead of LEPUS_MKPTR() to return a JSBigInt. */
+
 /* if possible transform a BigInt to short big and free it, otherwise
    return a normal bigint */
 inline LEPUSValue JS_CompactBigInt(LEPUSContext *ctx, JSBigInt *p) {
+  if (p->len == 1) {
+    js_slimb_t v = p->tab[0];
+    if (v >= JS_SHORT_BIG_INT_MIN && v <= JS_SHORT_BIG_INT_MAX) {
+      if (!ctx->gc_enable) lepus_free(ctx, p);
+      return __JS_NewShortBigInt(ctx, v);
+    }
+  }
   return LEPUS_MKPTR(LEPUS_TAG_BIG_INT, p);
 }
+
+/* return the BigInt 'v', or an exception in case of memory error */
+inline LEPUSValue js_bigint_new_short_di(LEPUSContext *ctx,
+                                         js_short_dbigint_t v) {
+  JSBigInt *r;
+  if (likely(v >= JS_SHORT_BIG_INT_MIN && v <= JS_SHORT_BIG_INT_MAX))
+    return __JS_NewShortBigInt(ctx, v);
+  r = js_bigint_new_di(ctx, v);
+  if (!r) return LEPUS_EXCEPTION;
+  return LEPUS_MKPTR(LEPUS_TAG_BIG_INT, r);
+}
+
+/* 'op1' must be a BigInt or an int. The result is 'buf' unless 'op1' is a
+   LEPUS_TAG_BIG_INT value, so it must not be freed nor used as a GC handle. */
+inline JSBigInt *JS_ToBigIntBuf(JSBigIntBuf *buf, LEPUSValueConst op1) {
+  if (LEPUS_VALUE_IS_HEAP_BIG_INT(op1)) return LEPUS_VALUE_GET_BIGINT(op1);
+  if (LEPUS_VALUE_IS_SHORT_BIG_INT(op1))
+    return js_bigint_set_si(buf, LEPUS_VALUE_GET_SHORT_BIG_INT(op1));
+  return js_bigint_set_si(buf, LEPUS_VALUE_GET_INT(op1));
+}
+
+/* Compute 'op1 op op2' for two short BigInts. Return LEPUS_UNINITIALIZED if
+   js_bigint_binary_op() must be used. */
+LEPUSValue js_bigint_short_binary_op(LEPUSContext *ctx, LEPUSValueConst op1,
+                                     LEPUSValueConst op2, OPCodeEnum op);
+
+/* Compute BigInt.asIntN(bits, a) or BigInt.asUintN(bits, a) for a short BigInt.
+   bits must be > 0. Return LEPUS_UNINITIALIZED if the result may not be short.
+ */
+LEPUSValue js_bigint_short_as_n(LEPUSContext *ctx, LEPUSValueConst a,
+                                uint64_t bits, BOOL asIntN);
+
+/* Compute 'op1 op op2' for two BigInts. 'op' is OP_add, OP_sub, OP_mul, OP_div,
+   OP_mod, OP_pow, OP_and, OP_or, OP_xor, OP_shl or OP_sar. The operands are not
+   freed and the caller must keep them alive. */
+LEPUSValue js_bigint_binary_op(LEPUSContext *ctx, LEPUSValueConst op1,
+                               LEPUSValueConst op2, OPCodeEnum op);
+
+/* Compute 'op op1' for a BigInt. 'op' is OP_inc, OP_dec, OP_neg or OP_not. Same
+   operand rules as js_bigint_binary_op(). */
+LEPUSValue js_bigint_unary_op(LEPUSContext *ctx, LEPUSValueConst op1,
+                              OPCodeEnum op);
 
 LEPUSValue js_bigint_to_string1(LEPUSContext *ctx, LEPUSValueConst val,
                                 int32_t radix);

@@ -221,6 +221,9 @@ static inline double pure_nan(void) {
 #define UNINITIALIZED_TAG (OTHER_TAG | INT64_C(0x20))
 #define CATCH_OFFSET_TAG (OTHER_TAG | INT64_C(0x40))
 #define EXCEPTION_TAG (OTHER_TAG | INT64_C(0x80))
+/* The int32 value is stored in bits 16 to 47. */
+#define SHORT_BIG_INT_TAG (OTHER_TAG | INT64_C(0x8))
+#define NOT_SHORT_BIG_INT_MASK ((int64_t)UINT64_C(0xffff0000000000ff))
 
 #define VALUE_FALSE ((LEPUSValue){.as_int64 = BOOL_FALSE_TAG})
 #define VALUE_TRUE ((LEPUSValue){.as_int64 = BOOL_TRUE_TAG})
@@ -264,6 +267,7 @@ static inline double pure_nan(void) {
 #define LEPUS_TAG_UNINITIALIZED UNINITIALIZED_TAG
 #define LEPUS_TAG_CATCH_OFFSET CATCH_OFFSET_TAG
 #define LEPUS_TAG_EXCEPTION EXCEPTION_TAG
+#define LEPUS_TAG_SHORT_BIG_INT SHORT_BIG_INT_TAG
 #define LEPUS_TAG_SHAPE \
   (INT64_C(0x0) | INTERNAL_GC_TAG) /* used internally during GC */
 #define LEPUS_TAG_ASYNC_FUNCTION \
@@ -341,7 +345,10 @@ static inline int64_t LEPUS_VALUE_GET_TAG(LEPUSValue v) {
 #define LEPUS_VALUE_IS_LEPUS_CPOINTER(v) \
   (((v).as_int64 & NOT_LEPUS_PTR_MASK) == LEPUS_TAG_LEPUS_CPOINTER)
 
-#define LEPUS_VALUE_IS_BIG_INT(v) \
+#define LEPUS_VALUE_IS_SHORT_BIG_INT(v) \
+  (((v).as_int64 & NOT_SHORT_BIG_INT_MASK) == LEPUS_TAG_SHORT_BIG_INT)
+
+#define LEPUS_VALUE_IS_HEAP_BIG_INT(v) \
   (((v).as_int64 & NOT_LEPUS_PTR_MASK) == LEPUS_TAG_BIG_INT)
 
 #define LEPUS_VALUE_GET_NORM_TAG(v) (LEPUS_VALUE_GET_TAG(v))
@@ -349,6 +356,8 @@ static inline int64_t LEPUS_VALUE_GET_TAG(LEPUSValue v) {
 #define LEPUS_VALUE_GET_INT(v) ((int)((v).as_int64))
 
 #define LEPUS_VALUE_GET_CATCH_OFFSET(v) ((int)(v.as_int64 >> 16))
+
+#define LEPUS_VALUE_GET_SHORT_BIG_INT(v) ((int32_t)((v).as_int64 >> 16))
 
 #define LEPUS_VALUE_GET_BOOL(v) (v.as_int64 == VALUE_TRUE.as_int64)
 
@@ -370,6 +379,11 @@ static inline LEPUSValue LEPUS_MKVAL(int64_t tag, int32_t val) {
 #define LEPUS_MKPTR(tag, p) \
   ((LEPUSValue){.as_int64 = (int64_t)(((int64_t)(p) & LEPUS_PTR_MASK) | (tag))})
 // <Primjs end>
+
+static inline LEPUSValue __JS_NewShortBigInt(LEPUSContext *ctx, int32_t d) {
+  return (LEPUSValue){.as_int64 = (int64_t)(LEPUS_TAG_SHORT_BIG_INT |
+                                            (uint64_t)(uint32_t)d << 16)};
+}
 
 static inline double LEPUS_VALUE_GET_FLOAT64(LEPUSValue v) {
   int64_t val = (v.as_int64 - DOUBLE_ENCODE_OFFSET);
@@ -466,6 +480,7 @@ enum {
 
   /* below is lepus type */
   LEPUS_TAG_LEPUS_CPOINTER = 7,  // lepus CFunction
+  LEPUS_TAG_SHORT_BIG_INT = 8,
   LEPUS_TAG_FLOAT64 = 12,
   LEPUS_TAG_Atom = 13,
   /* any larger tag is FLOAT64 if LEPUS_NAN_BOXING */
@@ -487,6 +502,7 @@ typedef const struct __JSValue *LEPUSValueConst;
 #define LEPUS_VALUE_GET_NORM_TAG(v) LEPUS_VALUE_GET_TAG(v)
 #define LEPUS_VALUE_GET_INT(v) (int)((intptr_t)(v) >> 4)
 #define LEPUS_VALUE_GET_BOOL(v) LEPUS_VALUE_GET_INT(v)
+#define LEPUS_VALUE_GET_SHORT_BIG_INT(v) LEPUS_VALUE_GET_INT(v)
 #define LEPUS_VALUE_GET_FLOAT64(v) (double)LEPUS_VALUE_GET_INT(v)
 #define LEPUS_VALUE_GET_PTR(v) (void *)((intptr_t)(v) & ~0xf)
 #define LEPUS_VALUE_GET_CPOINTER(v) LEPUS_VALUE_GET_PTR(v)
@@ -502,6 +518,10 @@ static inline LEPUSValue __JS_NewFloat64(LEPUSContext *ctx, double d) {
   return LEPUS_MKVAL(LEPUS_TAG_FLOAT64, (int)d);
 }
 
+static inline LEPUSValue __JS_NewShortBigInt(LEPUSContext *ctx, int32_t d) {
+  return LEPUS_MKVAL(LEPUS_TAG_SHORT_BIG_INT, d);
+}
+
 #elif defined(LEPUS_NAN_BOXING)
 typedef uint64_t LEPUSValue;
 
@@ -510,6 +530,7 @@ typedef uint64_t LEPUSValue;
 #define LEPUS_VALUE_GET_TAG(v) ((int)((v) >> 32))
 #define LEPUS_VALUE_GET_INT(v) ((int)(v))
 #define LEPUS_VALUE_GET_BOOL(v) ((int)(v))
+#define LEPUS_VALUE_GET_SHORT_BIG_INT(v) ((int)(v))
 #define LEPUS_VALUE_GET_PTR(v) ((void *)(intptr_t)(v))
 #define LEPUS_VALUE_GET_CPOINTER(v) LEPUS_VALUE_GET_PTR(v)
 
@@ -566,6 +587,10 @@ static inline int LEPUS_VALUE_GET_NORM_TAG(LEPUSValue v) {
 
 static inline bool LEPUS_VALUE_IS_NAN(LEPUSValue v) { return v == LEPUS_NAN; }
 
+static inline LEPUSValue __JS_NewShortBigInt(LEPUSContext *ctx, int32_t d) {
+  return LEPUS_MKVAL(LEPUS_TAG_SHORT_BIG_INT, d);
+}
+
 #else /* !LEPUS_NAN_BOXING */
 
 typedef union LEPUSValueUnion {
@@ -587,6 +612,7 @@ typedef struct LEPUSValue {
 #define LEPUS_VALUE_GET_NORM_TAG(v) LEPUS_VALUE_GET_TAG(v)
 #define LEPUS_VALUE_GET_INT(v) ((v).u.int32)
 #define LEPUS_VALUE_GET_BOOL(v) ((v).u.int32)
+#define LEPUS_VALUE_GET_SHORT_BIG_INT(v) ((v).u.int64)
 #define LEPUS_VALUE_GET_FLOAT64(v) ((v).u.float64)
 #define LEPUS_VALUE_GET_PTR(v) ((v).u.ptr)
 #define LEPUS_VALUE_GET_CPOINTER(v) LEPUS_VALUE_GET_PTR(v)
@@ -609,6 +635,13 @@ static inline LEPUSValue __JS_NewFloat64(LEPUSContext *ctx, double d) {
   LEPUSValue v;
   v.tag = LEPUS_TAG_FLOAT64;
   v.u.float64 = d;
+  return v;
+}
+
+static inline LEPUSValue __JS_NewShortBigInt(LEPUSContext *ctx, int64_t d) {
+  LEPUSValue v;
+  v.tag = LEPUS_TAG_SHORT_BIG_INT;
+  v.u.int64 = d;
   return v;
 }
 
@@ -657,7 +690,10 @@ static inline bool LEPUS_VALUE_IS_NAN(LEPUSValue v) {
   (LEPUS_VALUE_GET_TAG(v) == LEPUS_TAG_LEPUS_REF)
 #define LEPUS_VALUE_IS_LEPUS_CPOINTER(v) \
   (LEPUS_VALUE_GET_TAG(v) == LEPUS_TAG_LEPUS_CPOINTER)
-#define LEPUS_VALUE_IS_BIG_INT(v) (LEPUS_VALUE_GET_TAG(v) == LEPUS_TAG_BIG_INT)
+#define LEPUS_VALUE_IS_SHORT_BIG_INT(v) \
+  (LEPUS_VALUE_GET_TAG(v) == LEPUS_TAG_SHORT_BIG_INT)
+#define LEPUS_VALUE_IS_HEAP_BIG_INT(v) \
+  (LEPUS_VALUE_GET_TAG(v) == LEPUS_TAG_BIG_INT)
 
 #define LEPUS_VALUE_GET_OBJ(v) ((LEPUSObject *)LEPUS_VALUE_GET_PTR(v))
 #define LEPUS_VALUE_GET_STRING(v) ((JSString *)LEPUS_VALUE_GET_PTR(v))
@@ -675,6 +711,11 @@ static inline bool LEPUS_VALUE_IS_NAN(LEPUSValue v) {
 #define LEPUS_VALUE_GET_BIGINT(v) ((JSBigInt *)LEPUS_VALUE_GET_PTR(v))
 
 #endif /* !defined(__aarch64__) || defined(OS_WIN) || DISABLE_NANBOX */
+
+/* A BigInt has the tag LEPUS_TAG_SHORT_BIG_INT when its value is stored in the
+   LEPUSValue and LEPUS_TAG_BIG_INT when it is allocated. */
+#define LEPUS_VALUE_IS_BIG_INT(v) \
+  (LEPUS_VALUE_IS_HEAP_BIG_INT(v) || LEPUS_VALUE_IS_SHORT_BIG_INT(v))
 
 /* flags for object properties */
 #define LEPUS_PROP_CONFIGURABLE (1 << 0)
@@ -1162,7 +1203,7 @@ static inline LEPUS_BOOL LEPUS_IsInteger(LEPUSValueConst v) {
 }
 
 static inline LEPUS_BOOL LEPUS_IsBigInt(LEPUSValueConst v) {
-  return LEPUS_VALUE_GET_TAG(v) == LEPUS_TAG_BIG_INT;
+  return LEPUS_VALUE_IS_BIG_INT(v);
 }
 
 static inline LEPUS_BOOL LEPUS_IsBool(LEPUSValueConst v) {

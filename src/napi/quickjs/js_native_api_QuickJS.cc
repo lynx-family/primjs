@@ -1459,6 +1459,7 @@ napi_status napi_typeof(napi_env env, napi_value value,
       *result = napi_number;
       break;
     case LEPUS_TAG_BIG_INT:
+    case LEPUS_TAG_SHORT_BIG_INT:
       *result = napi_bigint;
       break;
     case LEPUS_TAG_STRING:
