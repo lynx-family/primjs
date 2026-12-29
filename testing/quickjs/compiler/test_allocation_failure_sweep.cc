@@ -32,6 +32,11 @@ constexpr const char* kThrowingScripts[] = {
 // Failures that reach the backtrace lie just below the smallest working limit.
 // Every byte counts: a window this narrow falls between coarser steps.
 constexpr size_t kSweepBytes = 32 * 1024;
+// An allocator can hand out a block a little larger than asked for, depending
+// on what is free at the time: glibc does so by up to 16 bytes. The limit that
+// works can creep up by that much over the sweep, so the sweep runs a little
+// past the limit it found.
+constexpr size_t kAllocatorSlack = 1024;
 constexpr size_t kUnlimited = static_cast<size_t>(-1);
 
 class AllocationFailureSweep : public ::testing::Test {
@@ -106,7 +111,8 @@ TEST_F(AllocationFailureSweep, BacktraceSurvivesEveryFailurePoint) {
     const size_t working = WorkingLimit(script);
     size_t failed = 0;
     size_t built = 0;
-    for (size_t limit = working - kSweepBytes; limit <= working; ++limit) {
+    for (size_t limit = working - kSweepBytes;
+         limit <= working + kAllocatorSlack; ++limit) {
       (Throw(script, limit) ? built : failed) += 1;
     }
     // A sweep that saw only one outcome tested nothing.

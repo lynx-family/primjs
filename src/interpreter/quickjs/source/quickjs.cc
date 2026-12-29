@@ -7116,9 +7116,15 @@ void compute_bytecode_size(LEPUSFunctionBytecode *b, JSMemoryUsage_helper *hp) {
   }
   if (b->has_debug) {
     lepus_func_size += sizeof(*b) - offsetof(LEPUSFunctionBytecode, debug);
-    if (b->debug.source) {
+    if (b->debug.source && !b->source_in_shared) {
       memory_used_count++;
       lepus_func_size += b->debug.source_len + 1;
+    }
+    if (const JSSharedSource *ss = b->debug.shared_source) {
+      /* split among the functions that share it */
+      double holders = ss->ref_count > 0 ? ss->ref_count : 1;
+      hp->lepus_func_size += (sizeof(*ss) + ss->len + 1) / holders / ref_count;
+      hp->memory_used_count += 1 / holders / ref_count;
     }
     if (b->debug.pc2line_len) {
       memory_used_count++;
@@ -7761,27 +7767,6 @@ QJS_STATIC void dbuf_put_sleb128(DynBuf *s, int32_t v1) {
   uint32_t v = v1;
   dbuf_put_leb128(s, (2 * v) ^ -(v >> 31));
 }
-
-// <Primjs begin>
-QJS_STATIC void dbuf_put_leb128_u64(DynBuf *s, uint64_t v) {
-  uint64_t a;
-  for (;;) {
-    a = v & 0x7f;
-    v >>= 7;
-    if (v != 0) {
-      dbuf_putc(s, a | 0x80);
-    } else {
-      dbuf_putc(s, a);
-      break;
-    }
-  }
-}
-
-QJS_STATIC void dbuf_put_sleb128_u64(DynBuf *s, int64_t v1) {
-  uint64_t v = v1;
-  dbuf_put_leb128_u64(s, (2 * v) ^ -(v >> 63));
-}
-// <Primjs begin>
 #endif
 
 QJS_STATIC int get_leb128(uint32_t *pval, const uint8_t *buf,
@@ -7846,6 +7831,327 @@ int get_sleb128_u64(int64_t *pval, const uint8_t *buf, const uint8_t *buf_end) {
 }
 // <Primjs end>
 
+/* A pc2line table maps pcs to line-column values. Each entry advances the pc
+   and the value of the previous entry, starting from pc 0 and debug.line_num.
+   The legacy encoding writes the change of the packed value, which any column
+   change makes large. Compiled functions use the compact encoding, which
+   writes the line and column changes apart. Serialized bytecode and the debug
+   info accessors keep the legacy encoding. Both read back as the same
+   entries.
+
+   In the compact encoding, op 0 starts a legacy long entry. Ops 1 to
+   kPc2LineLongOp - 1 hold the pc change and whether the line stays, moves to
+   the next one, or changes by the signed number that follows. Op
+   kPc2LineLongOp is followed by the pc change and the line change. Then comes
+   the column change if the line stays, else the column. */
+namespace {
+constexpr unsigned kPc2LineKinds = 3;
+constexpr unsigned kPc2LineLongOp = 253;
+constexpr uint64_t kPc2LineCompactPcMax = (kPc2LineLongOp - 2) / kPc2LineKinds;
+constexpr int kPc2LineColumnBits =
+    LINE_COLUMN_TYPE_SHIFT - LINE_NUMBER_BITS_COUNT;
+constexpr uint64_t kPc2LineLineMask =
+    (uint64_t{1} << LINE_NUMBER_BITS_COUNT) - 1;
+constexpr uint64_t kPc2LineColumnMask = (uint64_t{1} << kPc2LineColumnBits) - 1;
+
+int64_t Pc2LineMake(uint64_t line, uint64_t column) {
+  return static_cast<int64_t>(line | (column << LINE_NUMBER_BITS_COUNT) |
+                              uint64_t{1} << LINE_COLUMN_TYPE_SHIFT);
+}
+
+/* Splits a packed line-column value. A value without a column is a line. */
+bool Pc2LineSplit(int64_t value, int64_t *line, int64_t *column) {
+  uint64_t v = static_cast<uint64_t>(value);
+  if ((v >> LINE_COLUMN_TYPE_SHIFT) != 1) {
+    *line = value;
+    *column = 0;
+    return false;
+  }
+  *line = static_cast<int64_t>(v & kPc2LineLineMask);
+  *column =
+      static_cast<int64_t>((v >> LINE_NUMBER_BITS_COUNT) & kPc2LineColumnMask);
+  return true;
+}
+
+int64_t Pc2LineAdd(int64_t a, int64_t b) {
+  return static_cast<int64_t>(static_cast<uint64_t>(a) +
+                              static_cast<uint64_t>(b));
+}
+
+/* get_leb128_u64 and get_sleb128_u64 with the one-byte case inline: compact
+   entries mostly hold their changes in single bytes. */
+force_inline int Pc2LineGetLeb(uint64_t *v, const uint8_t *p,
+                               const uint8_t *end) {
+  if (likely(p < end && *p < 0x80)) {
+    *v = *p;
+    return 1;
+  }
+  return get_leb128_u64(v, p, end);
+}
+
+force_inline int Pc2LineGetSleb(int64_t *v, const uint8_t *p,
+                                const uint8_t *end) {
+  uint64_t u;
+  int ret = Pc2LineGetLeb(&u, p, end);
+  if (ret < 0) return -1;
+  *v = static_cast<int64_t>((u >> 1) ^ -(u & 1));
+  return ret;
+}
+
+/* Reads the column part of a compact entry, which follows its line change
+   dline, and applies both to line and column. Returns the bytes read, or -1
+   if the entry is malformed. */
+force_inline int Pc2LineReadColumn(const uint8_t *p, const uint8_t *end,
+                                   int64_t dline, int64_t *line,
+                                   int64_t *column) {
+  int ret;
+  if (dline == 0) {
+    int64_t dcolumn;
+    ret = Pc2LineGetSleb(&dcolumn, p, end);
+    if (ret < 0) return -1;
+    *column = Pc2LineAdd(*column, dcolumn);
+  } else {
+    uint64_t new_column;
+    ret = Pc2LineGetLeb(&new_column, p, end);
+    if (ret < 0) return -1;
+    *column = static_cast<int64_t>(new_column);
+    *line = Pc2LineAdd(*line, dline);
+  }
+  if (*line < 0 || static_cast<uint64_t>(*line) > kPc2LineLineMask ||
+      *column < 0 || static_cast<uint64_t>(*column) > kPc2LineColumnMask)
+    return -1;
+  return ret;
+}
+
+/* The most bytes an entry takes in either encoding. */
+constexpr size_t kPc2LineEntryMax = 1 + 3 * 10;
+
+/* Writes v at q as an unsigned or a signed leb128 and returns the end. */
+force_inline uint8_t *Pc2LineWriteLeb(uint8_t *q, uint64_t v) {
+  while (v >= 0x80) {
+    *q++ = static_cast<uint8_t>(v | 0x80);
+    v >>= 7;
+  }
+  *q++ = static_cast<uint8_t>(v);
+  return q;
+}
+
+force_inline uint8_t *Pc2LineWriteSleb(uint8_t *q, int64_t v) {
+  uint64_t u = static_cast<uint64_t>(v);
+  return Pc2LineWriteLeb(q, (2 * u) ^ -(u >> 63));
+}
+
+/* Writes the entry that moves from prev to value over dpc at q, which has
+   room for kPc2LineEntryMax bytes, and returns its end. */
+force_inline uint8_t *Pc2LineWrite(uint8_t *q, BOOL compact, int64_t prev,
+                                   uint64_t dpc, int64_t value) {
+  int64_t diff = Pc2LineAdd(value, -prev);
+  if (!compact) {
+    if (diff >= PC2LINE_BASE && diff < PC2LINE_BASE + PC2LINE_RANGE &&
+        dpc <= PC2LINE_DIFF_PC_MAX) {
+      *q++ = static_cast<uint8_t>((diff - PC2LINE_BASE) + dpc * PC2LINE_RANGE +
+                                  PC2LINE_OP_FIRST);
+      return q;
+    }
+  } else {
+    int64_t line, column, prev_line, prev_column;
+    if (Pc2LineSplit(value, &line, &column) &&
+        Pc2LineMake(line, column) == value) {
+      Pc2LineSplit(prev, &prev_line, &prev_column);
+      int64_t dline = Pc2LineAdd(line, -prev_line);
+      unsigned kind = dline == 0 ? 0 : dline == 1 ? 1 : 2;
+      if (dpc <= kPc2LineCompactPcMax) {
+        *q++ = static_cast<uint8_t>(1 + dpc * kPc2LineKinds + kind);
+        if (kind == 2) q = Pc2LineWriteSleb(q, dline);
+      } else {
+        *q++ = kPc2LineLongOp;
+        q = Pc2LineWriteLeb(q, dpc);
+        q = Pc2LineWriteSleb(q, dline);
+      }
+      return dline == 0 ? Pc2LineWriteSleb(q, column - prev_column)
+                        : Pc2LineWriteLeb(q, column);
+    }
+  }
+  /* long entry */
+  *q++ = 0;
+  q = Pc2LineWriteLeb(q, dpc);
+  return Pc2LineWriteSleb(q, diff);
+}
+
+/* Appends an entry to buf, as js_pc2line_put does. */
+force_inline void Pc2LineAppend(DynBuf *buf, BOOL compact, int64_t prev,
+                                uint64_t dpc, int64_t value) {
+  if (unlikely(buf->allocated_size - buf->size < kPc2LineEntryMax) &&
+      dbuf_realloc(buf, buf->size + kPc2LineEntryMax))
+    return;
+  buf->size =
+      Pc2LineWrite(buf->buf + buf->size, compact, prev, dpc, value) - buf->buf;
+}
+
+/* Whether op starts a short compact entry, the common kind. */
+force_inline bool Pc2LineIsShort(unsigned op) {
+  return op != 0 && op < kPc2LineLongOp;
+}
+
+/* Reads the rest of a short compact entry, whose op was op and which goes on
+   at p, into dpc, line and column. Returns the end of the entry, or nullptr
+   if it is malformed. */
+force_inline const uint8_t *Pc2LineReadShort(unsigned op, const uint8_t *p,
+                                             const uint8_t *end, uint64_t *dpc,
+                                             int64_t *line, int64_t *column) {
+  unsigned k = op - 1;
+  *dpc = k / kPc2LineKinds;
+  int64_t dline = k % kPc2LineKinds;
+  int ret;
+  if (dline == 2) {
+    ret = Pc2LineGetSleb(&dline, p, end);
+    if (ret < 0) return nullptr;
+    p += ret;
+  }
+  ret = Pc2LineReadColumn(p, end, dline, line, column);
+  return ret < 0 ? nullptr : p + ret;
+}
+}  // namespace
+
+int js_pc2line_next(BOOL compact, const uint8_t **pp, const uint8_t *end,
+                    int64_t value, uint64_t *dpc, int64_t *diff) {
+  const uint8_t *p = *pp;
+  int ret;
+  if (p >= end) return -1;
+  unsigned op = *p++;
+  if (op == 0) {
+    ret = get_leb128_u64(dpc, p, end);
+    if (ret < 0) return -1;
+    p += ret;
+    ret = get_sleb128_u64(diff, p, end);
+    if (ret < 0) return -1;
+    p += ret;
+  } else if (!compact) {
+    op -= PC2LINE_OP_FIRST;
+    *dpc = op / PC2LINE_RANGE;
+    *diff = static_cast<int64_t>(op % PC2LINE_RANGE) + PC2LINE_BASE;
+  } else {
+    int64_t line, column, dline;
+    Pc2LineSplit(value, &line, &column);
+    if (op < kPc2LineLongOp) {
+      p = Pc2LineReadShort(op, p, end, dpc, &line, &column);
+      if (!p) return -1;
+    } else if (op == kPc2LineLongOp) {
+      ret = Pc2LineGetLeb(dpc, p, end);
+      if (ret < 0) return -1;
+      p += ret;
+      ret = Pc2LineGetSleb(&dline, p, end);
+      if (ret < 0) return -1;
+      p += ret;
+      ret = Pc2LineReadColumn(p, end, dline, &line, &column);
+      if (ret < 0) return -1;
+      p += ret;
+    } else {
+      return -1;
+    }
+    *diff = Pc2LineAdd(Pc2LineMake(line, column), -value);
+  }
+  *pp = p;
+  return 0;
+}
+
+#ifndef NO_QUICKJS_COMPILER
+void js_pc2line_put(DynBuf *buf, BOOL compact, int64_t prev, uint64_t dpc,
+                    int64_t value) {
+  Pc2LineAppend(buf, compact, prev, dpc, value);
+}
+#endif
+
+/* Appends the pc2line table of a function in the given encoding to out. */
+int js_pc2line_transcode(const LEPUSFunctionBytecode *b, BOOL compact,
+                         DynBuf *out) {
+  const uint8_t *p = b->debug.pc2line_buf;
+  const uint8_t *end = p + b->debug.pc2line_len;
+  int64_t value = b->debug.line_num;
+  int64_t line = 0, column = 0;
+  bool split = b->pc2line_compact && Pc2LineSplit(value, &line, &column);
+  while (p < end) {
+    uint64_t dpc;
+    int64_t next;
+    if (split && Pc2LineIsShort(*p)) {
+      /* Short entries keep the line and the column apart. */
+      p = Pc2LineReadShort(*p, p + 1, end, &dpc, &line, &column);
+      if (!p) return -1;
+      next = Pc2LineMake(line, column);
+    } else {
+      int64_t diff;
+      if (js_pc2line_next(b->pc2line_compact, &p, end, value, &dpc, &diff))
+        return -1;
+      next = Pc2LineAdd(value, diff);
+      split = b->pc2line_compact && Pc2LineSplit(next, &line, &column);
+    }
+    Pc2LineAppend(out, compact, value, dpc, next);
+    value = next;
+  }
+  return dbuf_error(out) ? -1 : 0;
+}
+
+int js_pc2line_set_encoding(LEPUSContext *ctx, LEPUSFunctionBytecode *b,
+                            BOOL compact) {
+  if (!b->has_debug || !b->pc2line_compact == !compact) return 0;
+  if (!b->debug.pc2line_len) {
+    b->pc2line_compact = compact;
+    return 0;
+  }
+  DynBuf out;
+  dbuf_init(&out);
+  if (js_pc2line_transcode(b, compact, &out)) {
+    dbuf_free(&out);
+    return -1;
+  }
+  int len = static_cast<int>(out.size);
+  uint8_t *buf = static_cast<uint8_t *>(
+      lepus_malloc(ctx, len ? len : 1, ALLOC_TAG_WITHOUT_PTR));
+  if (buf) memcpy(buf, out.buf, len);
+  dbuf_free(&out);
+  if (!buf) return -1;
+  uint8_t *old = b->debug.pc2line_buf;
+  HeapObjStore(ctx, &b->debug.pc2line_buf, buf);
+  b->debug.pc2line_len = len;
+  b->pc2line_compact = compact;
+  if (!ctx->gc_enable) lepus_free(ctx, old);
+  return 0;
+}
+
+namespace {
+/* find_line_num for a compact table. Short entries keep the line and the
+   column apart. */
+int64_t FindCompactLineNum(const LEPUSFunctionBytecode *b, uint32_t pc_value) {
+  const uint8_t *p = b->debug.pc2line_buf;
+  const uint8_t *p_end = p + b->debug.pc2line_len;
+  uint64_t pc = 0;
+  int64_t value = b->debug.line_num;
+  int64_t line, column;
+  bool split = Pc2LineSplit(value, &line, &column);
+  while (p < p_end) {
+    uint64_t dpc;
+    unsigned op = *p;
+    if (split && Pc2LineIsShort(op)) {
+      /* The pc change is in the op: check it before reading on. */
+      pc += (op - 1) / kPc2LineKinds;
+      if (pc_value < pc) return Pc2LineMake(line, column);
+      p = Pc2LineReadShort(op, p + 1, p_end, &dpc, &line, &column);
+      if (!p) return b->debug.line_num;
+      continue;
+    }
+    if (split) value = Pc2LineMake(line, column);
+    int64_t diff;
+    if (js_pc2line_next(TRUE, &p, p_end, value, &dpc, &diff))
+      return b->debug.line_num;
+    pc += dpc;
+    if (pc_value < pc) return value;
+    value = Pc2LineAdd(value, diff);
+    split = Pc2LineSplit(value, &line, &column);
+  }
+  return split ? Pc2LineMake(line, column) : value;
+}
+}  // namespace
+
 /* <Primjs begin> */ int64_t /* <Primjs end> */ find_line_num(
     LEPUSContext *ctx, LEPUSFunctionBytecode *b, uint32_t pc_value) {
   const uint8_t *p_end, *p;
@@ -7860,6 +8166,7 @@ int get_sleb128_u64(int64_t *pval, const uint8_t *buf, const uint8_t *buf_end) {
     /* function was stripped */
     return -1;
   }
+  if (b->pc2line_compact) return FindCompactLineNum(b, pc_value);
 
   p = b->debug.pc2line_buf;
   p_end = p + b->debug.pc2line_len;
@@ -22179,18 +22486,11 @@ __exception int js_parse_class(JSParseState *s, BOOL is_class_expr,
       auto &slot = ctor_fd->caller_slots[i];
       slot.off += offset;
     }
+    /* the caller slots are now relative to the class source */
+    ctor_fd->src_start = (const char *)class_start_ptr;
     ctor_fd->source_len = s->buf_ptr - class_start_ptr;
     ctor_fd->source_offset = js_parse_source_offset(s, class_start_ptr);
-    if (!ctx->gc_enable) {
-      system_free(ctor_fd->source);
-      ctor_fd->source =
-          js_strmalloc((const char *)class_start_ptr, ctor_fd->source_len);
-    } else {
-      ctor_fd->source = js_strmalloc_gc(ctx, (const char *)class_start_ptr,
-                                        ctor_fd->source_len);
-      WriteBarrierNoStore(ctx, (void *)(ctor_fd->source));
-    }
-    if (!ctor_fd->source) goto fail;
+    ctor_fd->source_text = (const char *)class_start_ptr;
   }
 
   /* consume the '}' */
@@ -27630,6 +27930,20 @@ QJS_STATIC void free_bytecode_atoms(LEPUSRuntime *rt, const uint8_t *bc_buf,
   }
 }
 
+/* Bytecode needs these without the compiler too: freeing it releases the
+   shared source, and the debugger reads caller names. */
+void js_shared_source_release(LEPUSRuntime *rt, JSSharedSource *ss) {
+  if (!ss || rt->gc_enable) return;
+  if (--ss->ref_count == 0) system_free(ss);
+}
+
+/* Text of a caller slot that is not a string, or NULL if it has none. */
+static inline const char *js_caller_slot_text(const LEPUSFunctionBytecode *b,
+                                              const CallerStrSlot &slot) {
+  if (b->debug.shared_source) return b->debug.shared_source->data + slot.off;
+  return b->debug.source ? b->debug.source + slot.off : nullptr;
+}
+
 #ifndef NO_QUICKJS_COMPILER
 QJS_STATIC void js_free_function_def(LEPUSContext *ctx, JSFunctionDef *fd) {
   int i;
@@ -27990,44 +28304,27 @@ static void dump_byte_code(LEPUSContext *ctx, int pass, const uint8_t *tab,
 
 static __attribute__((unused)) void dump_pc2line(LEPUSContext *ctx,
                                                  const uint8_t *buf, int len,
-                                                 int line_num) {
-  const uint8_t *p_end, *p_next, *p;
-  int pc, v;
-  unsigned int op;
-
+                                                 int line_num, BOOL compact) {
   if (len <= 0) return;
 
   printf("%5s %5s\n", "PC", "LINE");
 
-  p = buf;
-  p_end = buf + len;
-  pc = 0;
+  const uint8_t *p = buf, *p_end = buf + len;
+  uint64_t pc = 0;
+  int64_t value = line_num;
   while (p < p_end) {
-    op = *p++;
-    if (op == 0) {
-      v = unicode_from_utf8(p, p_end - p, &p_next);
-      if (v < 0) goto fail;
-      pc += v;
-      p = p_next;
-      v = unicode_from_utf8(p, p_end - p, &p_next);
-      if (v < 0) {
-      fail:
-        printf("invalid pc2line encode pos=%d\n", (int)(p - buf));
-        return;
-      }
-      if (!(v & 1)) {
-        v = v >> 1;
-      } else {
-        v = -(v >> 1) - 1;
-      }
-      line_num += v;
-      p = p_next;
-    } else {
-      op -= PC2LINE_OP_FIRST;
-      pc += (op / PC2LINE_RANGE);
-      line_num += (op % PC2LINE_RANGE) + PC2LINE_BASE;
+    uint64_t dpc;
+    int64_t diff;
+    if (js_pc2line_next(compact, &p, p_end, value, &dpc, &diff)) {
+      printf("invalid pc2line encode pos=%d\n", (int)(p - buf));
+      return;
     }
-    printf("%5d %5d\n", pc, line_num);
+    pc += dpc;
+    value = Pc2LineAdd(value, diff);
+    int32_t line = 0;
+    int64_t column = 0;
+    ComputeLineCol(value, &line, &column);
+    printf("%5d %5d:%d\n", (int)pc, line, (int)column);
   }
 }
 
@@ -28098,7 +28395,7 @@ static __attribute__((unused)) void js_dump_function_bytecode(
 #if defined(DUMP_BYTECODE) && (DUMP_BYTECODE & 32)
   if (b->has_debug)
     dump_pc2line(ctx, b->debug.pc2line_buf, b->debug.pc2line_len,
-                 b->debug.line_num);
+                 b->debug.line_num, b->pc2line_compact);
 #endif
   printf("\n");
 }
@@ -30045,6 +30342,8 @@ QJS_STATIC void compute_pc2line_info(JSFunctionDef *s) {
     int i;
 
     js_dbuf_init(s->ctx, &s->pc2line);
+    /* Tables that leave as debug info files keep the legacy encoding. */
+    s->pc2line_compact = s->ctx->debuginfo_outside != 1;
     for (i = 0; i < s->line_number_count; i++) {
       uint32_t pc = s->line_number_slots[i].pc;
       // <Primjs begin>
@@ -30058,19 +30357,8 @@ QJS_STATIC void compute_pc2line_info(JSFunctionDef *s) {
       diff_line = line_num - last_line_num;
       if (diff_line == 0 || diff_pc < 0) continue;
 
-      if (diff_line >= PC2LINE_BASE &&
-          diff_line < PC2LINE_BASE + PC2LINE_RANGE &&
-          diff_pc <= PC2LINE_DIFF_PC_MAX) {
-        dbuf_putc(&s->pc2line, (diff_line - PC2LINE_BASE) +
-                                   diff_pc * PC2LINE_RANGE + PC2LINE_OP_FIRST);
-      } else {
-        /* longer encoding */
-        dbuf_putc(&s->pc2line, 0);
-        // <Primjs begin>
-        dbuf_put_leb128_u64(&s->pc2line, diff_pc);
-        dbuf_put_sleb128_u64(&s->pc2line, diff_line);
-        // <Primjs end>
-      }
+      js_pc2line_put(&s->pc2line, s->pc2line_compact, last_line_num, diff_pc,
+                     line_num);
       last_pc = pc;
       last_line_num = line_num;
     }
@@ -30398,6 +30686,148 @@ static void free_caller_slot(LEPUSRuntime *rt, CallerStrSlot *&slots,
   return;
 }
 
+namespace {
+/* Malloc bookkeeping that each separate copy of a source text adds. */
+constexpr size_t kSourceCopyOverhead = 16;
+
+struct SourceSpan {
+  const char *input_start;
+  const char *input_end;
+  const char *lo;
+  const char *hi;
+  size_t copy_size; /* bytes the functions take with a copy each */
+};
+
+bool SourceSpanContains(const SourceSpan &sp, const char *p, size_t len) {
+  return p && p >= sp.input_start && p <= sp.input_end &&
+         len <= static_cast<size_t>(sp.input_end - p);
+}
+
+void SourceSpanAdd(SourceSpan *sp, const char *p, size_t len) {
+  if (!sp->lo || p < sp->lo) sp->lo = p;
+  if (!sp->hi || p + len > sp->hi) sp->hi = p + len;
+}
+
+void MeasureFunctionSources(JSFunctionDef *fd, SourceSpan *sp) {
+  if (fd->js_mode & JS_MODE_STRIP) return;
+  if (SourceSpanContains(*sp, fd->source_text, fd->source_len)) {
+    SourceSpanAdd(sp, fd->source_text, fd->source_len);
+    sp->copy_size += fd->source_len + 1 + kSourceCopyOverhead;
+  }
+  if (fd->src_start) {
+    for (int32_t i = 0; i < fd->caller_count; ++i) {
+      const CallerStrSlot &slot = fd->caller_slots[i];
+      const char *p = fd->src_start + slot.off;
+      if (slot.is_str || !SourceSpanContains(*sp, p, slot.size)) continue;
+      SourceSpanAdd(sp, p, slot.size);
+      /* only the caller strings of the script itself are copied */
+      if (!fd->parent) sp->copy_size += slot.size + 1 + kSourceCopyOverhead;
+    }
+  }
+  struct list_head *el;
+  list_for_each(el, &fd->child_list) {
+    MeasureFunctionSources(list_entry(el, JSFunctionDef, link), sp);
+  }
+}
+
+char *CopyFunctionSource(LEPUSContext *ctx, const char *text, int len) {
+  if (!ctx->gc_enable) {
+    // Outside the runtime's allocator, so nothing has thrown yet.
+    char *copy = js_strmalloc(text, len);
+    if (!copy) LEPUS_ThrowOutOfMemory(ctx);
+    return copy;
+  }
+  char *copy = js_strmalloc_gc(ctx, text, len);
+  if (copy) WriteBarrierNoStore(ctx, (void *)copy);
+  return copy;
+}
+
+/* Gives each function a copy of its own source text. */
+int CopyFunctionSources(LEPUSContext *ctx, JSFunctionDef *fd) {
+  if (fd->js_mode & JS_MODE_STRIP) return 0;
+  if (fd->source_text) {
+    fd->source = CopyFunctionSource(ctx, fd->source_text, fd->source_len);
+    if (!fd->source) return -1;
+    fd->source_text = nullptr;
+  }
+  struct list_head *el;
+  list_for_each(el, &fd->child_list) {
+    if (CopyFunctionSources(ctx, list_entry(el, JSFunctionDef, link)))
+      return -1;
+  }
+  return 0;
+}
+
+/* Points the functions and their caller slots into the shared copy. */
+int ShareFunctionSources(LEPUSContext *ctx, JSFunctionDef *fd,
+                         const SourceSpan &sp, JSSharedSource *ss) {
+  if (fd->js_mode & JS_MODE_STRIP) return 0;
+  HeapObjStore(ctx, &fd->shared_source, ss);
+  fd->shared_base = sp.lo;
+  if (fd->source_text &&
+      !SourceSpanContains(sp, fd->source_text, fd->source_len)) {
+    fd->source = CopyFunctionSource(ctx, fd->source_text, fd->source_len);
+    if (!fd->source) return -1;
+    fd->source_text = nullptr;
+  }
+  for (int32_t i = 0; i < fd->caller_count; ++i) {
+    CallerStrSlot &slot = fd->caller_slots[i];
+    if (slot.is_str) continue;
+    const char *p = fd->src_start ? fd->src_start + slot.off : nullptr;
+    if (SourceSpanContains(sp, p, slot.size)) {
+      slot.off = static_cast<uint32_t>(p - sp.lo);
+    } else {
+      /* no text to show, as before when the function had no source */
+      slot.off = 0;
+      slot.size = 0;
+    }
+  }
+  struct list_head *el;
+  list_for_each(el, &fd->child_list) {
+    if (ShareFunctionSources(ctx, list_entry(el, JSFunctionDef, link), sp, ss))
+      return -1;
+  }
+  return 0;
+}
+}  // namespace
+
+/* Gives the functions of a parsed script their source text, while the parse
+   input is still alive. Nested functions would each copy text that their
+   parents copy too, so when one copy of the span they cover is smaller, they
+   all point into a single shared copy instead. On success *pshared holds the
+   caller's reference to that copy, or NULL. */
+int js_attach_function_sources(LEPUSContext *ctx, JSParseState *s,
+                               JSFunctionDef *fd, JSSharedSource **pshared) {
+  *pshared = nullptr;
+  SourceSpan sp = {reinterpret_cast<const char *>(s->source_start),
+                   reinterpret_cast<const char *>(s->source_end), nullptr,
+                   nullptr, 0};
+  if (sp.input_start && sp.input_end) MeasureFunctionSources(fd, &sp);
+  size_t span_len = sp.lo ? static_cast<size_t>(sp.hi - sp.lo) : 0;
+  if (!span_len || span_len > INT32_MAX ||
+      span_len + 1 + sizeof(JSSharedSource) + kSourceCopyOverhead >
+          sp.copy_size) {
+    if (CopyFunctionSources(ctx, fd)) return -1;
+    get_caller_string(fd);
+    return 0;
+  }
+
+  size_t size = sizeof(JSSharedSource) + span_len + 1;
+  JSSharedSource *ss = static_cast<JSSharedSource *>(
+      ctx->gc_enable ? lepus_malloc(ctx, size, ALLOC_TAG_WITHOUT_PTR)
+                     : system_malloc(size));
+  if (!ss) {
+    LEPUS_ThrowOutOfMemory(ctx);
+    return -1;
+  }
+  ss->ref_count = 1;
+  ss->len = static_cast<int32_t>(span_len);
+  memcpy(ss->data, sp.lo, span_len);
+  ss->data[span_len] = '\0';
+  *pshared = ss;
+  return ShareFunctionSources(ctx, fd, sp, ss);
+}
+
 void find_name_info(const LEPUSFunctionBytecode *b, uint32_t pc, DynBuf *s) {
   if (!(b->has_debug && b->debug.caller_size)) return;
 
@@ -30406,10 +30836,8 @@ void find_name_info(const LEPUSFunctionBytecode *b, uint32_t pc, DynBuf *s) {
     if (slot.pc == pc) {
       if (slot.is_str) {
         dbuf_putstr(s, slot.str);
-      } else if (b->debug.source) {
-        dbuf_put(s,
-                 reinterpret_cast<const uint8_t *>(b->debug.source + slot.off),
-                 slot.size);
+      } else if (const char *text = js_caller_slot_text(b, slot)) {
+        dbuf_put(s, reinterpret_cast<const uint8_t *>(text), slot.size);
       }
       break;
     } else if (slot.pc > pc)
@@ -32137,9 +32565,23 @@ LEPUSValue js_create_function(LEPUSContext *ctx, JSFunctionDef *fd) {
     if (ctx->gc_enable && !b->debug.pc2line_buf)
       HeapObjStore(ctx, &b->debug.pc2line_buf, fd->pc2line.buf);
     b->debug.pc2line_len = fd->pc2line.size;
+    b->pc2line_compact = fd->pc2line_compact;
 
-    HeapObjStore(ctx, &b->debug.source, fd->source);
-    fd->source = nullptr;
+    if (fd->shared_source && (fd->source_text || fd->caller_count)) {
+      if (!ctx->gc_enable) fd->shared_source->ref_count++;
+      HeapObjStore(ctx, &b->debug.shared_source, fd->shared_source);
+    }
+    if (fd->shared_source && fd->source_text) {
+      /* Not a heap object: the collector reaches the buffer through
+         debug.shared_source. Set the flag first so that it never visits the
+         pointer. */
+      b->source_in_shared = 1;
+      b->debug.source =
+          fd->shared_source->data + (fd->source_text - fd->shared_base);
+    } else {
+      HeapObjStore(ctx, &b->debug.source, fd->source);
+      fd->source = nullptr;
+    }
     b->debug.source_len = fd->source_len;
     b->debug.source_offset = fd->source_offset;
 
@@ -32267,7 +32709,8 @@ QJS_STATIC void free_function_bytecode(LEPUSRuntime *rt,
       free_caller_slot(rt, b->debug.caller_slots, b->debug.caller_size);
 
 #ifdef ENABLE_QUICKJS_DEBUGGER
-    if (b->func_level_state != DEBUGGER_TOP_LEVEL_FUNCTION) {
+    if (b->func_level_state != DEBUGGER_TOP_LEVEL_FUNCTION &&
+        !b->source_in_shared) {
       system_free(b->debug.source);
     }
 
@@ -32275,8 +32718,9 @@ QJS_STATIC void free_function_bytecode(LEPUSRuntime *rt,
       js_free_string(rt, b->debug.func_name);
     }
 #else
-    system_free(b->debug.source);
+    if (!b->source_in_shared) system_free(b->debug.source);
 #endif
+    js_shared_source_release(rt, b->debug.shared_source);
   }
 
   if (!has_coverage) {
@@ -32848,14 +33292,13 @@ QJS_STATIC __exception int js_parse_function_decl2(
         emit_op(s, OP_return);
 
       if (!(fd->js_mode & JS_MODE_STRIP)) {
-        /* save the function source code */
+        /* record the function source code, copied when the script is
+           compiled */
         /* the end of the function source code is after the last
            token of the function source stored into s->last_ptr */
         fd->source_len = s->last_ptr - ptr;
         fd->source_offset = js_parse_source_offset(s, ptr);
-        fd->source = js_strmalloc((const char *)ptr, fd->source_len);
-        if (!fd->source) goto fail;
-        WriteBarrierNoStore(ctx, (void *)fd->source);
+        fd->source_text = (const char *)ptr;
       }
       goto done;
     }
@@ -32873,12 +33316,10 @@ QJS_STATIC __exception int js_parse_function_decl2(
     if (js_parse_source_element(s)) goto fail;
   }
   if (!(fd->js_mode & JS_MODE_STRIP)) {
-    /* save the function source code */
+    /* record the function source code, copied when the script is compiled */
     fd->source_len = s->buf_ptr - ptr;
     fd->source_offset = js_parse_source_offset(s, ptr);
-    fd->source = js_strmalloc((const char *)ptr, fd->source_len);
-    if (!fd->source) goto fail;
-    WriteBarrierNoStore(ctx, (void *)fd->source);
+    fd->source_text = (const char *)ptr;
   }
 
   if (next_token(s)) {
@@ -33052,8 +33493,6 @@ QJS_STATIC __exception int js_parse_program(JSParseState *s) {
   } else {
     emit_op(s, OP_return_undef);
   }
-
-  get_caller_string(fd);
   return 0;
 }
 
@@ -33165,6 +33604,7 @@ QJS_STATIC LEPUSValue __JS_EvalInternal(
   JSFunctionDef *fd;
   LEPUSModuleDef *m;
   LEPUSScriptSource *script = nullptr;
+  JSSharedSource *shared_source = nullptr;
   ScopedNulTerminatedInput nul_input;
   const char *input = nul_input.Init(raw_input, input_len);
   if (unlikely(!input)) return LEPUS_ThrowOutOfMemory(ctx);
@@ -33263,9 +33703,15 @@ QJS_STATIC LEPUSValue __JS_EvalInternal(
 #if defined(ENABLE_HEAPPROFILER) || defined(ENABLE_QUICKJS_DEBUGGER)
     fd->source_id = js_next_source_id(ctx->rt);
 #endif
+    if (js_attach_function_sources(ctx, s, fd, &shared_source)) {
+      js_shared_source_release(ctx->rt, shared_source);
+      goto fail;
+    }
   }
   /* create the function object and all the enclosed functions */
   fun_obj = js_create_function(ctx, fd);
+  /* the functions hold their own references to the shared source */
+  js_shared_source_release(ctx->rt, shared_source);
 
 #ifdef ENABLE_QUICKJS_DEBUGGER
   if (script && ctx->debugger_mode) {
@@ -33886,8 +34332,28 @@ static int JS_WriteFunction(BCWriterState *s, LEPUSValueConst obj) {
     } else {
       bc_put_atom(s, b->debug.filename);
       bc_put_leb128(s, b->debug.line_num);
-      bc_put_leb128(s, b->debug.pc2line_len);
-      dbuf_put(&s->dbuf, b->debug.pc2line_buf, b->debug.pc2line_len);
+      if (b->pc2line_compact) {
+        /* Readers of older versions expect the legacy encoding. Write the
+           table, then put its length in front of it. */
+        size_t start = s->dbuf.size;
+        uint8_t len_buf[10];
+        if (js_pc2line_transcode(b, FALSE, &s->dbuf)) {
+          LEPUS_ThrowOutOfMemory(s->ctx);
+          goto fail;
+        }
+        size_t len = s->dbuf.size - start;
+        size_t len_size = Pc2LineWriteLeb(len_buf, len) - len_buf;
+        if (dbuf_realloc(&s->dbuf, s->dbuf.size + len_size)) {
+          LEPUS_ThrowOutOfMemory(s->ctx);
+          goto fail;
+        }
+        memmove(s->dbuf.buf + start + len_size, s->dbuf.buf + start, len);
+        memcpy(s->dbuf.buf + start, len_buf, len_size);
+        s->dbuf.size += len_size;
+      } else {
+        bc_put_leb128(s, b->debug.pc2line_len);
+        dbuf_put(&s->dbuf, b->debug.pc2line_buf, b->debug.pc2line_len);
+      }
     }
   }
 
@@ -55757,8 +56223,8 @@ LEPUSValue GetFunctionCallerString(LEPUSContext *ctx,
     HandleScope block_scope{ctx, &name, HANDLE_TYPE_LEPUS_VALUE};
     if (slot.is_str) {
       name = LEPUS_NewStringLen(ctx, slot.str, slot.size);
-    } else {
-      name = LEPUS_NewStringLen(ctx, b->debug.source + slot.off, slot.size);
+    } else if (const char *text = js_caller_slot_text(b, slot)) {
+      name = LEPUS_NewStringLen(ctx, text, slot.size);
     }
     LEPUS_SetPropertyUint32(ctx, ret, slot.pc - 1, name);
   }

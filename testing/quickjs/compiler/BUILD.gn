@@ -50,6 +50,8 @@ unittest_set("quickjs_testset") {
     "test_coverage_perf.cc",
     "test_cpool_dedup.cc",
     "test_finalization_registry.cc",
+    "test_function_source.cc",
+    "test_pc2line.cc",
     "test_interrupt.cc",
     "test_lepus_ref.cc",
     "test_logical_assignment.cc",
