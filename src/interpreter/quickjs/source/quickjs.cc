@@ -2088,6 +2088,8 @@ void LEPUS_FreeRuntime(LEPUSRuntime *rt) {
   }
 #endif
 
+  js_free_backtrace_line_cache(rt);
+
   /* free coverage info — must be after GC so all bytecodes have been
      freed and free_function_bytecode has transferred ownership to each info
      node. */
@@ -7923,6 +7925,76 @@ QJS_STATIC void build_async_backtrace(LEPUSContext *ctx, const uint8_t *cur_pc,
                                       LEPUSValueConst error_obj);
 #endif
 
+/* Keeps find_line_num() results across backtraces. A line table has no index,
+   so every lookup decodes it from the start, and code that keeps throwing looks
+   up the same call sites each time. Entries do not keep their bytecode alive;
+   see js_invalidate_backtrace_line_cache(). */
+struct JSBacktraceLineCache {
+  static constexpr int kSizeBits = 9;
+  struct Entry {
+    const LEPUSFunctionBytecode *b;
+    uint32_t pc_value;
+    uint32_t generation;
+    int64_t line_num;
+  };
+  uint32_t generation; /* entries of other generations are stale */
+  Entry entries[1 << kSizeBits];
+};
+
+void js_invalidate_backtrace_line_cache(LEPUSRuntime *rt) {
+  JSBacktraceLineCache *cache = rt->backtrace_line_cache;
+  if (cache && unlikely(++cache->generation == 0)) {
+    memset(cache->entries, 0, sizeof(cache->entries));
+  }
+}
+
+void js_free_backtrace_line_cache(LEPUSRuntime *rt) {
+  system_free(rt->backtrace_line_cache);
+  rt->backtrace_line_cache = nullptr;
+}
+
+QJS_STATIC int64_t find_line_num_cached(LEPUSContext *ctx,
+                                        LEPUSFunctionBytecode *b,
+                                        uint32_t pc_value) {
+  LEPUSRuntime *rt = ctx->rt;
+  JSBacktraceLineCache *cache = rt->backtrace_line_cache;
+  if (!b->debug.pc2line_buf) return find_line_num(ctx, b, pc_value);
+  if (unlikely(!cache)) {
+    /* Not a tracked allocation: it must neither run the collector nor fail the
+       backtrace. */
+    cache = static_cast<JSBacktraceLineCache *>(system_mallocz(sizeof(*cache)));
+    if (!cache) return find_line_num(ctx, b, pc_value);
+    rt->backtrace_line_cache = cache;
+  }
+  uint32_t hash = (static_cast<uint32_t>(reinterpret_cast<uintptr_t>(b) >> 4) ^
+                   (pc_value * 0x85ebca6bu)) *
+                  0x9e3779b1u;
+  JSBacktraceLineCache::Entry *entry =
+      &cache->entries[hash >> (32 - JSBacktraceLineCache::kSizeBits)];
+  if (entry->b != b || entry->pc_value != pc_value ||
+      entry->generation != cache->generation) {
+    entry->line_num = find_line_num(ctx, b, pc_value);
+    entry->b = b;
+    entry->pc_value = pc_value;
+    entry->generation = cache->generation;
+  }
+  return entry->line_num;
+}
+
+/* Backtraces write several numbers per frame, which is too often for the
+   vsnprintf() behind dbuf_printf(). */
+QJS_STATIC void dbuf_put_colon_i32(DynBuf *s, int32_t n) {
+  char buf[12];
+  buf[0] = ':';
+  dbuf_put(s, reinterpret_cast<uint8_t *>(buf), 1 + i32toa(buf + 1, n));
+}
+
+QJS_STATIC void dbuf_put_colon_u64(DynBuf *s, uint64_t n) {
+  char buf[21];
+  buf[0] = ':';
+  dbuf_put(s, reinterpret_cast<uint8_t *>(buf), 1 + u64toa(buf + 1, n));
+}
+
 void build_backtrace_frame(LEPUSContext *ctx, LEPUSStackFrame *sf, DynBuf *dbuf,
                            const uint8_t *cur_pc, BOOL is_async,
                            BOOL is_debug_mode, LEPUSValueConst error_obj) {
@@ -7936,10 +8008,8 @@ void build_backtrace_frame(LEPUSContext *ctx, LEPUSStackFrame *sf, DynBuf *dbuf,
     str1 = "<anonymous>";
   else
     str1 = func_name_str;
-  if (is_async)
-    dbuf_printf(dbuf, "    at (async)%s", str1);
-  else
-    dbuf_printf(dbuf, "    at %s", str1);
+  dbuf_putstr(dbuf, is_async ? "    at (async)" : "    at ");
+  dbuf_putstr(dbuf, str1);
   if (!ctx->gc_enable) LEPUS_FreeCString(ctx, func_name_str);
 
   p = LEPUS_VALUE_GET_OBJ(sf->cur_func);
@@ -7947,15 +8017,18 @@ void build_backtrace_frame(LEPUSContext *ctx, LEPUSStackFrame *sf, DynBuf *dbuf,
     LEPUSFunctionBytecode *b;
     char atom_buf[ATOM_GET_STR_BUF_SIZE];
     // <Primjs begin>
-    int64_t line_num1;
+    int64_t line_num1 = -1;
     // <Primjs end>
     b = p->u.func.function_bytecode;
     if (b->has_debug) {
-      if (sf == ctx->rt->current_stack_frame) {
+      if (b->function_id != 0 && !ctx->debugger_mode) {
+        // Only the function id and pc index are printed below.
+      } else if (sf == ctx->rt->current_stack_frame) {
         if (!cur_pc) {
           line_num1 = b->debug.line_num;
         } else {
-          line_num1 = find_line_num(ctx, b, cur_pc - b->byte_code_buf - 1);
+          line_num1 =
+              find_line_num_cached(ctx, b, cur_pc - b->byte_code_buf - 1);
         }
 #ifdef ENABLE_QUICKJS_DEBUGGER
         // get exception line number
@@ -7967,11 +8040,12 @@ void build_backtrace_frame(LEPUSContext *ctx, LEPUSStackFrame *sf, DynBuf *dbuf,
         }
 #endif
       } else {
-        line_num1 = find_line_num(ctx, b, sf->cur_pc - b->byte_code_buf - 1);
+        line_num1 =
+            find_line_num_cached(ctx, b, sf->cur_pc - b->byte_code_buf - 1);
       }
-      dbuf_printf(
-          dbuf, " (%s",
-          JS_AtomGetStr(ctx, atom_buf, sizeof(atom_buf), b->debug.filename));
+      dbuf_putstr(dbuf, " (");
+      dbuf_putstr(dbuf, JS_AtomGetStr(ctx, atom_buf, sizeof(atom_buf),
+                                      b->debug.filename));
       if (b->function_id == 0 || (ctx->debugger_mode && b->debug.pc2line_buf)) {
         // output actual line and column number
         if (line_num1 != -1) {
@@ -7982,35 +8056,36 @@ void build_backtrace_frame(LEPUSContext *ctx, LEPUSStackFrame *sf, DynBuf *dbuf,
                 line_num1 & (((uint64_t)1 << LINE_NUMBER_BITS_COUNT) - 1);
             uint64_t column =
                 ((line_num1 ^ ((uint64_t)1 << 62)) >> LINE_NUMBER_BITS_COUNT);
-            dbuf_printf(dbuf, ":%d:%" PRIu64, line, column);
+            dbuf_put_colon_i32(dbuf, line);
+            dbuf_put_colon_u64(dbuf, column);
           } else if (type == 0) {
             int line =
                 line_num1 & (((uint64_t)1 << OLD_LINE_NUMBER_BITS_COUNT) - 1);
             int column = line_num1 >> OLD_LINE_NUMBER_BITS_COUNT;
-            dbuf_printf(dbuf, ":%d:%d", line, column);
+            dbuf_put_colon_i32(dbuf, line);
+            dbuf_put_colon_i32(dbuf, column);
           } else {
-            dbuf_printf(dbuf, ":-1:-1");
+            dbuf_putstr(dbuf, ":-1:-1");
           }
           // <Primjs end>
         } else {
-          dbuf_printf(dbuf, ":-1:-1");
+          dbuf_putstr(dbuf, ":-1:-1");
         }
       } else {
         // output function id and pc index for lynx redbox
         // To be consistent with lepus, delete '()'
-        dbuf_printf(dbuf, ":%" PRIu32, b->function_id - 1);
+        dbuf_put_colon_u64(dbuf, b->function_id - 1);
         if (sf == ctx->rt->current_stack_frame) {
-          dbuf_printf(dbuf, ":%" PRIu32,
-                      (uint32_t)(cur_pc - b->byte_code_buf - 1));
+          dbuf_put_colon_u64(dbuf, (uint32_t)(cur_pc - b->byte_code_buf - 1));
         } else {
-          dbuf_printf(dbuf, ":%" PRIu32,
-                      (uint32_t)(sf->cur_pc - b->byte_code_buf - 1));
+          dbuf_put_colon_u64(dbuf,
+                             (uint32_t)(sf->cur_pc - b->byte_code_buf - 1));
         }
       }
       dbuf_putc(dbuf, ')');
     }
   } else {
-    dbuf_printf(dbuf, " (native)");
+    dbuf_putstr(dbuf, " (native)");
   }
   dbuf_putc(dbuf, '\n');
 }
@@ -32235,6 +32310,7 @@ QJS_STATIC void free_function_bytecode(LEPUSRuntime *rt,
                JS_AtomGetStrRT(rt, buf, sizeof(buf), b->func_name));
     }
 #endif
+  js_invalidate_backtrace_line_cache(rt);
   free_bytecode_atoms(rt, b->byte_code_buf, b->byte_code_len, TRUE);
 
   if (b->vardefs) {

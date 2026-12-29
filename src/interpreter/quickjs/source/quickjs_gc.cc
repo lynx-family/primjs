@@ -1054,6 +1054,7 @@ void JS_FreeRuntime_GC(LEPUSRuntime *rt) {
   js_profile_remove_runtime(rt);
 #endif
   rt->ros_->ReleaseAllPageGroups();
+  js_free_backtrace_line_cache(rt);
 
   // free trace_gc data
   if (rt->ptr_handles) {
@@ -1125,6 +1126,7 @@ void JS_FreeRuntimeForEffect(LEPUSRuntime *rt) {
   rt->atom_hash = NULL;
   rt->shape_hash = NULL;
   init_list_head(&rt->coverage_list);
+  js_free_backtrace_line_cache(rt);
 
   // free trace_gc data
   if (rt->global_handles_) {
