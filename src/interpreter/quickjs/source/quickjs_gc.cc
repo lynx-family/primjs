@@ -10918,8 +10918,10 @@ int js_parse_destructing_element_GC(JSParseState *s, int tok, int is_arg,
           emit_atom(s, prop_name);
           emit_op(s, OP_swap);
         }
-        if (!tok || tok == TOK_VAR) {
-          /* generate reference */
+        if (!tok || (tok == TOK_VAR &&
+                     has_with_scope(s->cur_func, s->cur_func->scope_level))) {
+          /* Generate a reference. A 'var' binding only needs one inside a
+             'with' statement, whose object can have the property. */
           /* source -- source source */
           emit_op(s, OP_dup);
           emit_op(s, OP_scope_get_var);

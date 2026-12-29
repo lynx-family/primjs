@@ -155,6 +155,10 @@ class GCTracer {
   void StopCmsGC();
 
   bool TryTriggerConcurrentPhases();
+  // Like TryTriggerConcurrentPhases(), but for an allocation that free pages
+  // can still serve. Marking that only starts once they are used up has to grow
+  // the heap, until no headroom is left to mark concurrently at all.
+  bool TryTriggerEarlyConcurrentMarking();
   bool TriggerConcurrentMarking();
   bool HasLowAllocationRate();
 

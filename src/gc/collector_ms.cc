@@ -671,7 +671,12 @@ void MarkSweepCollector::ConcurrentMarkPhase(size_t alloc_size) {
   ConMarkPrologue(threadCount);
   visitor->doParallelScan = true;
 
+  // Collecting the roots also runs queued tasks on this thread. A mark task
+  // queued by the root scan would make this pause trace the heap that is meant
+  // to be traced concurrently. ConcurrentMark() posts the first mark tasks.
+  marking.SetDeferMarkTasks(true);
   ParallelCollectRoots(false);
+  marking.SetDeferMarkTasks(false);
   visitor->doParallelScan = false;
 
   // `SetNotifyFunc` should init before ConcurrentMark, and after any threadpool
