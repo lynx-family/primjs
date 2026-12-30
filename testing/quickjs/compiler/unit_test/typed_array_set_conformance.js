@@ -241,10 +241,20 @@ for (const N of numberCtors) {
     assertThrows(TypeError, () => new B(new N(0)), B.name + " from " + N.name);
     assertThrows(TypeError, () => new N(new B(2)),
                  N.name + " from non-empty " + B.name);
+    assertThrows(TypeError, () => new N(1).set(new B(0)),
+                 N.name + ".set empty " + B.name);
+    assertThrows(TypeError, () => new B(1).set(new N(0)),
+                 B.name + ".set empty " + N.name);
   }
 }
 assertSame(new BigInt64Array(new BigUint64Array(0)).length, 0,
            "BigInt to BigInt");
 assertSame(new Int8Array(new Float64Array(0)).length, 0, "Number to Number");
+assertSame(new BigInt64Array(1).set(new BigUint64Array(0)), undefined,
+           "set BigInt to BigInt");
+assertSame(new Int8Array(1).set(new Float64Array(0)), undefined,
+           "set Number to Number");
+assertThrows(RangeError, () => new Uint8Array(1).set(new BigInt64Array(0), 2),
+             "set checks bounds before content type");
 
 print("typed_array_set_conformance passed");
