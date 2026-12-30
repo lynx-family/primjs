@@ -37811,8 +37811,7 @@ QJS_STATIC LEPUSValue js_array_from(LEPUSContext *ctx, LEPUSValueConst this_val,
   // from(items, mapfn = void 0, this_arg = void 0)
   LEPUSValueConst items = argv[0], mapfn, this_arg;
   LEPUSValueConst args[2];
-  LEPUSValue stack[2];
-  LEPUSValue iter, r, v, v2, arrayLike;
+  LEPUSValue iter, r, v, v2, arrayLike, next_method, enum_obj;
   int64_t k, len;
   int done, mapping;
 
@@ -37821,8 +37820,9 @@ QJS_STATIC LEPUSValue js_array_from(LEPUSContext *ctx, LEPUSValueConst this_val,
   this_arg = LEPUS_UNDEFINED;
   r = LEPUS_UNDEFINED;
   arrayLike = LEPUS_UNDEFINED;
-  stack[0] = LEPUS_UNDEFINED;
-  stack[1] = LEPUS_UNDEFINED;
+  iter = LEPUS_UNDEFINED;
+  enum_obj = LEPUS_UNDEFINED;
+  next_method = LEPUS_UNDEFINED;
 
   if (argc > 1) {
     mapfn = argv[1];
@@ -37838,18 +37838,24 @@ QJS_STATIC LEPUSValue js_array_from(LEPUSContext *ctx, LEPUSValueConst this_val,
   iter =
       JS_GetPropertyInternal_RC(ctx, items, JS_ATOM_Symbol_iterator, items, 0);
   if (LEPUS_IsException(iter)) goto exception;
-  if (!LEPUS_IsUndefined(iter)) {
-    LEPUS_FreeValue(ctx, iter);
+  if (!LEPUS_IsUndefined(iter) && !LEPUS_IsNull(iter)) {
+    if (!LEPUS_IsFunction(ctx, iter)) {
+      LEPUS_ThrowTypeError(ctx, "value is not iterable");
+      goto exception;
+    }
     if (LEPUS_IsConstructor(ctx, this_val))
       r = LEPUS_CallConstructor(ctx, this_val, 0, NULL);
     else
       r = LEPUS_NewArray(ctx);
     if (LEPUS_IsException(r)) goto exception;
-    stack[0] = LEPUS_DupValue(ctx, items);
-    if (js_for_of_start(ctx, &stack[1], FALSE)) goto exception;
+    enum_obj = JS_GetIterator2(ctx, items, iter);
+    if (LEPUS_IsException(enum_obj)) goto exception;
+    next_method =
+        JS_GetPropertyInternal_RC(ctx, enum_obj, JS_ATOM_next, enum_obj, 0);
+    if (LEPUS_IsException(next_method)) goto exception;
     for (k = 0;; k++) {
-      v = JS_IteratorNext(ctx, stack[0], stack[1], 0, NULL, &done);
-      if (LEPUS_IsException(v)) goto exception_close;
+      v = JS_IteratorNext(ctx, enum_obj, next_method, 0, NULL, &done);
+      if (LEPUS_IsException(v)) goto exception;
       if (done) break;
       if (mapping) {
         args[0] = v;
@@ -37898,14 +37904,15 @@ QJS_STATIC LEPUSValue js_array_from(LEPUSContext *ctx, LEPUSValueConst this_val,
   goto done;
 
 exception_close:
-  if (!LEPUS_IsUndefined(stack[0])) JS_IteratorClose(ctx, stack[0], TRUE);
+  JS_IteratorClose(ctx, enum_obj, TRUE);
 exception:
   LEPUS_FreeValue(ctx, r);
   r = LEPUS_EXCEPTION;
 done:
   LEPUS_FreeValue(ctx, arrayLike);
-  LEPUS_FreeValue(ctx, stack[0]);
-  LEPUS_FreeValue(ctx, stack[1]);
+  LEPUS_FreeValue(ctx, iter);
+  LEPUS_FreeValue(ctx, enum_obj);
+  LEPUS_FreeValue(ctx, next_method);
   return r;
 }
 
@@ -52923,24 +52930,26 @@ QJS_STATIC LEPUSValue js_typed_array___speciesCreate(LEPUSContext *ctx,
   return ret;
 }
 
+QJS_STATIC LEPUSValue js_array_from_iterator(LEPUSContext *ctx, uint32_t *plen,
+                                             LEPUSValueConst obj,
+                                             LEPUSValueConst method);
+
 QJS_STATIC LEPUSValue js_typed_array_from(LEPUSContext *ctx,
                                           LEPUSValueConst this_val, int argc,
                                           LEPUSValueConst *argv) {
   // from(items, mapfn = void 0, this_arg = void 0)
   LEPUSValueConst items = argv[0], mapfn, this_arg;
   LEPUSValueConst args[2];
-  LEPUSValue stack[2];
   LEPUSValue iter, arr, r, v, v2;
   int64_t k, len;
-  int done, mapping;
+  int mapping;
 
   mapping = FALSE;
   mapfn = LEPUS_UNDEFINED;
   this_arg = LEPUS_UNDEFINED;
   r = LEPUS_UNDEFINED;
   arr = LEPUS_UNDEFINED;
-  stack[0] = LEPUS_UNDEFINED;
-  stack[1] = LEPUS_UNDEFINED;
+  iter = LEPUS_UNDEFINED;
 
   if (argc > 1) {
     mapfn = argv[1];
@@ -52953,25 +52962,20 @@ QJS_STATIC LEPUSValue js_typed_array_from(LEPUSContext *ctx,
   iter =
       JS_GetPropertyInternal_RC(ctx, items, JS_ATOM_Symbol_iterator, items, 0);
   if (LEPUS_IsException(iter)) goto exception;
-  if (!LEPUS_IsUndefined(iter)) {
-    LEPUS_FreeValue(ctx, iter);
-    arr = LEPUS_NewArray(ctx);
-    if (LEPUS_IsException(arr)) goto exception;
-    stack[0] = LEPUS_DupValue(ctx, items);
-    if (js_for_of_start(ctx, &stack[1], FALSE)) goto exception;
-    for (k = 0;; k++) {
-      v = JS_IteratorNext(ctx, stack[0], stack[1], 0, NULL, &done);
-      if (LEPUS_IsException(v)) goto exception_close;
-      if (done) break;
-      if (JS_DefinePropertyValueInt64(ctx, arr, k, v,
-                                      LEPUS_PROP_C_W_E | LEPUS_PROP_THROW) < 0)
-        goto exception_close;
+  if (!LEPUS_IsUndefined(iter) && !LEPUS_IsNull(iter)) {
+    uint32_t len1;
+    if (!LEPUS_IsFunction(ctx, iter)) {
+      LEPUS_ThrowTypeError(ctx, "value is not iterable");
+      goto exception;
     }
+    arr = js_array_from_iterator(ctx, &len1, items, iter);
+    if (LEPUS_IsException(arr)) goto exception;
+    len = len1;
   } else {
     arr = LEPUS_ToObject(ctx, items);
     if (LEPUS_IsException(arr)) goto exception;
+    if (js_get_length64(ctx, &len, arr) < 0) goto exception;
   }
-  if (js_get_length64(ctx, &len, arr) < 0) goto exception;
   v = LEPUS_NewInt64(ctx, len);
   args[0] = v;
   r = js_typed_array_create(ctx, this_val, 1, args);
@@ -52992,15 +52996,12 @@ QJS_STATIC LEPUSValue js_typed_array_from(LEPUSContext *ctx,
   }
   goto done;
 
-exception_close:
-  if (!LEPUS_IsUndefined(stack[0])) JS_IteratorClose(ctx, stack[0], TRUE);
 exception:
   LEPUS_FreeValue(ctx, r);
   r = LEPUS_EXCEPTION;
 done:
   LEPUS_FreeValue(ctx, arr);
-  LEPUS_FreeValue(ctx, stack[0]);
-  LEPUS_FreeValue(ctx, stack[1]);
+  LEPUS_FreeValue(ctx, iter);
   return r;
 }
 

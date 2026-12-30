@@ -16317,10 +16317,11 @@ static LEPUSValue js_array_from(LEPUSContext *ctx, LEPUSValueConst this_val,
   HandleScope func_scope(ctx, &items, HANDLE_TYPE_LEPUS_VALUE);
   LEPUSValueConst args[2];
   func_scope.PushLEPUSValueArrayHandle(args, 2);
-  LEPUSValue stack[2];
-  func_scope.PushLEPUSValueArrayHandle(stack, 2);
+  LEPUSValue enum_obj = LEPUS_UNDEFINED, next_method = LEPUS_UNDEFINED;
   LEPUSValue iter = LEPUS_UNDEFINED, r, v = LEPUS_UNDEFINED,
              v2 = LEPUS_UNDEFINED, arrayLike;
+  func_scope.PushHandle(&enum_obj, HANDLE_TYPE_LEPUS_VALUE);
+  func_scope.PushHandle(&next_method, HANDLE_TYPE_LEPUS_VALUE);
   func_scope.PushHandle(&iter, HANDLE_TYPE_LEPUS_VALUE);
   func_scope.PushHandle(&v, HANDLE_TYPE_LEPUS_VALUE);
   func_scope.PushHandle(&v2, HANDLE_TYPE_LEPUS_VALUE);
@@ -16351,17 +16352,24 @@ static LEPUSValue js_array_from(LEPUSContext *ctx, LEPUSValueConst this_val,
   iter =
       JS_GetPropertyInternal_GC(ctx, items, JS_ATOM_Symbol_iterator, items, 0);
   if (LEPUS_IsException(iter)) goto exception;
-  if (!LEPUS_IsUndefined(iter)) {
+  if (!LEPUS_IsUndefined(iter) && !LEPUS_IsNull(iter)) {
+    if (!LEPUS_IsFunction(ctx, iter)) {
+      LEPUS_ThrowTypeError(ctx, "value is not iterable");
+      goto exception;
+    }
     if (LEPUS_IsConstructor(ctx, this_val))
       r = JS_CallConstructor_GC(ctx, this_val, 0, NULL);
     else
       r = JS_NewArray_GC(ctx);
     if (LEPUS_IsException(r)) goto exception;
-    stack[0] = items;
-    if (js_for_of_start_gc(ctx, &stack[1], FALSE)) goto exception;
+    enum_obj = JS_GetIterator2(ctx, items, iter);
+    if (LEPUS_IsException(enum_obj)) goto exception;
+    next_method =
+        JS_GetPropertyInternal_GC(ctx, enum_obj, JS_ATOM_next, enum_obj, 0);
+    if (LEPUS_IsException(next_method)) goto exception;
     for (k = 0;; k++) {
-      v = JS_IteratorNext(ctx, stack[0], stack[1], 0, NULL, &done);
-      if (LEPUS_IsException(v)) goto exception_close;
+      v = JS_IteratorNext(ctx, enum_obj, next_method, 0, NULL, &done);
+      if (LEPUS_IsException(v)) goto exception;
       if (done) break;
       if (mapping) {
         args[0] = v;
@@ -16407,7 +16415,7 @@ static LEPUSValue js_array_from(LEPUSContext *ctx, LEPUSValueConst this_val,
   goto done;
 
 exception_close:
-  if (!LEPUS_IsUndefined(stack[0])) JS_IteratorClose(ctx, stack[0], TRUE);
+  JS_IteratorClose(ctx, enum_obj, TRUE);
 exception:
   r = LEPUS_EXCEPTION;
 done:
@@ -28159,6 +28167,10 @@ QJS_STATIC LEPUSValue js_typed_array___speciesCreate(LEPUSContext *ctx,
   return ret;
 }
 
+static LEPUSValue js_array_from_iterator(LEPUSContext *ctx, uint32_t *plen,
+                                         LEPUSValueConst obj,
+                                         LEPUSValueConst method);
+
 static LEPUSValue js_typed_array_from(LEPUSContext *ctx,
                                       LEPUSValueConst this_val, int argc,
                                       LEPUSValueConst *argv) {
@@ -28167,7 +28179,6 @@ static LEPUSValue js_typed_array_from(LEPUSContext *ctx,
   HandleScope func_scope(ctx, &items, HANDLE_TYPE_LEPUS_VALUE);
   LEPUSValueConst args[2];
   func_scope.PushLEPUSValueArrayHandle(args, 2);
-  LEPUSValue stack[2];
   LEPUSValue iter = LEPUS_UNDEFINED, arr = LEPUS_UNDEFINED;
   LEPUSValue r = LEPUS_UNDEFINED, v = LEPUS_UNDEFINED, v2 = LEPUS_UNDEFINED;
   func_scope.PushHandle(&iter, HANDLE_TYPE_LEPUS_VALUE);
@@ -28176,7 +28187,7 @@ static LEPUSValue js_typed_array_from(LEPUSContext *ctx,
   func_scope.PushHandle(&v, HANDLE_TYPE_LEPUS_VALUE);
   func_scope.PushHandle(&v2, HANDLE_TYPE_LEPUS_VALUE);
   int64_t k, len;
-  int done, mapping;
+  int mapping;
 
   mapping = FALSE;
   mapfn = LEPUS_UNDEFINED;
@@ -28185,7 +28196,6 @@ static LEPUSValue js_typed_array_from(LEPUSContext *ctx,
   func_scope.PushHandle(&this_arg, HANDLE_TYPE_LEPUS_VALUE);
   r = LEPUS_UNDEFINED;
   arr = LEPUS_UNDEFINED;
-  func_scope.PushLEPUSValueArrayHandle(stack, 2);
 
   if (argc > 1) {
     mapfn = argv[1];
@@ -28198,24 +28208,20 @@ static LEPUSValue js_typed_array_from(LEPUSContext *ctx,
   iter =
       JS_GetPropertyInternal_GC(ctx, items, JS_ATOM_Symbol_iterator, items, 0);
   if (LEPUS_IsException(iter)) goto exception;
-  if (!LEPUS_IsUndefined(iter)) {
-    arr = JS_NewArray_GC(ctx);
-    if (LEPUS_IsException(arr)) goto exception;
-    stack[0] = items;
-    if (js_for_of_start_gc(ctx, &stack[1], FALSE)) goto exception;
-    for (k = 0;; k++) {
-      v = JS_IteratorNext(ctx, stack[0], stack[1], 0, NULL, &done);
-      if (LEPUS_IsException(v)) goto exception_close;
-      if (done) break;
-      if (JS_DefinePropertyValueInt64_GC(
-              ctx, arr, k, v, LEPUS_PROP_C_W_E | LEPUS_PROP_THROW) < 0)
-        goto exception_close;
+  if (!LEPUS_IsUndefined(iter) && !LEPUS_IsNull(iter)) {
+    uint32_t len1;
+    if (!LEPUS_IsFunction(ctx, iter)) {
+      LEPUS_ThrowTypeError(ctx, "value is not iterable");
+      goto exception;
     }
+    arr = js_array_from_iterator(ctx, &len1, items, iter);
+    if (LEPUS_IsException(arr)) goto exception;
+    len = len1;
   } else {
     arr = JS_ToObject_GC(ctx, items);
     if (LEPUS_IsException(arr)) goto exception;
+    if (js_get_length64(ctx, &len, arr) < 0) goto exception;
   }
-  if (js_get_length64(ctx, &len, arr) < 0) goto exception;
   v = JS_NewInt64_GC(ctx, len);
   args[0] = v;
   r = js_typed_array_create(ctx, this_val, 1, args);
@@ -28234,8 +28240,6 @@ static LEPUSValue js_typed_array_from(LEPUSContext *ctx,
   }
   goto done;
 
-exception_close:
-  if (!LEPUS_IsUndefined(stack[0])) JS_IteratorClose(ctx, stack[0], TRUE);
 exception:
   r = LEPUS_EXCEPTION;
 done:

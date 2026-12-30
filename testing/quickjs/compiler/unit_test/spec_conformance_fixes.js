@@ -157,6 +157,34 @@ check("sort string", errorName(() => Array.prototype.sort.call("aa")),
         [false, 3, false, 2]);
 })();
 
+// Array.from and TypedArray.from read @@iterator once and reuse the method.
+for (const C of [Array, Uint8Array]) {
+  const source = { 0: 65, 1: 66, length: 2, [Symbol.iterator]: null };
+  check(C.name + ".from null iterator", [...C.from(source)], [65, 66]);
+  source[Symbol.iterator] = false;
+  check(C.name + ".from non-callable iterator",
+        errorName(() => C.from(source)), "TypeError");
+
+  let reads = 0;
+  const iterable = {
+    get [Symbol.iterator]() {
+      const value = ++reads;
+      return function* () { yield value; };
+    },
+  };
+  check(C.name + ".from iterator lookup", [[...C.from(iterable)], reads],
+        [[1], 1]);
+
+  let closed = 0;
+  const broken = {
+    [Symbol.iterator]() { return this; },
+    next() { throw new RangeError(); },
+    return() { closed++; return {}; },
+  };
+  check(C.name + ".from next error", [errorName(() => C.from(broken)), closed],
+        ["RangeError", 0]);
+}
+
 // Spread reads @@iterator once.
 (() => {
   let count = 0;
