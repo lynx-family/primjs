@@ -323,7 +323,8 @@ class TryCatch : public v8::TryCatch {
       : v8::TryCatch(env->ctx->isolate), _env(env) {}
 
   ~TryCatch() {
-    if (HasCaught()) {
+    // Execution termination has no JavaScript exception value to report.
+    if (HasCaught() && !HasTerminated()) {
       _env->ctx->last_exception.Reset(_env->ctx->isolate, Exception());
     }
   }
