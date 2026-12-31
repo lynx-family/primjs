@@ -40,8 +40,9 @@ class QJSWasmMemory : public QJSWasmWrapperBase {
 
   wasm_memory_t* memory() const { return memory_; }
   uint32_t maximum() const { return maximum_; }
+  // Requires a live memory().
   size_t pages() const {
-    return memory_ ? (wasm_memory_data_size(memory_) / kWasmPageSize) : 0;
+    return wasm_memory_data_size(memory_) / kWasmPageSize;
   }
   LEPUSValue js_object() const { return js_obj_; }
 
@@ -53,6 +54,8 @@ class QJSWasmMemory : public QJSWasmWrapperBase {
                                     wasm_memory_t* memory, uint32_t maximum);
   static void DetachMemory(QJSWasmWrapperBase* base, LEPUSRuntime* rt,
                            bool destroy_self);
+  // Stores `buffer`, or undefined, and returns the previous one.
+  LEPUSValue SwapBuffer(LEPUSValue buffer);
   static LEPUSValue GetBufferCallback(LEPUSContext* ctx,
                                       LEPUSValueConst this_val);
   static LEPUSValue GrowCallback(LEPUSContext* ctx, LEPUSValueConst this_val,

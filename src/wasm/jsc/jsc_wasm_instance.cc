@@ -5,7 +5,6 @@
 #include "jsc/jsc_wasm_instance.h"
 
 #include <cstdlib>
-#include <cstring>
 
 #include "common/messages.h"
 #include "common/wasm_utils.h"
@@ -23,19 +22,10 @@ namespace primjs::jsc {
 namespace {
 constexpr const char* kInstanceCode = "WebAssembly.Instance()";
 
-JSValueRef GetJSCPropertyByWasmName(JSContextRef ctx, JSObjectRef obj,
-                                    const wasm_name_t* name,
-                                    JSValueRef* exception) {
-  char inline_buf[128];
-  char* cname = PrepareWasmCName(name, inline_buf);
-  if (wasm_unlikely(!cname)) {
-    ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                     ErrorMessages::kMemoryAllocFailed_1001, exception);
-    return nullptr;
-  }
-  JSValueRef v = JSObjectGetProperty(ctx, obj, JSString(cname), exception);
-  if (cname != inline_buf) std::free(cname);
-  return v;
+JSObjectRef ThrowReleased(JSContextRef ctx, JSValueRef* exception) {
+  return ThrowIfException(
+      ctx, ErrorTypes::kTypeError, kInstanceCode,
+      "WebAssembly context was released during instantiation", exception);
 }
 
 struct JSCImportScratch {
@@ -98,197 +88,155 @@ WASM_MINSIZE_HOT bool BindJSCImports(JSContextRef ctx, JSCEnv* env,
                                      JSCImportScratch* scratch,
                                      JSValueRef* exception) {
   if (!import_obj) {
-    ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
+    ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError, kInstanceCode,
                      "Imports argument must be present and must be an object",
-                     exception);
+                     exception, env);
     return false;
   }
 
   for (size_t i = 0; i < import_types->size; ++i) {
     const wasm_importtype_t* imp = import_types->data[i];
     const wasm_externtype_t* ity = wasm_importtype_type(imp);
-    if (wasm_unlikely(!ity)) return false;
 
-    JSValueRef mod_val = GetJSCPropertyByWasmName(
-        ctx, import_obj, wasm_importtype_module(imp), exception);
-    if ((exception && *exception) || !mod_val) return false;
-    if (wasm_unlikely(!call_owner || call_owner->active_jsc_env() != env)) {
-      ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
-                       "WebAssembly context was released during instantiation",
-                       exception);
+    // Import getters can release the context, which invalidates `import_types`
+    // and `env`.
+    const JSString field(*wasm_importtype_name(imp));
+    JSValueRef mod_val = JSObjectGetProperty(
+        ctx, import_obj, JSString(*wasm_importtype_module(imp)), exception);
+    if (wasm_unlikely(JSCEnv::Active(call_owner) != env)) {
+      if (!*exception) ThrowReleased(ctx, exception);
       return false;
     }
+    if (*exception) return false;
     if (!JSValueIsObject(ctx, mod_val)) {
-      ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
-                       "import module must be an object", exception);
+      ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError, kInstanceCode,
+                       "import module must be an object", exception, env);
       return false;
     }
-    JSObjectRef mod_obj = JSValueToObject(ctx, mod_val, exception);
-    if ((exception && *exception) || !mod_obj) return false;
-
-    JSValueRef target = GetJSCPropertyByWasmName(
-        ctx, mod_obj, wasm_importtype_name(imp), exception);
-    if ((exception && *exception) || !target) return false;
-    if (wasm_unlikely(!call_owner || call_owner->active_jsc_env() != env)) {
-      ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
-                       "WebAssembly context was released during instantiation",
-                       exception);
+    JSValueRef target = JSObjectGetProperty(
+        ctx, JSValueToObject(ctx, mod_val, nullptr), field, exception);
+    if (wasm_unlikely(JSCEnv::Active(call_owner) != env)) {
+      if (!*exception) ThrowReleased(ctx, exception);
       return false;
     }
+    if (*exception) return false;
+    JSObjectRef target_obj = JSValueIsObject(ctx, target)
+                                 ? JSValueToObject(ctx, target, nullptr)
+                                 : nullptr;
 
+    const char* reason = nullptr;
     switch (wasm_externtype_kind(ity)) {
       case WASM_EXTERN_FUNC: {
         const wasm_functype_t* expected_ft =
             wasm_externtype_as_functype_const(ity);
-        if (wasm_unlikely(!expected_ft)) return false;
-        if (!JSValueIsObject(ctx, target)) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "function import requires a callable", exception);
-          return false;
+        if (!target_obj || !JSObjectIsFunction(ctx, target_obj)) {
+          reason = "function import requires a callable";
+          break;
         }
-        JSObjectRef fn_obj = JSValueToObject(ctx, target, nullptr);
-        if (!fn_obj || !JSObjectIsFunction(ctx, fn_obj)) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "function import requires a callable", exception);
-          return false;
-        }
-        scratch->PinTemp(fn_obj);
-        if (JSCWasmFunction::IsWasmFunction(ctx, fn_obj)) {
+        scratch->PinTemp(target_obj);
+        if (JSCWasmFunction::IsWasmFunction(ctx, target_obj)) {
           auto* exported =
-              static_cast<JSCWasmFunction*>(JSObjectGetPrivate(fn_obj));
+              static_cast<JSCWasmFunction*>(JSObjectGetPrivate(target_obj));
           if (!exported || exported->store_owner() != env->store_owner()) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "function import uses a different runtime",
-                             exception);
-            return false;
+            reason = "function import uses a different runtime";
+          } else if (!exported->EnsureSignature() ||
+                     !exported->signature().Matches(expected_ft)) {
+            reason = "imported function does not match the expected type";
+          } else {
+            if (!exported->keep_set().empty() ||
+                exported->signature().has_ref_type()) {
+              scratch->imported_funcs[scratch->n_imported_funcs++] = exported;
+            }
+            scratch->externs[i] = wasm_func_as_extern(exported->function());
           }
-          if (!exported->EnsureSignature() ||
-              !exported->signature().Matches(expected_ft)) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "imported function does not match expected type",
-                             exception);
-            return false;
-          }
-          if (!exported->keep_set().empty() ||
-              exported->signature().has_ref_type()) {
-            scratch->imported_funcs[scratch->n_imported_funcs++] = exported;
-          }
-          scratch->externs[i] = wasm_func_as_extern(exported->function());
         } else {
-          scratch->keep_items[scratch->n_keep_items++] = fn_obj;
+          scratch->keep_items[scratch->n_keep_items++] = target_obj;
           wasm_func_t* bridge =
-              JSCWasmFunction::CreateImportBridge(env, fn_obj, expected_ft);
+              JSCWasmFunction::CreateImportBridge(env, target_obj, expected_ft);
           if (wasm_unlikely(!bridge)) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "Unable to create host function import",
-                             exception);
-            return false;
+            reason = "Unable to create host function import";
+          } else {
+            scratch->bridges[scratch->n_bridges++] = bridge;
+            scratch->externs[i] = wasm_func_as_extern(bridge);
           }
-          scratch->bridges[scratch->n_bridges++] = bridge;
-          scratch->externs[i] = wasm_func_as_extern(bridge);
         }
         break;
       }
       case WASM_EXTERN_TABLE: {
-        const wasm_tabletype_t* expected_tt =
-            wasm_externtype_as_tabletype_const(ity);
         if (!JSCWasmTable::IsJSCWasmTable(ctx, target)) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "table import requires a WebAssembly.Table",
-                           exception);
-          return false;
+          reason = "table import requires a WebAssembly.Table";
+          break;
         }
-        JSObjectRef tbl_obj = JSValueToObject(ctx, target, nullptr);
-        auto* tbl = static_cast<JSCWasmTable*>(JSObjectGetPrivate(tbl_obj));
-        if (!tbl || tbl->store_owner() != env->store_owner()) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "table import uses a different runtime", exception);
-          return false;
+        auto* tbl = static_cast<JSCWasmTable*>(JSObjectGetPrivate(target_obj));
+        if (tbl->store_owner() != env->store_owner()) {
+          reason = "table import uses a different runtime";
+        } else if (!LimitsMatch(wasm_tabletype_limits(
+                                    wasm_externtype_as_tabletype_const(ity)),
+                                tbl->size(), tbl->maximum())) {
+          reason = "table import limits do not match";
+        } else {
+          scratch->PinTemp(target_obj);
+          scratch->imported_tables[scratch->n_tables++] = tbl;
+          scratch->externs[i] = wasm_table_as_extern(tbl->table());
         }
-        if (!LimitsMatch(wasm_tabletype_limits(expected_tt), tbl->size(),
-                         tbl->maximum())) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "table import limits do not match", exception);
-          return false;
-        }
-        scratch->PinTemp(tbl_obj);
-        scratch->imported_tables[scratch->n_tables++] = tbl;
-        scratch->externs[i] = wasm_table_as_extern(tbl->table());
         break;
       }
       case WASM_EXTERN_MEMORY: {
-        const wasm_memorytype_t* expected_mt =
-            wasm_externtype_as_memorytype_const(ity);
         if (!JSCWasmMemory::IsJSCWasmMemory(ctx, target)) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "memory import requires a WebAssembly.Memory",
-                           exception);
-          return false;
+          reason = "memory import requires a WebAssembly.Memory";
+          break;
         }
-        JSObjectRef mem_obj = JSValueToObject(ctx, target, nullptr);
-        auto* mem = static_cast<JSCWasmMemory*>(JSObjectGetPrivate(mem_obj));
-        if (!mem || mem->store_owner() != env->store_owner()) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "memory import uses a different runtime", exception);
-          return false;
+        auto* mem = static_cast<JSCWasmMemory*>(JSObjectGetPrivate(target_obj));
+        if (mem->store_owner() != env->store_owner()) {
+          reason = "memory import uses a different runtime";
+        } else if (!LimitsMatch(wasm_memorytype_limits(
+                                    wasm_externtype_as_memorytype_const(ity)),
+                                static_cast<uint32_t>(mem->pages()),
+                                mem->maximum())) {
+          reason = "memory import limits do not match";
+        } else {
+          scratch->PinTemp(target_obj);
+          scratch->externs[i] = wasm_memory_as_extern(mem->memory());
         }
-        if (!LimitsMatch(wasm_memorytype_limits(expected_mt),
-                         static_cast<uint32_t>(mem->pages()), mem->maximum())) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "memory import limits do not match", exception);
-          return false;
-        }
-        scratch->PinTemp(mem_obj);
-        scratch->externs[i] = wasm_memory_as_extern(mem->memory());
         break;
       }
       case WASM_EXTERN_GLOBAL: {
         const wasm_globaltype_t* expected_gt =
             wasm_externtype_as_globaltype_const(ity);
-        if (wasm_unlikely(!expected_gt)) return false;
-        if (wasm_globaltype_mutability(expected_gt) != WASM_CONST) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "mutable global import is unsupported", exception);
-          return false;
-        }
         wasm_val_t val = WASM_INIT_VAL;
         val.kind = wasm_valtype_kind(wasm_globaltype_content(expected_gt));
-        if (val.kind == WASM_I64) {
-          if (!env->IsBigInt(target)) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "i64 global import requires a BigInt", exception);
-            return false;
-          }
-        } else if (val.kind == WASM_I32 || val.kind == WASM_F32 ||
-                   val.kind == WASM_F64) {
-          if (!JSValueIsNumber(ctx, target)) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "numeric global import requires a Number",
-                             exception);
-            return false;
-          }
+        if (wasm_globaltype_mutability(expected_gt) != WASM_CONST) {
+          reason = "mutable global import is unsupported";
+        } else if (wasm_valkind_is_ref(val.kind)) {
+          reason = "global import value type is unsupported";
+        } else if (val.kind == WASM_I64 ? !JSCEnv::IsBigInt(ctx, target)
+                                        : !JSValueIsNumber(ctx, target)) {
+          reason = val.kind == WASM_I64
+                       ? "i64 global import requires a BigInt"
+                       : "numeric global import requires a Number";
         } else {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "global import value type is unsupported",
-                           exception);
-          return false;
+          if (!env->ToWasmValue(target, val.kind, &val, exception)) {
+            return false;
+          }
+          wasm_global_t* g =
+              wasm_global_new(env->wasm_store(), expected_gt, &val);
+          if (wasm_unlikely(!g)) {
+            reason = "Unable to allocate global import";
+          } else {
+            scratch->globals[scratch->n_globals++] = g;
+            scratch->externs[i] = wasm_global_as_extern(g);
+          }
         }
-        if (!env->ToWasmValue(target, val.kind, &val, exception)) {
-          return false;
-        }
-        wasm_global_t* g =
-            wasm_global_new(env->wasm_store(), expected_gt, &val);
-        if (wasm_unlikely(!g)) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "Unable to allocate global import", exception);
-          return false;
-        }
-        scratch->globals[scratch->n_globals++] = g;
-        scratch->externs[i] = wasm_global_as_extern(g);
         break;
       }
       default:
-        return false;
+        reason = "Unsupported import kind";
+        break;
+    }
+    if (reason) {
+      ThrowIfException(ctx, ErrorTypes::kLinkError, kInstanceCode, reason,
+                       exception, env);
+      return false;
     }
   }
   return true;
@@ -344,15 +292,10 @@ WASM_MINSIZE_HOT bool PopulateJSCExports(
     JSValueProtect(ctx, keep_node_guard.node);
   }
 
-  JSValueRef cached_func_proto = nullptr;
   for (size_t i = 0; i < externs.size; ++i) {
     wasm_extern_t* ext = externs.data[i];
     const wasm_name_t* name = wasm_exporttype_name(export_types.data[i]);
-    char name_buf[128];
-    char* c_name = PrepareWasmCName(name, name_buf);
-    if (!c_name) return false;
-    JSString export_name_str(c_name);
-    if (c_name != name_buf) std::free(c_name);
+    const JSString export_name_str(*name);
 
     JSObjectRef wrapped = nullptr;
     switch (wasm_extern_kind(ext)) {
@@ -360,8 +303,8 @@ WASM_MINSIZE_HOT bool PopulateJSCExports(
         vec_guard.transferred = i + 1;
         bool reused = false;
         wrapped = JSCWasmFunction::GetOrWrapOwnedFunc(
-            ctx, env, wasm_extern_as_func(ext), nullptr, exception,
-            export_name_str, &cached_func_proto, &reused);
+            ctx, env, wasm_extern_as_func(ext), exception, export_name_str,
+            &reused);
         if (wrapped && !reused) {
           auto* fn = static_cast<JSCWasmFunction*>(JSObjectGetPrivate(wrapped));
           if (fn && !instance_keep.empty() &&
@@ -406,7 +349,7 @@ WASM_MINSIZE_HOT bool PopulateJSCExports(
         JSValueRef js_val = env->FromWasmValue(gv, exception);
         DeleteWasmValRefIfNeeded(gv);
         if (!js_val || (exception && *exception)) return false;
-        wrapped = JSObjectMake(ctx, nullptr, nullptr);
+        wrapped = JSObjectMake(env->js_ctx(), nullptr, nullptr);
         if (!wrapped) return false;
         JSValueRef orig_g_proto = JSObjectGetPrototype(ctx, wrapped);
         JSObjectSetPrototype(ctx, wrapped, JSValueMakeNull(ctx));
@@ -423,8 +366,10 @@ WASM_MINSIZE_HOT bool PopulateJSCExports(
     }
 
     if (!wrapped || (exception && *exception)) return false;
-    JSObjectSetProperty(ctx, exports_obj, export_name_str, wrapped,
-                        kJSPropertyAttributeNone, exception);
+    JSObjectSetProperty(
+        ctx, exports_obj, export_name_str, wrapped,
+        kJSPropertyAttributeReadOnly | kJSPropertyAttributeDontDelete,
+        exception);
     if (exception && *exception) return false;
   }
   return true;
@@ -495,43 +440,47 @@ WASM_MINSIZE JSObjectRef JSCWasmInstance::CreateConstructor(
   return ctor;
 }
 
-WASM_MINSIZE_HOT JSObjectRef JSCWasmInstance::CallAsConstructor(
+WASM_MINSIZE JSObjectRef JSCWasmInstance::CallAsConstructor(
     JSContextRef ctx, JSObjectRef constructor, size_t argc,
     const JSValueRef argv[], JSValueRef* exception) {
-  auto* env = static_cast<JSCEnv*>(JSObjectGetPrivate(constructor));
-  if (!env || !env->wasm_store()) {
-    return ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                            ErrorMessages::kModuleNeeded_1002, exception);
-  }
-  env->FlushDeferredUnprotects();
+  JSCEnv* env =
+      JSCEnv::RequireActive(ctx, constructor, kInstanceCode, exception);
+  return env ? Instantiate(ctx, env, ArgumentAt(ctx, argc, argv, 0),
+                           ArgumentAt(ctx, argc, argv, 1), exception)
+             : nullptr;
+}
 
-  if (argc == 0 || !JSCWasmModule::IsWasmModuleObject(ctx, argv[0])) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
-                            ErrorMessages::kModuleNeeded_1001, exception);
+WASM_MINSIZE bool JSCWasmInstance::CheckImportObject(JSCEnv* env,
+                                                     JSValueRef imports,
+                                                     JSValueRef* exception) {
+  JSContextRef ctx = env->js_ctx();
+  if (JSValueIsUndefined(ctx, imports) || JSValueIsObject(ctx, imports)) {
+    return true;
   }
+  ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
+                   "import object must be an object", exception, env);
+  return false;
+}
 
-  JSObjectRef module_obj = JSValueToObject(ctx, argv[0], exception);
-  if ((exception && *exception) || !module_obj) return nullptr;
-  auto* mod = static_cast<JSCWasmModule*>(JSObjectGetPrivate(module_obj));
-  if (!mod || !mod->module() || mod->store_owner() != env->store_owner()) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
-                            ErrorMessages::kModuleNeeded_1003, exception);
+WASM_MINSIZE_HOT JSObjectRef
+JSCWasmInstance::Instantiate(JSContextRef ctx, JSCEnv* env, JSValueRef module,
+                             JSValueRef imports, JSValueRef* exception) {
+  auto* mod = JSCWasmModule::IsWasmModuleObject(ctx, module)
+                  ? static_cast<JSCWasmModule*>(JSObjectGetPrivate(
+                        JSValueToObject(ctx, module, nullptr)))
+                  : nullptr;
+  if (!mod || mod->store_owner() != env->store_owner()) {
+    return ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError,
+                            kInstanceCode, ErrorMessages::kModuleNeeded_1001,
+                            exception, env);
   }
-
-  if (argc > 1 && !JSValueIsUndefined(ctx, argv[1]) &&
-      !JSValueIsObject(ctx, argv[1])) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
-                            "import object must be an object", exception);
-  }
-
-  JSObjectRef import_obj = nullptr;
-  if (argc > 1 && JSValueIsObject(ctx, argv[1])) {
-    import_obj = JSValueToObject(ctx, argv[1], exception);
-    if (exception && *exception) return nullptr;
-  }
+  if (!CheckImportObject(env, imports, exception)) return nullptr;
+  JSObjectRef import_obj = JSValueIsObject(ctx, imports)
+                               ? JSValueToObject(ctx, imports, nullptr)
+                               : nullptr;
 
   wasm::WasmStoreOwner* call_owner = env->store_owner();
-  wasm::WasmJSCallScope call_guard(call_owner);
+  JSCWasmCall call(ctx, env);
 
   const wasm_importtype_vec_t* import_types = mod->ImportTypes();
   const size_t import_count = import_types->size;
@@ -554,10 +503,6 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmInstance::CallAsConstructor(
   if (import_count > 0) {
     if (!BindJSCImports(ctx, env, call_owner, import_obj, import_types,
                         &scratch, exception)) {
-      if (!exception || !*exception) {
-        ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                         ErrorMessages::kInstantiationFailed_1001, exception);
-      }
       return nullptr;
     }
     if (scratch.n_keep_items > 0) {
@@ -609,37 +554,28 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmInstance::CallAsConstructor(
     }
   }
 
-  if (wasm_unlikely(call_owner->active_jsc_env() != env || !mod->module())) {
-    return ThrowIfException(
-        ctx, ErrorTypes::kTypeError, kInstanceCode,
-        "WebAssembly context was released during instantiation", exception);
+  if (wasm_unlikely(JSCEnv::Active(call_owner) != env || !mod->module())) {
+    return ThrowReleased(ctx, exception);
   }
 
   wasm_extern_vec_t imports_vec = {import_count, scratch.externs};
   wasm_trap_t* inst_trap = nullptr;
   wasm_instance_t* wasm_inst = wasm_instance_new(
       env->wasm_store(), mod->module(), &imports_vec, &inst_trap);
-  if (wasm_unlikely(!call_owner || call_owner->active_jsc_env() != env ||
+  const bool threw = call.Rethrow(exception);
+  if (wasm_unlikely(threw || JSCEnv::Active(call_owner) != env ||
                     !mod->module())) {
     if (inst_trap) wasm_trap_delete(inst_trap);
     if (wasm_inst) wasm_instance_delete(wasm_inst);
-    return ThrowIfException(
-        ctx, ErrorTypes::kTypeError, kInstanceCode,
-        "WebAssembly context was released during instantiation", exception);
+    return threw ? nullptr : ThrowReleased(ctx, exception);
   }
   if (wasm_unlikely(!wasm_inst)) {
     if (inst_trap) {
       env->ThrowTrap(inst_trap, kInstanceCode, exception);
       return nullptr;
     }
-    JSValueRef pending = env->TakeWasmException();
-    if (pending) {
-      if (exception) *exception = pending;
-      JSValueUnprotect(ctx, pending);
-      return nullptr;
-    }
-    return ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                            "start or initialization trapped", exception);
+    return ThrowIfException(ctx, ErrorTypes::kRuntimeError, kInstanceCode,
+                            "start or initialization trapped", exception, env);
   }
 
   auto* inst_data = new JSCWasmInstance(env, wasm_inst);
@@ -648,37 +584,44 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmInstance::CallAsConstructor(
     ~InstDataGuard() { delete ptr; }
   } inst_guard{inst_data};
 
-  JSValueRef proto_val = JSObjectGetProperty(
-      ctx, constructor, JSCBuiltinObjects::PrototypeStr(), exception);
-  if (exception && *exception) return nullptr;
-  JSObjectRef prototype = JSValueToObject(ctx, proto_val, exception);
-  if ((exception && *exception) || !prototype) return nullptr;
+  JSValueRef prototype =
+      JSObjectGetProperty(ctx, env->js_instance_constructor(),
+                          JSCBuiltinObjects::PrototypeStr(), exception);
+  if (*exception) return nullptr;
 
+  // JSObjectSetProperty() assigns instead of defining when the prototype chain
+  // already has the name, so own properties come before the prototype.
   JSObjectRef instance_obj = JSObjectMake(ctx, class_ref(), nullptr);
+  JSObjectSetPrototype(ctx, instance_obj, JSValueMakeNull(ctx));
   if (!RetainWasmRootOnJSCObject(ctx, instance_obj, env->wasm_root(),
                                  exception) ||
       (inst_node && !inst_data->keep_set().BindNode(env, instance_obj,
                                                     inst_node, exception))) {
     return nullptr;
   }
-  JSObjectSetPrototype(ctx, instance_obj, prototype);
 
-  JSObjectRef exports_obj = JSObjectMake(ctx, nullptr, nullptr);
-  JSValueRef orig_exports_proto = JSObjectGetPrototype(ctx, exports_obj);
+  JSObjectRef exports_obj = JSObjectMake(env->js_ctx(), nullptr, nullptr);
+  JSValueRef exports_proto = JSObjectGetPrototype(ctx, exports_obj);
   JSObjectSetPrototype(ctx, exports_obj, JSValueMakeNull(ctx));
   if (!PopulateJSCExports(ctx, env, instance_obj, exports_obj, mod->module(),
                           wasm_inst, inst_data->keep_set(), exception)) {
-    if (!exception || !*exception) {
+    if (!*exception) {
       ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
                        ErrorMessages::kInstantiationFailed_1001, exception);
     }
     return nullptr;
   }
-  JSObjectSetPrototype(ctx, exports_obj, orig_exports_proto);
+  JSObjectSetPrototype(ctx, exports_obj, exports_proto);
+  JSValueRef freeze_args[] = {exports_obj};
+  JSObjectCallAsFunction(ctx, env->helper(JSCEnv::kFreeze), nullptr, 1,
+                         freeze_args, exception);
+  if (*exception) return nullptr;
 
-  JSObjectSetProperty(ctx, instance_obj, JSString("exports"), exports_obj,
-                      JSClassCreator::DefaultAttr(), exception);
-  if (exception && *exception) return nullptr;
+  JSObjectSetProperty(
+      ctx, instance_obj, JSString("exports"), exports_obj,
+      kJSPropertyAttributeReadOnly | kJSPropertyAttributeDontDelete, exception);
+  if (*exception) return nullptr;
+  JSObjectSetPrototype(ctx, instance_obj, prototype);
 
   WASM_CHECK(JSObjectSetPrivate(instance_obj, inst_data));
   inst_guard.ptr = nullptr;

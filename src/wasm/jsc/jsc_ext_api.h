@@ -8,9 +8,12 @@
 #include <JavaScriptCore/JavaScriptCore.h>
 
 #include "common/js_type.h"
+#include "common/wasm_c_api_dispatch.h"
 #include "common/wasm_utils.h"
 
 namespace primjs::jsc {
+class JSCEnv;
+
 constexpr const char* kWasmRootProperty = "__PRIMJS_WASM_ROOT__";
 
 typedef enum {
@@ -53,21 +56,33 @@ JSValueRef ThrowCallException(JSContextRef ctx, JSObjectRef function,
 bool HasInstance(JSContextRef ctx, JSObjectRef constructor,
                  JSValueRef possibleInstance, JSValueRef* exception);
 
-bool JSValueGetInt32(JSContextRef ctx, JSValueRef js_val, int32_t* res,
-                     JSValueRef* exception = nullptr);
+// Callback argument `index`, or undefined when the caller passed fewer.
+inline JSValueRef ArgumentAt(JSContextRef ctx, size_t argc,
+                             const JSValueRef argv[], size_t index) {
+  return index < argc ? argv[index] : JSValueMakeUndefined(ctx);
+}
+
+// WebIDL `[EnforceRange] unsigned long`. Runs user conversion code at most
+// once and reports whatever it throws unchanged.
+bool JSValueToUint32(JSContextRef ctx, JSValueRef value, const char* code,
+                     uint32_t* out, JSValueRef* exception);
+
+// Reads `initial` and `maximum` of a Memory/Table descriptor. Runs user code.
+bool ReadLimits(JSContextRef ctx, JSValueRef descriptor, const char* code,
+                uint32_t* initial, uint32_t* maximum, bool* has_maximum,
+                JSValueRef* exception);
 
 void DefineProperty(JSContextRef ctx, JSObjectRef object,
                     JSObjectRef fnDefineProperty,
                     const PropertyDescriptor& descriptor,
                     JSValueRef* exception = nullptr);
 
-JSValueRef ThrowError(JSContextRef ctx, const char* err, JSValueRef code,
-                      JSValueRef msg, JSValueRef* exception);
-
 class JSString {
  public:
   explicit JSString(const char* name)
       : string_(JSStringCreateWithUTF8CString(name)) {}
+  // Import and export names are length-delimited UTF-8 and may embed NULs.
+  explicit JSString(const wasm_name_t& name);
   ~JSString() { JSStringRelease(string_); }
   operator JSStringRef() const { return string_; }
 
@@ -75,19 +90,23 @@ class JSString {
   JSStringRef string_;
 };
 
+// The WebAssembly error types take the `env` whose prototypes to use: several
+// registrations can share a realm, and `ctx` can belong to another one.
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((cold, noinline))
 #endif
 JSObjectRef
 ThrowIfException(JSContextRef ctx, ErrorTypes err, const char* code,
-                 const char* msg, JSValueRef* exception);
+                 const char* msg, JSValueRef* exception,
+                 const JSCEnv* env = nullptr);
 
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((cold, noinline))
 #endif
 JSValueRef
 ThrowJSCError(JSContextRef ctx, ErrorTypes err, const char* code,
-              const char* msg, JSValueRef* exception);
+              const char* msg, JSValueRef* exception,
+              const JSCEnv* env = nullptr);
 
 void SetConstructorProto(JSContextRef ctx, JSObjectRef object,
                          JSValueRef* exception);

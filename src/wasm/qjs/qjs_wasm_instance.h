@@ -25,6 +25,12 @@ class QJSWasmInstance : public QJSWasmWrapperBase {
                                       LEPUSValueConst new_target, int argc,
                                       LEPUSValueConst* argv);
 
+  // Throws TypeError unless `imports` is undefined or an object.
+  static bool CheckImportObject(QJSEnv* env, LEPUSValueConst imports);
+  static LEPUSValue Instantiate(LEPUSContext* ctx, QJSEnv* env,
+                                LEPUSValueConst module,
+                                LEPUSValueConst imports);
+
  private:
   static void DetachInstance(QJSWasmWrapperBase* base, LEPUSRuntime* rt,
                              bool destroy_self);

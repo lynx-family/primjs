@@ -13,6 +13,29 @@ namespace primjs::qjs {
 
 class QJSEnv;
 
+// Nested calls can enter the same store from different contexts. Keep the
+// caller available to import callbacks even if they release the registration.
+class QJSWasmCall {
+ public:
+  QJSWasmCall(LEPUSContext* ctx, QJSEnv* env);
+  ~QJSWasmCall();
+  QJSWasmCall(const QJSWasmCall&) = delete;
+  QJSWasmCall& operator=(const QJSWasmCall&) = delete;
+
+  QJSEnv* Resume(const char* code) const;
+  LEPUSContext* context() const { return ctx_; }
+  wasm_store_t* store() const { return owner_->store(); }
+  // A callback threw after closing the owner. The exception remains pending
+  // on the caller, so Resume must not replace it with an inactive error.
+  void PreserveException() { pending_ = true; }
+
+ private:
+  LEPUSContext* ctx_;
+  wasm::WasmStoreOwner* owner_;
+  QJSWasmCall* previous_;
+  bool pending_ = false;
+};
+
 class QJSWasmFunction : public QJSWasmWrapperBase {
  public:
   QJSWasmFunction(LEPUSRuntime* rt, LEPUSValue wasm_root, QJSEnv* env,
@@ -28,7 +51,7 @@ class QJSWasmFunction : public QJSWasmWrapperBase {
                 : nullptr;
   }
 
-  static bool InitPrototype(LEPUSContext* ctx);
+  static bool InitPrototype(LEPUSContext* ctx, QJSEnv* env);
 
   static LEPUSValue WrapOwnedFunc(LEPUSContext* ctx, QJSEnv* env,
                                   wasm_func_t* func);
@@ -41,9 +64,7 @@ class QJSWasmFunction : public QJSWasmWrapperBase {
 
   wasm_func_t* function() const { return func_; }
   LEPUSValue js_object() const { return js_obj_; }
-  void ClearHostInfoCache() {
-    if (func_ && Of(func_) == this) wasm_func_set_host_info(func_, nullptr);
-  }
+  void ClearHostInfoCache();
   bool EnsureSignature() { return sig_.Ensure(func_); }
   const WasmSignature& signature() const { return sig_; }
 

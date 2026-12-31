@@ -32,10 +32,9 @@ class JSCWasmFunction {
   }
 
   static JSObjectRef GetOrWrapOwnedFunc(JSContextRef ctx, JSCEnv* env,
-                                        wasm_func_t* func, const char* name,
+                                        wasm_func_t* func,
                                         JSValueRef* exception,
-                                        JSStringRef prebuilt_name = nullptr,
-                                        JSValueRef* cached_proto = nullptr,
+                                        JSStringRef name = nullptr,
                                         bool* out_reused = nullptr);
 
   static wasm_func_t* CreateImportBridge(JSCEnv* env, JSObjectRef js_fn,
@@ -58,10 +57,8 @@ class JSCWasmFunction {
   static void DetachOnExit(wasm::WasmTrackedHandle* handle, void* exit_ctx);
   void DetachWasmFunc();
   static JSObjectRef WrapOwnedFunc(JSContextRef ctx, JSCEnv* env,
-                                   wasm_func_t* func, const char* name,
-                                   JSValueRef* exception,
-                                   JSStringRef prebuilt_name = nullptr,
-                                   JSValueRef* cached_proto = nullptr);
+                                   wasm_func_t* func, JSValueRef* exception,
+                                   JSStringRef name);
   static JSValueRef CallWasmFunction(JSContextRef ctx, JSObjectRef function,
                                      JSObjectRef thisObject, size_t argc,
                                      const JSValueRef argv[],

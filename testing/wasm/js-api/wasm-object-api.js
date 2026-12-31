@@ -14,6 +14,5 @@ assertEquals("undefined", typeof Wasm);
 assertEquals('object', typeof WebAssembly);
 assertEquals('function', typeof WebAssembly.Module);
 assertEquals('function', typeof WebAssembly.Instance);
-// FIXME: support these two functions.
-// assertEquals('function', typeof WebAssembly.compile);
-// assertEquals('function', typeof WebAssembly.validate);
+assertEquals('function', typeof WebAssembly.compile);
+assertEquals('function', typeof WebAssembly.validate);

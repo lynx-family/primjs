@@ -30,16 +30,4 @@ JSObjectRef JSCBuiltinObjects::GetFnDefineProperty(JSContextRef ctx,
   return nullptr;
 }
 
-JSObjectRef JSCBuiltinObjects::GetJSFunction(JSContextRef ctx,
-                                             JSValueRef* exception) {
-  static JSStringRef fun_name = JSStringRetain(JSString("Function"));
-
-  JSObjectRef global = JSContextGetGlobalObject(ctx);
-  JSValueRef functor = JSObjectGetProperty(ctx, global, fun_name, exception);
-  if (functor) {
-    return JSValueToObject(ctx, functor, exception);
-  }
-  return nullptr;
-}
-
 }  // namespace primjs::jsc

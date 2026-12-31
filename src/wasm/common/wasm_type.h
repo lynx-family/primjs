@@ -15,11 +15,28 @@
 
 namespace primjs {
 
-inline bool LimitsMatch(const wasm_limits_t* expected, uint32_t actual_size,
-                        uint32_t actual_max) {
+inline WASM_MINSIZE bool LimitsMatch(const wasm_limits_t* expected,
+                                     uint32_t actual_size,
+                                     uint32_t actual_max) {
   if (!expected || actual_size < expected->min) return false;
   if (expected->max == wasm_limits_max_default) return true;
   return actual_max != wasm_limits_max_default && actual_max <= expected->max;
+}
+
+inline wasm_module_t* NewWasmModule(wasm_store_t* store,
+                                    const wasm::WireBytes& bytes) {
+  wasm_byte_vec_t binary = {
+      bytes.size, reinterpret_cast<char*>(const_cast<uint8_t*>(bytes.data))};
+  return wasm_module_new(store, &binary);
+}
+
+// Why `NewWasmModule` rejected `bytes`: not a Wasm binary, or an invalid one.
+inline const char* ModuleRejectReason(const wasm::WireBytes& bytes) {
+  static constexpr char kHeader[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
+  return bytes.size < sizeof(kHeader) ||
+                 std::memcmp(bytes.data, kHeader, sizeof(kHeader)) != 0
+             ? "expected magic word 00 61 73 6d and version 01 00 00 00"
+             : "module failed validation";
 }
 
 inline void DeleteWasmValRefIfNeeded(wasm_val_t& val) {
@@ -27,41 +44,6 @@ inline void DeleteWasmValRefIfNeeded(wasm_val_t& val) {
     wasm_ref_delete(val.of.ref);
     val.of.ref = nullptr;
   }
-}
-
-inline bool FuncHasRefType(const wasm_func_t* func) {
-  if (!func) return false;
-  wasm_functype_t* ft = wasm_func_type(func);
-  if (!ft) return false;
-  bool has_ref = false;
-  const wasm_valtype_vec_t* params = wasm_functype_params(ft);
-  for (size_t i = 0; !has_ref && params && i < params->size; ++i) {
-    if (wasm_valkind_is_ref(wasm_valtype_kind(params->data[i]))) {
-      has_ref = true;
-    }
-  }
-  const wasm_valtype_vec_t* results = wasm_functype_results(ft);
-  for (size_t i = 0; !has_ref && results && i < results->size; ++i) {
-    if (wasm_valkind_is_ref(wasm_valtype_kind(results->data[i]))) {
-      has_ref = true;
-    }
-  }
-  wasm_functype_delete(ft);
-  return has_ref;
-}
-
-inline char* PrepareWasmCName(const wasm_name_t* name,
-                              char (&inline_buf)[128]) {
-  const char* data = name ? name->data : "";
-  const size_t size = name ? name->size : 0;
-  char* ptr = (size < sizeof(inline_buf))
-                  ? inline_buf
-                  : static_cast<char*>(std::malloc(size + 1));
-  if (ptr) {
-    if (size) std::memcpy(ptr, data, size);
-    ptr[size] = '\0';
-  }
-  return ptr;
 }
 
 // Compact function signature cache without per-function std::vector overhead.
@@ -106,11 +88,24 @@ class WasmSignature {
   wasm_valkind_t* heap_kinds_ = nullptr;
 };
 
+inline bool FuncHasRefType(const wasm_func_t* func) {
+  wasm_functype_t* type = func ? wasm_func_type(func) : nullptr;
+  if (!type) return false;
+  auto has_ref = [](const wasm_valtype_vec_t* types) {
+    if (!types) return false;
+    for (size_t i = 0; i < types->size; ++i) {
+      if (wasm_valkind_is_ref(wasm_valtype_kind(types->data[i]))) return true;
+    }
+    return false;
+  };
+  const bool result = has_ref(wasm_functype_params(type)) ||
+                      has_ref(wasm_functype_results(type));
+  wasm_functype_delete(type);
+  return result;
+}
+
 constexpr const int kWasmPageSize = 65536;
 constexpr const uint32_t kMaxPagesNum = 65536;
-
-using WasmResult = const char*;
-constexpr const char* WasmSucceed = nullptr;
 
 }  // namespace primjs
 

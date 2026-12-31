@@ -31,6 +31,17 @@ class JSCWasmModule {
 
   static bool IsWasmModuleObject(JSContextRef ctx, JSValueRef target);
 
+  // Runs user code to read `options`, then copies out or points at the wire
+  // bytes of `source`. Returns the live env behind `holder`, or nullptr with
+  // an exception.
+  static JSCEnv* ReadBytes(JSContextRef ctx, JSObjectRef holder,
+                           JSValueRef source, JSValueRef options,
+                           const char* code, wasm::WireBytes* out,
+                           JSValueRef* exception);
+  static JSObjectRef Compile(JSContextRef ctx, JSCEnv* env,
+                             const wasm::WireBytes& bytes, const char* code,
+                             JSValueRef* exception);
+
   wasm_module_t* module() const { return module_; }
   wasm::WasmStoreOwner* store_owner() const { return store_owner_; }
   const wasm_importtype_vec_t* ImportTypes();
@@ -41,13 +52,6 @@ class JSCWasmModule {
   static void Finalize(JSObjectRef object);
   static void DetachOnExit(wasm::WasmTrackedHandle* handle, void* exit_ctx);
   void DetachWasmModule();
-
-  static JSObjectRef CreateJSObject(JSContextRef ctx, JSObjectRef constructor,
-                                    JSCEnv* env, wasm_module_t* module,
-                                    JSValueRef* exception);
-
-  static uint8_t* GetWireBytes(JSContextRef ctx, JSValueRef val,
-                               size_t* byteLength, JSValueRef* exception);
 
   static JSValueRef SupportBase64(JSContextRef ctx, JSObjectRef object,
                                   JSStringRef propertyName,

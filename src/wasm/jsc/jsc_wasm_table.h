@@ -15,7 +15,7 @@ namespace primjs::jsc {
 
 class JSCWasmTable {
  public:
-  static constexpr int32_t kMaxSaneTableSize = 100000;
+  static constexpr uint32_t kMaxSaneTableSize = 100000;
 
   JSCWasmTable(JSCEnv* env, wasm_table_t* table, uint32_t maximum,
                JSObjectRef js_obj, JSObjectRef weak_js_obj);

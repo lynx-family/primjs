@@ -71,6 +71,125 @@ void UntrackRoot(JSObjectRef root) {
   pthread_mutex_unlock(&g_jsc_root_mutex);
 }
 
+enum JSCNamespaceOp {
+  kValidate,
+  kCompile,
+  kInstantiate,
+  kIsModule,
+  kReportUnsupported,
+};
+
+// Reports that a script read the missing property `key`. The console is
+// whatever a script or host installed: what it throws is dropped, and it may
+// release the context.
+WASM_MINSIZE void ReportUnsupported(JSContextRef ctx, JSObjectRef function,
+                                    JSValueRef key, bool on_module) {
+  // Null once the context has been released.
+  auto* env = static_cast<JSCEnv*>(JSObjectGetPrivate(function));
+  JSStringRef text = env ? JSValueToStringCopy(ctx, key, nullptr) : nullptr;
+  if (!text) return;
+  // JSC cuts a longer name between two characters.
+  char name[wasm::UnsupportedApiTracker::kMaxNameBytes + 1];
+  if (JSStringGetUTF8CString(text, name, sizeof(name)) == 0) name[0] = '\0';
+  JSStringRelease(text);
+  wasm::UnsupportedApiTracker& tracker = env->unsupported_apis();
+  char message[wasm::UnsupportedApiTracker::kMessageSize];
+  if (!tracker.RecordAndLogNative(on_module, name, message)) return;
+  tracker.in_console = true;
+  JSValueRef value = JSObjectGetProperty(ctx, JSContextGetGlobalObject(ctx),
+                                         JSString("console"), nullptr);
+  if (value && JSValueIsObject(ctx, value)) {
+    JSObjectRef console = JSValueToObject(ctx, value, nullptr);
+    static constexpr const char* kMethods[] = {"warn", "error"};
+    for (const char* method : kMethods) {
+      value = JSObjectGetProperty(ctx, console, JSString(method), nullptr);
+      if (!value || !JSValueIsObject(ctx, value)) continue;
+      JSObjectRef warn = JSValueToObject(ctx, value, nullptr);
+      if (!JSObjectIsFunction(ctx, warn)) continue;
+      JSValueRef argument = JSValueMakeString(ctx, JSString(message));
+      JSObjectCallAsFunction(ctx, warn, console, 1, &argument, nullptr);
+      break;
+    }
+  }
+  env = static_cast<JSCEnv*>(JSObjectGetPrivate(function));
+  if (env) env->unsupported_apis().in_console = false;
+}
+
+// The native part of validate(), compile() and instantiate(). The JS wrappers
+// built with the env's helpers pass the operation as the first argument and
+// turn exceptions into rejections.
+WASM_MINSIZE JSValueRef CallNamespaceOp(JSContextRef ctx, JSObjectRef function,
+                                        JSObjectRef thisObject, size_t argc,
+                                        const JSValueRef argv[],
+                                        JSValueRef* exception) {
+  (void)thisObject;
+  static constexpr const char* kCodes[] = {"WebAssembly.validate()",
+                                           "WebAssembly.compile()",
+                                           "WebAssembly.instantiate()"};
+  const int op = static_cast<int>(
+      JSValueToNumber(ctx, ArgumentAt(ctx, argc, argv, 0), nullptr));
+  JSValueRef source = ArgumentAt(ctx, argc, argv, 1);
+  JSValueRef second = ArgumentAt(ctx, argc, argv, 2);
+  JSValueRef undef = JSValueMakeUndefined(ctx);
+  if (op == kIsModule) {
+    return JSValueMakeBoolean(ctx,
+                              JSCWasmModule::IsWasmModuleObject(ctx, source));
+  }
+  if (op == kReportUnsupported) {
+    ReportUnsupported(ctx, function, source, JSValueToBoolean(ctx, second));
+    return undef;
+  }
+  const char* code = kCodes[op];
+
+  JSObjectRef result = nullptr;
+  if (op == kInstantiate) {
+    JSCEnv* env = JSCEnv::RequireActive(ctx, function, code, exception);
+    if (!env) return undef;
+    result = JSCWasmInstance::Instantiate(ctx, env, source, second, exception);
+    return result ? result : undef;
+  }
+
+  wasm::WireBytes bytes;
+  JSCEnv* env = JSCWasmModule::ReadBytes(ctx, function, source, second, code,
+                                         &bytes, exception);
+  if (!env) return undef;
+  if (op == kValidate) {
+    wasm_module_t* module = NewWasmModule(env->wasm_store(), bytes);
+    if (module) wasm_module_delete(module);
+    return JSValueMakeBoolean(ctx, module != nullptr);
+  }
+  // instantiate(bytes, imports) rejects a bad import object before compiling.
+  if (JSCWasmInstance::CheckImportObject(env, ArgumentAt(ctx, argc, argv, 3),
+                                         exception)) {
+    result = JSCWasmModule::Compile(ctx, env, bytes, code, exception);
+  }
+  return result ? result : undef;
+}
+
+// Completes `wasm_root`, which already has the constructors, and returns the
+// object to expose as `WebAssembly`, or nullptr.
+WASM_MINSIZE JSObjectRef InstallNamespace(JSContextRef ctx, JSCEnv* env,
+                                          JSObjectRef wasm_root,
+                                          JSValueRef* exception) {
+  static JSClassRef function_class = [] {
+    JSClassDefinition def = kJSClassDefinitionEmpty;
+    def.className = "WebAssembly.Namespace";
+    def.callAsFunction = CallNamespaceOp;
+    return JSClassCreate(&def);
+  }();
+  JSObjectRef install = env->helper(JSCEnv::kInstallNamespace);
+  if (!install) return nullptr;
+  JSObjectRef function = JSObjectMake(ctx, function_class, env);
+  env->SetNamespaceFunction(function);
+  if (!RetainWasmRootOnJSCObject(ctx, function, wasm_root, exception)) {
+    return nullptr;
+  }
+  JSValueRef args[] = {wasm_root, function};
+  JSValueRef exposed =
+      JSObjectCallAsFunction(ctx, install, nullptr, 2, args, exception);
+  return *exception ? nullptr : JSValueToObject(ctx, exposed, exception);
+}
+
 WASM_MINSIZE void ReleaseRootEnv(JSObjectRef root, JSCEnv* env,
                                  bool can_use_jsc_api) {
   if (!env) return;
@@ -113,7 +232,10 @@ JSClassRef JSCWasmExt::InitWasmClassRef() {
 
 WASM_MINSIZE void JSCWasmExt::RegisterWebAssembly(
     JSContextRef ctx, std::atomic_bool* ctx_invalid) {
-  if (wasm_unlikely(!ctx)) return;
+  if (wasm_unlikely(!ctx || (ctx_invalid &&
+                             ctx_invalid->load(std::memory_order_acquire)))) {
+    return;
+  }
 
   wasm::WasmStoreOwner* store_owner = wasm::WasmStoreOwner::Create();
   if (wasm_unlikely(!store_owner)) {
@@ -154,9 +276,17 @@ WASM_MINSIZE void JSCWasmExt::RegisterWebAssembly(
     }
   }
 
-  Attach(ctx, kWasmName, wasm_obj,
-         kJSPropertyAttributeReadOnly | kJSPropertyAttributeDontEnum, nullptr,
-         &exception);
+  if (JSCEnv::Active(store_owner) != env) {
+    ReleaseRootEnv(wasm_obj, env, true);
+    return;
+  }
+  JSObjectRef exposed = InstallNamespace(ctx, env, wasm_obj, &exception);
+  if (!exposed || JSCEnv::Active(store_owner) != env) {
+    WLOGE("Creating the WebAssembly namespace failed!");
+    ReleaseRootEnv(wasm_obj, env, true);
+    return;
+  }
+  Attach(ctx, kWasmName, exposed, default_attr, nullptr, &exception);
   if (exception) {
     WLOGE("Attach WebAssembly failed!");
     ReleaseRootEnv(wasm_obj, env, true);
@@ -173,6 +303,18 @@ WASM_MINSIZE void JSCWasmExt::PrepareForContextRelease(JSContextRef ctx) {
     delete cur;
     cur = next;
   }
+}
+
+WASM_MINSIZE JSCEnv* JSCWasmExt::FindEnv(JSContextRef ctx) {
+  JSContextRef global = JSContextGetGlobalContext(ctx);
+  JSCEnv* env = nullptr;
+  pthread_mutex_lock(&g_jsc_root_mutex);
+  // Registering again appends, so the last match is the current namespace.
+  for (TrackedRootNode* cur = g_jsc_root_head; cur; cur = cur->next) {
+    if (cur->ctx == ctx || cur->ctx == global) env = cur->env;
+  }
+  pthread_mutex_unlock(&g_jsc_root_mutex);
+  return env;
 }
 
 void JSCWasmExt::Finalize(JSObjectRef obj) {

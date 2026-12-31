@@ -106,7 +106,11 @@ struct WasmCApiTable {
 constexpr size_t kWasmCApiSymbolCount = sizeof(WasmCApiTable) / sizeof(void*);
 
 #if defined(PRIMJS_WASM_DYNAMIC_C_API)
+// `-fvisibility=hidden` leaves `extern` declarations alone, so every use would
+// load the address from the GOT.
+#pragma GCC visibility push(hidden)
 extern WasmCApiTable g_wasm_c_api;
+#pragma GCC visibility pop
 
 using WasmCApiSymbolResolver = void* (*)(void* library_handle,
                                          const char* symbol_name);

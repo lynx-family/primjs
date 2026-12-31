@@ -4,9 +4,6 @@
 
 #include "jsc/jsc_wasm_memory.h"
 
-#include <cmath>
-#include <limits>
-
 #include "common/messages.h"
 #include "common/wasm_utils.h"
 #include "jsc/js_env_jsc.h"
@@ -218,60 +215,19 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmMemory::CallAsConstructor(
     const JSValueRef argv[], JSValueRef* exception) {
   constexpr const char* code = "WebAssembly.Memory()";
 
-  auto* env = static_cast<JSCEnv*>(JSObjectGetPrivate(constructor));
-  if (!env || !env->wasm_store()) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                            "WebAssembly context is not active", exception);
-  }
-  env->FlushDeferredUnprotects();
-  if (argc == 0 || !JSValueIsObject(ctx, argv[0])) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                            ErrorMessages::kDescriptorNeeded_1002, exception);
-  }
-
-  JSObjectRef desc = JSValueToObject(ctx, argv[0], exception);
-  if ((exception && *exception) || !desc) return nullptr;
-
-  auto read_pages = [&](JSValueRef val, uint32_t* out) {
-    double n = JSValueToNumber(ctx, val, exception);
-    if (exception && *exception) return false;
-    if (!std::isfinite(n) || n < 0 ||
-        n > static_cast<double>(std::numeric_limits<uint32_t>::max())) {
-      ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                       ErrorMessages::kNoConvertibleNum_1002, exception);
-      return false;
-    }
-    *out = static_cast<uint32_t>(std::trunc(n));
-    return true;
-  };
-
-  JSValueRef initial =
-      JSObjectGetProperty(ctx, desc, JSString("initial"), exception);
-  if (exception && *exception) return nullptr;
-  if (JSValueIsUndefined(ctx, initial)) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                            "Property 'initial' is required", exception);
-  }
   uint32_t init_pages = 0;
-  if (!read_pages(initial, &init_pages)) return nullptr;
-
   uint32_t max_pages = kMaxPagesNum;
-  JSValueRef maximum =
-      JSObjectGetProperty(ctx, desc, JSString("maximum"), exception);
-  if (exception && *exception) return nullptr;
-  if (!JSValueIsUndefined(ctx, maximum)) {
-    if (!read_pages(maximum, &max_pages)) return nullptr;
-    if (init_pages > max_pages) {
-      return ThrowIfException(
-          ctx, ErrorTypes::kRangeError, code,
-          "Property 'maximum': value is below the lower bound 'initial'",
-          exception);
-    }
+  bool has_maximum = false;
+  if (!ReadLimits(ctx, ArgumentAt(ctx, argc, argv, 0), code, &init_pages,
+                  &max_pages, &has_maximum, exception)) {
+    return nullptr;
   }
   if (init_pages > kMaxPagesNum || max_pages > kMaxPagesNum) {
     return ThrowIfException(ctx, ErrorTypes::kRangeError, code,
                             ErrorMessages::kMemoryAllocFailed_1001, exception);
   }
+  JSCEnv* env = JSCEnv::RequireActive(ctx, constructor, code, exception);
+  if (!env) return nullptr;
 
   wasm_limits_t limits = {init_pages, max_pages};
   wasm_memorytype_t* mtype = wasm_memorytype_new(&limits);
@@ -283,7 +239,9 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmMemory::CallAsConstructor(
                             ErrorMessages::kMemoryAllocFailed_1001, exception);
   }
 
-  JSObjectRef wrapped = WrapOwnedMemory(ctx, env, memory, max_pages, exception);
+  JSObjectRef wrapped = WrapOwnedMemory(
+      ctx, env, memory, has_maximum ? max_pages : wasm_limits_max_default,
+      exception);
   if (!wrapped) {
     wasm_memory_delete(memory);
   }
@@ -306,13 +264,10 @@ JSValueRef JSCWasmMemory::GetBufferCallback(JSContextRef ctx,
   }
   auto* jsc_memory =
       static_cast<JSCWasmMemory*>(JSObjectGetPrivate(thisObject));
-  JSCEnv* env = jsc_memory && jsc_memory->store_owner_
-                    ? jsc_memory->store_owner_->active_jsc_env()
-                    : nullptr;
-  if (!jsc_memory || !jsc_memory->memory_ || !env) {
-    return ThrowJSCError(ctx, ErrorTypes::kError, code,
-                         "No private data found in WebAssembly.Memory!",
-                         exception);
+  JSCEnv* env = jsc_memory ? JSCEnv::Active(jsc_memory->store_owner_) : nullptr;
+  if (!env || !jsc_memory->memory_) {
+    return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
+                         ErrorMessages::kIllegalInvocation_1001, exception);
   }
   env->FlushDeferredUnprotects();
 
@@ -343,8 +298,8 @@ JSValueRef JSCWasmMemory::GetBufferCallback(JSContextRef ctx,
       // Note: per JSC's API contract, JSObjectMakeArrayBufferWithBytesNoCopy
       // always invokes `ReleaseJSCBufferMemory` even when throwing/failing.
       JSObjectRef new_buffer = JSObjectMakeArrayBufferWithBytesNoCopy(
-          ctx, raw_data, buffer_size, keep ? ReleaseJSCBufferMemory : nullptr,
-          keep, exception);
+          env->js_ctx(), raw_data, buffer_size,
+          keep ? ReleaseJSCBufferMemory : nullptr, keep, exception);
       if (!new_buffer) {
         return env->undef();
       }
@@ -375,29 +330,23 @@ JSValueRef JSCWasmMemory::GrowCallback(JSContextRef ctx, JSObjectRef function,
                          ErrorMessages::kIllegalInvocation_1001, exception);
   }
   auto* memory = static_cast<JSCWasmMemory*>(JSObjectGetPrivate(thisObject));
-  if (!memory || !memory->memory_ || argc < 1) {
+  JSCEnv* env = memory ? JSCEnv::Active(memory->store_owner_) : nullptr;
+  if (!env || !memory->memory_) {
     return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
-                         ErrorMessages::kNoConvertibleNum_1001, exception);
+                         ErrorMessages::kIllegalInvocation_1001, exception);
   }
-  if (memory->store_owner_ &&
-      wasm_unlikely(memory->store_owner_->HasDeferredKeeps())) {
-    memory->store_owner_->DrainDeferredKeepsOnJSThread();
+  uint32_t grow_pages = 0;
+  if (!JSValueToUint32(ctx, ArgumentAt(ctx, argc, argv, 0), code, &grow_pages,
+                       exception)) {
+    return JSValueMakeUndefined(ctx);
   }
+  // The conversion above can release the context, which detaches the memory.
+  if (JSCEnv::Active(memory->store_owner_) != env) {
+    return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
+                         ErrorMessages::kIllegalInvocation_1001, exception);
+  }
+  env->FlushDeferredUnprotects();
 
-  if (!JSValueIsNumber(ctx, argv[0])) {
-    return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
-                         ErrorMessages::kNoConvertibleNum_1002, exception);
-  }
-  double requested_pages = JSValueToNumber(ctx, argv[0], exception);
-  if (exception && *exception) return JSValueMakeUndefined(ctx);
-  requested_pages = std::trunc(requested_pages);
-  if (!std::isfinite(requested_pages) || requested_pages < 0 ||
-      requested_pages > std::numeric_limits<uint32_t>::max()) {
-    return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
-                         ErrorMessages::kNoConvertibleNum_1002, exception);
-  }
-
-  const uint32_t grow_pages = static_cast<uint32_t>(requested_pages);
   const size_t old_pages = memory->pages();
   if (grow_pages == 0 || wasm_memory_grow(memory->memory_, grow_pages)) {
     return JSValueMakeNumber(ctx, static_cast<double>(old_pages));

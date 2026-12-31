@@ -5,7 +5,6 @@
 #include "jsc/jsc_wasm_module.h"
 
 #include <cstdlib>
-#include <cstring>
 
 #include "common/messages.h"
 #include "common/wasm_utils.h"
@@ -108,169 +107,124 @@ WASM_MINSIZE JSObjectRef JSCWasmModule::CreateConstructor(
   return ctor;
 }
 
-WASM_MINSIZE JSObjectRef JSCWasmModule::CreateJSObject(JSContextRef ctx,
-                                                       JSObjectRef constructor,
-                                                       JSCEnv* env,
-                                                       wasm_module_t* module,
-                                                       JSValueRef* exception) {
-  JSValueRef proto_val = JSObjectGetProperty(
-      ctx, constructor, JSCBuiltinObjects::PrototypeStr(), exception);
-  if (exception && *exception) {
-    wasm_module_delete(module);
-    return nullptr;
+namespace {
+// Returns false when `source` is not a BufferSource. A detached one reads as
+// zero bytes, as WebIDL copies it, and never raises an exception.
+WASM_MINSIZE bool ReadBufferSource(JSContextRef ctx, JSCEnv* env,
+                                   JSValueRef source, wasm::WireBytes* out) {
+  JSValueRef ignored_exc = nullptr;
+  JSTypedArrayType type = JSValueGetTypedArrayType(ctx, source, &ignored_exc);
+  if (type == kJSTypedArrayTypeNone) {
+    // The C API has no DataView accessors.
+    source = JSObjectCallAsFunction(ctx, env->helper(JSCEnv::kViewBytes),
+                                    nullptr, 1, &source, &ignored_exc);
+    if (!source || !JSValueIsObject(ctx, source)) return false;
+    type = kJSTypedArrayTypeUint8Array;
   }
-  JSObjectRef prototype = JSValueToObject(ctx, proto_val, exception);
-  if ((exception && *exception) || !prototype) {
-    wasm_module_delete(module);
-    return nullptr;
+  JSObjectRef buffer = JSValueToObject(ctx, source, &ignored_exc);
+  const uint8_t* base = nullptr;
+  if (type == kJSTypedArrayTypeArrayBuffer) {
+    base = static_cast<const uint8_t*>(
+        JSObjectGetArrayBufferBytesPtr(ctx, buffer, &ignored_exc));
+    out->size = JSObjectGetArrayBufferByteLength(ctx, buffer, &ignored_exc);
+  } else {
+    base = static_cast<const uint8_t*>(
+        JSObjectGetTypedArrayBytesPtr(ctx, buffer, &ignored_exc));
+    out->size = JSObjectGetTypedArrayByteLength(ctx, buffer, &ignored_exc);
+    if (base)
+      base += JSObjectGetTypedArrayByteOffset(ctx, buffer, &ignored_exc);
   }
+  if (!base) out->size = 0;
+  out->data = base;
+  return true;
+}
+}  // namespace
 
+WASM_MINSIZE JSCEnv* JSCWasmModule::ReadBytes(
+    JSContextRef ctx, JSObjectRef holder, JSValueRef source, JSValueRef options,
+    const char* code, wasm::WireBytes* out, JSValueRef* exception) {
+  bool use_base64 = false;
+  if (JSValueIsObject(ctx, options)) {
+    JSValueRef encode =
+        JSObjectGetProperty(ctx, JSValueToObject(ctx, options, nullptr),
+                            JSString("encode"), exception);
+    if (*exception) return nullptr;
+    JSStringRef text = JSValueToStringCopy(ctx, encode, exception);
+    if (*exception || !text) return nullptr;
+    use_base64 = JSStringIsEqualToUTF8CString(text, "base64");
+    JSStringRelease(text);
+  }
+  // No user code runs from here on.
+  JSCEnv* env = JSCEnv::RequireActive(ctx, holder, code, exception);
+  if (!env) return nullptr;
+
+  wasm::WireBytes text_bytes;
+  wasm::WireBytes* raw = use_base64 ? &text_bytes : out;
+  if (use_base64 && JSValueIsString(ctx, source)) {
+    JSStringRef text = JSValueToStringCopy(ctx, source, exception);
+    if (*exception || !text) return nullptr;
+    const size_t capacity = JSStringGetMaximumUTF8CStringSize(text);
+    raw->owned = static_cast<uint8_t*>(std::malloc(capacity));
+    const size_t written =
+        raw->owned ? JSStringGetUTF8CString(
+                         text, reinterpret_cast<char*>(raw->owned), capacity)
+                   : 0;
+    JSStringRelease(text);
+    if (written == 0) {
+      ThrowIfException(ctx, ErrorTypes::kError, code,
+                       ErrorMessages::kMemoryAllocFailed_1001, exception);
+      return nullptr;
+    }
+    raw->data = raw->owned;
+    raw->size = written - 1;
+  } else if (!ReadBufferSource(ctx, env, source, raw)) {
+    ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError, code,
+                     ErrorMessages::kArrayBufferNeeded_1001, exception, env);
+    return nullptr;
+  }
+  if (use_base64) {
+    if (!wasm::DecodeBase64(raw->data, raw->size, &out->owned, &out->size)) {
+      ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError, code,
+                       ErrorMessages::kArrayBufferNeeded_1003, exception, env);
+      return nullptr;
+    }
+    out->data = out->owned;
+  }
+  return env;
+}
+
+WASM_MINSIZE JSObjectRef JSCWasmModule::Compile(JSContextRef ctx, JSCEnv* env,
+                                                const wasm::WireBytes& bytes,
+                                                const char* code,
+                                                JSValueRef* exception) {
+  wasm_module_t* module = NewWasmModule(env->wasm_store(), bytes);
+  if (wasm_unlikely(!module)) {
+    return ThrowIfException(ctx, ErrorTypes::kCompileError, code,
+                            ModuleRejectReason(bytes), exception, env);
+  }
+  JSValueRef prototype =
+      JSObjectGetProperty(ctx, env->js_module_constructor(),
+                          JSCBuiltinObjects::PrototypeStr(), exception);
   JSObjectRef obj = JSObjectMake(ctx, class_ref(), nullptr);
-  if (!RetainWasmRootOnJSCObject(ctx, obj, env->wasm_root(), exception)) {
+  if (*exception ||
+      !RetainWasmRootOnJSCObject(ctx, obj, env->wasm_root(), exception)) {
     wasm_module_delete(module);
     return nullptr;
   }
   JSObjectSetPrototype(ctx, obj, prototype);
-  auto* module_data = new JSCWasmModule(env, module);
-  WASM_CHECK(JSObjectSetPrivate(obj, module_data));
+  WASM_CHECK(JSObjectSetPrivate(obj, new JSCWasmModule(env, module)));
   return obj;
 }
 
-WASM_MINSIZE_HOT JSObjectRef JSCWasmModule::CallAsConstructor(
+WASM_MINSIZE JSObjectRef JSCWasmModule::CallAsConstructor(
     JSContextRef ctx, JSObjectRef constructor, size_t argc,
     const JSValueRef argv[], JSValueRef* exception) {
   constexpr const char* code = "WebAssembly.Module()";
-
-  auto* env = static_cast<JSCEnv*>(JSObjectGetPrivate(constructor));
-  if (!env || !env->wasm_store()) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                            "WebAssembly context is not active", exception);
-  }
-  env->FlushDeferredUnprotects();
-
-  if (argc == 0) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                            ErrorMessages::kArrayBufferNeeded_1001, exception);
-  }
-
-  bool use_base64 = false;
-  if (argc > 1 && !JSValueIsUndefined(ctx, argv[1])) {
-    JSObjectRef encode_obj = JSValueToObject(ctx, argv[1], exception);
-    if ((exception && *exception) || !encode_obj) return nullptr;
-
-    JSValueRef encode_val =
-        JSObjectGetProperty(ctx, encode_obj, JSString("encode"), exception);
-    if (exception && *exception) return nullptr;
-    if (!JSValueIsUndefined(ctx, encode_val)) {
-      JSStringRef encode_str = JSValueToStringCopy(ctx, encode_val, exception);
-      if ((exception && *exception) || encode_str == nullptr) return nullptr;
-      use_base64 = JSStringIsEqualToUTF8CString(encode_str, "base64");
-      JSStringRelease(encode_str);
-    }
-  }
-
-  size_t byte_length = 0;
-  uint8_t* data = nullptr;
-  uint8_t* owned_str_data = nullptr;
-  const JSType arg0_type = JSValueGetType(ctx, argv[0]);
-  if (arg0_type == kJSTypeString) {
-    if (!use_base64) {
-      return ThrowIfException(
-          ctx, ErrorTypes::kTypeError, code,
-          "First argument must be an ArrayBuffer when not using base64 encode",
-          exception);
-    }
-    JSStringRef b64_str = JSValueToStringCopy(ctx, argv[0], exception);
-    if ((exception && *exception) || !b64_str) return nullptr;
-    const size_t max_utf8 = JSStringGetMaximumUTF8CStringSize(b64_str);
-    owned_str_data =
-        static_cast<uint8_t*>(std::malloc(max_utf8 ? max_utf8 : 1));
-    if (!owned_str_data) {
-      JSStringRelease(b64_str);
-      return ThrowIfException(ctx, ErrorTypes::kError, code,
-                              ErrorMessages::kMemoryAllocFailed_1001,
-                              exception);
-    }
-    const size_t written = JSStringGetUTF8CString(
-        b64_str, reinterpret_cast<char*>(owned_str_data), max_utf8);
-    JSStringRelease(b64_str);
-    byte_length = written > 0 ? written - 1 : 0;
-    data = owned_str_data;
-  } else {
-    data = GetWireBytes(ctx, argv[0], &byte_length, exception);
-  }
-  if (exception && *exception) {
-    std::free(owned_str_data);
-    return nullptr;
-  }
-  if (data == nullptr) {
-    std::free(owned_str_data);
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                            ErrorMessages::kArrayBufferNeeded_1002, exception);
-  }
-
-  uint8_t* owned_decoded = nullptr;
-  if (use_base64) {
-    size_t decoded = 0;
-    const bool ok =
-        wasm::DecodeBase64(data, byte_length, &owned_decoded, &decoded);
-    std::free(owned_str_data);
-    owned_str_data = nullptr;
-    if (!ok) {
-      return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                              ErrorMessages::kArrayBufferNeeded_1003,
-                              exception);
-    }
-    data = owned_decoded;
-    byte_length = decoded;
-  }
-
-  wasm_byte_vec_t binary = {byte_length, reinterpret_cast<char*>(data)};
-  wasm_module_t* module = wasm_module_new(env->wasm_store(), &binary);
-  std::free(owned_str_data);
-  std::free(owned_decoded);
-
-  if (wasm_unlikely(!module)) {
-    return ThrowIfException(ctx, ErrorTypes::kError, code,
-                            "create prism module failed", exception);
-  }
-  return CreateJSObject(ctx, constructor, env, module, exception);
-}
-
-WASM_MINSIZE uint8_t* JSCWasmModule::GetWireBytes(JSContextRef ctx,
-                                                  JSValueRef val,
-                                                  size_t* byteLength,
-                                                  JSValueRef* exception) {
-  JSTypedArrayType type = JSValueGetTypedArrayType(ctx, val, exception);
-  if (exception && *exception) return nullptr;
-  if (type == kJSTypedArrayTypeNone) {
-    ThrowIfException(ctx, ErrorTypes::kTypeError, "",
-                     ErrorMessages::kArrayBufferNeeded_1003, exception);
-    return nullptr;
-  }
-
-  JSObjectRef buffer = JSValueToObject(ctx, val, exception);
-  if ((exception && *exception) || !buffer) return nullptr;
-  static uint8_t kEmptyByte = 0;
-  if (type != kJSTypedArrayTypeArrayBuffer) {
-    *byteLength = JSObjectGetTypedArrayByteLength(ctx, buffer, exception);
-    if (exception && *exception) return nullptr;
-    const size_t byte_offset =
-        JSObjectGetTypedArrayByteOffset(ctx, buffer, exception);
-    if (exception && *exception) return nullptr;
-    auto* base = static_cast<uint8_t*>(
-        JSObjectGetTypedArrayBytesPtr(ctx, buffer, exception));
-    if (exception && *exception) return nullptr;
-    if (*byteLength != 0 && !base) return nullptr;
-    return base ? (base + byte_offset) : &kEmptyByte;
-  }
-  *byteLength = JSObjectGetArrayBufferByteLength(ctx, buffer, exception);
-  if (exception && *exception) return nullptr;
-  auto* base = static_cast<uint8_t*>(
-      JSObjectGetArrayBufferBytesPtr(ctx, buffer, exception));
-  if (exception && *exception) return nullptr;
-  if (*byteLength != 0 && !base) return nullptr;
-  return base ? base : &kEmptyByte;
+  wasm::WireBytes bytes;
+  JSCEnv* env =
+      ReadBytes(ctx, constructor, ArgumentAt(ctx, argc, argv, 0),
+                ArgumentAt(ctx, argc, argv, 1), code, &bytes, exception);
+  return env ? Compile(ctx, env, bytes, code, exception) : nullptr;
 }
 
 JSValueRef JSCWasmModule::SupportBase64(JSContextRef ctx, JSObjectRef object,

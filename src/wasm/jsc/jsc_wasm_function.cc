@@ -9,7 +9,6 @@
 
 #include "common/wasm_utils.h"
 #include "jsc/js_env_jsc.h"
-#include "jsc/jsc_builtin_objects.h"
 #include "jsc/jsc_class_creator.h"
 #include "jsc/jsc_ext_api.h"
 
@@ -17,7 +16,7 @@ namespace primjs::jsc {
 
 namespace {
 constexpr size_t kInlineWasmValues = 16;
-constexpr size_t kInlineJSArgs = 32;
+constexpr size_t kInlineJSValues = 32;
 constexpr const char* kCallCode = "Call WebAssembly Function";
 
 struct JSCImportBridgeEnv {
@@ -30,83 +29,94 @@ WASM_MINSIZE void FinalizeJSCImportBridgeEnv(void* raw) {
   delete static_cast<JSCImportBridgeEnv*>(raw);
 }
 
+// JSC scans stack values. Heap-backed argument and result arrays need
+// explicit roots until the call or array construction completes.
+class JSValues {
+ public:
+  JSValues(JSContextRef ctx, size_t count)
+      : ctx_(ctx),
+        data_(count <= inline_.size() ? inline_.data()
+                                      : static_cast<JSValueRef*>(std::calloc(
+                                            count, sizeof(JSValueRef)))) {}
+  ~JSValues() {
+    if (data_ == inline_.data()) return;
+    for (size_t i = 0; i < count_; ++i) JSValueUnprotect(ctx_, data_[i]);
+    std::free(data_);
+  }
+  JSValues(const JSValues&) = delete;
+  JSValues& operator=(const JSValues&) = delete;
+
+  JSValueRef* data() { return data_; }
+  void Append(JSValueRef value) {
+    if (wasm_unlikely(data_ != inline_.data())) JSValueProtect(ctx_, value);
+    data_[count_++] = value;
+  }
+
+ private:
+  std::array<JSValueRef, kInlineJSValues> inline_;
+  JSContextRef ctx_;
+  JSValueRef* data_;
+  size_t count_ = 0;
+};
+
+// Keep the result buffer off the stack of single-result calls.
+WASM_NOINLINE JSValueRef BuildMultiValueArray(JSCEnv* env,
+                                              const wasm_val_t* results,
+                                              size_t result_count,
+                                              JSValueRef* exception) {
+  JSValues elems(env->js_ctx(), result_count);
+  if (!elems.data()) {
+    return ThrowJSCError(env->js_ctx(), ErrorTypes::kError, kCallCode,
+                         "Out of memory", exception);
+  }
+  for (size_t i = 0; i < result_count; ++i) {
+    JSValueRef elem = env->FromWasmValue(results[i], exception);
+    if (exception && *exception) return env->undef();
+    elems.Append(elem);
+  }
+  return JSObjectMakeArray(env->js_ctx(), result_count, elems.data(),
+                           exception);
+}
+
 wasm_trap_t* InvokeJSCImportBridge(void* raw_env, const wasm_val_vec_t* args,
                                    wasm_val_vec_t* results) {
   auto* bridge = static_cast<JSCImportBridgeEnv*>(raw_env);
   wasm::WasmStoreOwner* owner = bridge ? bridge->store_owner : nullptr;
-  JSCEnv* env = owner ? owner->active_jsc_env() : nullptr;
-  if (wasm_unlikely(!env || env->IsInvalid())) {
+  JSCEnv* env = JSCEnv::Active(owner);
+  if (wasm_unlikely(!env || !env->current_call())) {
     return owner ? wasm::NewJsExceptionTrap(owner->store()) : nullptr;
   }
+  JSCWasmCall* call = env->current_call();
   JSContextRef ctx = env->js_ctx();
   const size_t argc = args ? args->size : 0;
-
-  std::array<JSValueRef, kInlineJSArgs> inline_args;
-  struct HeapJSArgsGuard {
-    JSContextRef ctx = nullptr;
-    JSValueRef* ptr = nullptr;
-    size_t protected_count = 0;
-    ~HeapJSArgsGuard() {
-      for (size_t i = 0; i < protected_count; ++i) {
-        JSValueUnprotect(ctx, ptr[i]);
-      }
-      std::free(ptr);
-    }
-  } heap_guard{ctx, nullptr, 0};
-
-  JSValueRef* js_args = inline_args.data();
-  if (wasm_unlikely(argc > kInlineJSArgs)) {
-    heap_guard.ptr =
-        static_cast<JSValueRef*>(std::malloc(argc * sizeof(JSValueRef)));
-    if (!heap_guard.ptr) {
-      JSValueRef oom_exc = nullptr;
-      ThrowIfException(ctx, ErrorTypes::kError, kCallCode, "Out of memory",
-                       &oom_exc);
-      env->StashWasmException(oom_exc);
-      return wasm::NewJsExceptionTrap(owner->store());
-    }
-    js_args = heap_guard.ptr;
-  }
-
+  JSValues js_args(ctx, argc);
   JSValueRef exc = nullptr;
+  if (!js_args.data()) {
+    ThrowIfException(ctx, ErrorTypes::kError, kCallCode, "Out of memory", &exc);
+    return call->Trap(exc);
+  }
   for (size_t i = 0; i < argc; ++i) {
-    js_args[i] = env->FromWasmValue(args->data[i], &exc);
-    if (wasm_unlikely(exc != nullptr)) {
-      env->StashWasmException(exc);
-      return wasm::NewJsExceptionTrap(owner->store());
-    }
-    if (wasm_unlikely(heap_guard.ptr != nullptr)) {
-      JSValueProtect(ctx, js_args[i]);
-      heap_guard.protected_count = i + 1;
-    }
+    JSValueRef arg = env->FromWasmValue(args->data[i], &exc);
+    if (wasm_unlikely(exc)) return call->Trap(exc);
+    js_args.Append(arg);
   }
 
+  const wasm_valkind_t result_kind = bridge->single_result_kind;
   JSObjectRef undefined_receiver = const_cast<JSObjectRef>(env->undef());
   JSValueRef ret = JSObjectCallAsFunction(
-      ctx, bridge->js_fn, undefined_receiver, argc, js_args, &exc);
-  if (wasm_unlikely(owner->active_jsc_env() != env)) {
-    return wasm::NewJsExceptionTrap(owner->store());
+      ctx, bridge->js_fn, undefined_receiver, argc, js_args.data(), &exc);
+  if (wasm_unlikely(exc || JSCEnv::Active(owner) != env)) {
+    return call->Trap(exc);
   }
-  if (exc != nullptr) {
-    env->StashWasmException(exc);
-    return wasm::NewJsExceptionTrap(owner->store());
-  }
-
   if (results && results->size > 0) {
-    bool ok = false;
-    if (wasm_likely(results->size == 1)) {
-      ok = env->ToWasmValue(ret, bridge->single_result_kind, &results->data[0],
-                            &exc);
-    } else {
+    if (wasm_unlikely(results->size != 1)) {
       ThrowIfException(ctx, ErrorTypes::kTypeError, kCallCode,
                        "Multi-value host import return is unsupported", &exc);
+      return call->Trap(exc);
     }
-    if (wasm_unlikely(owner->active_jsc_env() != env)) {
-      return wasm::NewJsExceptionTrap(owner->store());
-    }
-    if (!ok) {
-      env->StashWasmException(exc);
-      return wasm::NewJsExceptionTrap(owner->store());
+    if (!env->ToWasmValue(ret, result_kind, &results->data[0], &exc) ||
+        JSCEnv::Active(owner) != env) {
+      return call->Trap(exc);
     }
   }
   return nullptr;
@@ -178,35 +188,18 @@ void JSCWasmFunction::Finalize(JSObjectRef object) {
   delete fn;
 }
 
-WASM_MINSIZE_HOT JSObjectRef JSCWasmFunction::WrapOwnedFunc(
-    JSContextRef ctx, JSCEnv* env, wasm_func_t* func, const char* name,
-    JSValueRef* exception, JSStringRef prebuilt_name,
-    JSValueRef* cached_proto) {
+WASM_MINSIZE_HOT JSObjectRef
+JSCWasmFunction::WrapOwnedFunc(JSContextRef ctx, JSCEnv* env, wasm_func_t* func,
+                               JSValueRef* exception, JSStringRef name) {
   if (wasm_unlikely(!env || !func)) return nullptr;
 
-  JSValueRef func_proto = cached_proto ? *cached_proto : nullptr;
-  if (!func_proto) {
-    JSObjectRef js_function = JSCBuiltinObjects::GetJSFunction(ctx, exception);
-    if (!js_function || (exception && *exception)) return nullptr;
-    func_proto = JSObjectGetPrototype(ctx, js_function);
-    if (cached_proto) *cached_proto = func_proto;
-  }
-
   JSObjectRef obj = JSObjectMake(ctx, class_id(), nullptr);
+  // JSObjectSetProperty() assigns instead of defining when the prototype chain
+  // already has the name, so own properties come before the prototype.
+  JSObjectSetPrototype(ctx, obj, JSValueMakeNull(ctx));
   if (!RetainWasmRootOnJSCObject(ctx, obj, env->wasm_root(), exception)) {
     return nullptr;
   }
-  JSObjectSetPrototype(ctx, obj, func_proto);
-  if (prebuilt_name || name) {
-    static JSStringRef name_prop = JSStringCreateWithUTF8CString("name");
-    JSValueRef name_val = prebuilt_name
-                              ? JSValueMakeString(ctx, prebuilt_name)
-                              : JSValueMakeString(ctx, JSString(name));
-    JSObjectSetProperty(ctx, obj, name_prop, name_val,
-                        JSClassCreator::DefaultAttr(), exception);
-    if (exception && *exception) return nullptr;
-  }
-
   JSObjectRef weak_self = nullptr;
   if (env->has_weak_ref()) {
     weak_self = env->CreateWeakWrapperRef(obj, exception);
@@ -217,14 +210,30 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmFunction::WrapOwnedFunc(
     return nullptr;
   }
   auto* opaque = new JSCWasmFunction(env, func, obj, weak_self);
+  static JSStringRef length_prop = JSStringCreateWithUTF8CString("length");
+  static JSStringRef name_prop = JSStringCreateWithUTF8CString("name");
+  constexpr JSPropertyAttributes kFunctionAttrs =
+      kJSPropertyAttributeReadOnly | kJSPropertyAttributeDontEnum;
+  if (opaque->EnsureSignature()) {
+    JSObjectSetProperty(
+        ctx, obj, length_prop,
+        JSValueMakeNumber(ctx, opaque->signature().param_count()),
+        kFunctionAttrs, nullptr);
+  }
+  if (name) {
+    JSObjectSetProperty(ctx, obj, name_prop, JSValueMakeString(ctx, name),
+                        kFunctionAttrs, nullptr);
+  }
+  JSObjectSetPrototype(ctx, obj, env->helper(JSCEnv::kFunctionProto));
   WASM_CHECK(JSObjectSetPrivate(obj, opaque));
   return obj;
 }
 
-JSObjectRef JSCWasmFunction::GetOrWrapOwnedFunc(
-    JSContextRef ctx, JSCEnv* env, wasm_func_t* func, const char* name,
-    JSValueRef* exception, JSStringRef prebuilt_name, JSValueRef* cached_proto,
-    bool* out_reused) {
+JSObjectRef JSCWasmFunction::GetOrWrapOwnedFunc(JSContextRef ctx, JSCEnv* env,
+                                                wasm_func_t* func,
+                                                JSValueRef* exception,
+                                                JSStringRef name,
+                                                bool* out_reused) {
   if (out_reused) *out_reused = false;
   if (!func) return nullptr;
   if (JSCWasmFunction* existing = Of(func)) {
@@ -250,8 +259,7 @@ JSObjectRef JSCWasmFunction::GetOrWrapOwnedFunc(
       wasm_func_set_host_info(func, nullptr);
     }
   }
-  JSObjectRef wrapped = WrapOwnedFunc(ctx, env, func, name, exception,
-                                      prebuilt_name, cached_proto);
+  JSObjectRef wrapped = WrapOwnedFunc(ctx, env, func, exception, name);
   if (!wrapped) {
     wasm_func_delete(func);
   }
@@ -282,8 +290,7 @@ JSValueRef JSCWasmFunction::CallWasmFunction(
     const JSValueRef argv[], JSValueRef* exception) {
   (void)thisObject;
   auto* fn = static_cast<JSCWasmFunction*>(JSObjectGetPrivate(function));
-  JSCEnv* env =
-      fn && fn->store_owner_ ? fn->store_owner_->active_jsc_env() : nullptr;
+  JSCEnv* env = fn ? JSCEnv::Active(fn->store_owner_) : nullptr;
   if (wasm_unlikely(!fn || !fn->func_ || !env)) {
     return ThrowJSCError(ctx, ErrorTypes::kTypeError, kCallCode,
                          "Invalid wasm function to be called.", exception);
@@ -321,7 +328,7 @@ JSValueRef JSCWasmFunction::CallWith(JSContextRef ctx, JSCEnv* env, size_t argc,
   wasm_val_t* results = values + param_count;
 
   wasm::WasmStoreOwner* call_owner = store_owner_;
-  wasm::WasmJSCallScope call_guard(call_owner);
+  JSCWasmCall call(ctx, env);
   if (call_owner && wasm_unlikely(call_owner->HasDeferredKeeps())) {
     call_owner->DrainDeferredKeepsOnJSThread();
   }
@@ -333,8 +340,7 @@ JSValueRef JSCWasmFunction::CallWith(JSContextRef ctx, JSCEnv* env, size_t argc,
             !env->ToWasmValue(arg, p_kinds[i], &values[i], exception))) {
       return undef;
     }
-    if (wasm_unlikely(!call_owner || call_owner->active_jsc_env() != env ||
-                      !func_)) {
+    if (wasm_unlikely(JSCEnv::Active(call_owner) != env || !func_)) {
       return ThrowJSCError(ctx, ErrorTypes::kTypeError, kCallCode,
                            "WebAssembly context was released during call",
                            exception);
@@ -349,8 +355,10 @@ JSValueRef JSCWasmFunction::CallWith(JSContextRef ctx, JSCEnv* env, size_t argc,
   wasm_val_vec_t res_vec = {result_count, results};
 
   wasm_trap_t* trap = wasm_func_call(func_, &arg_vec, &res_vec);
-  if (wasm_unlikely(!call_owner || call_owner->active_jsc_env() != env)) {
+  const bool threw = call.Rethrow(exception);
+  if (wasm_unlikely(threw || JSCEnv::Active(call_owner) != env)) {
     if (trap) wasm_trap_delete(trap);
+    if (threw) return undef;
     return ThrowJSCError(ctx, ErrorTypes::kTypeError, kCallCode,
                          "WebAssembly context was released during call",
                          exception);
@@ -368,17 +376,7 @@ JSValueRef JSCWasmFunction::CallWith(JSContextRef ctx, JSCEnv* env, size_t argc,
 
   if (result_count == 0) return undef;
   if (result_count == 1) return env->FromWasmValue(results[0], exception);
-
-  JSObjectRef arr = JSObjectMakeArray(ctx, 0, nullptr, exception);
-  if ((exception && *exception) || !arr) return undef;
-  for (size_t i = 0; i < result_count; ++i) {
-    JSValueRef elem = env->FromWasmValue(results[i], exception);
-    if (exception && *exception) return undef;
-    JSObjectSetPropertyAtIndex(ctx, arr, static_cast<unsigned>(i), elem,
-                               exception);
-    if (exception && *exception) return undef;
-  }
-  return arr;
+  return BuildMultiValueArray(env, results, result_count, exception);
 }
 
 }  // namespace primjs::jsc
