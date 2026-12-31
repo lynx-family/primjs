@@ -262,6 +262,35 @@ napi_status napi_set_error_code(napi_env env, napi_value error, napi_value code,
 
 }  // namespace
 
+void napi_context__jsc::InitIntrinsics() {
+  auto get_object = [this](JSObjectRef holder, const char* name) {
+    JSValueRef exception = nullptr;
+    JSValueRef value =
+        JSObjectGetProperty(context, holder, JSString(name), &exception);
+    return exception == nullptr && JSValueIsObject(context, value)
+               ? ToJSObject(value)
+               : nullptr;
+  };
+  auto protect = [this](JSObjectRef object) {
+    if (object) JSValueProtect(context, object);
+    return object;
+  };
+
+  JSObjectRef global = JSContextGetGlobalObject(context);
+  if (JSObjectRef reflect = get_object(global, "Reflect")) {
+    define_property = protect(get_object(reflect, "defineProperty"));
+  }
+  if (__builtin_available(macos 11.3, ios 14.5, *)) {
+    JSObjectRef ctor = get_object(global, "WeakRef");
+    JSObjectRef proto = ctor ? get_object(ctor, "prototype") : nullptr;
+    JSObjectRef deref = proto ? get_object(proto, "deref") : nullptr;
+    if (deref) {
+      weak_ref_ctor = protect(ctor);
+      weak_ref_deref = protect(deref);
+    }
+  }
+}
+
 namespace jscimpl {
 class Persistent;
 class NativeInfo;
@@ -274,7 +303,7 @@ struct WeakInfo {
 
 class Persistent {
  public:
-  Persistent() : _env(nullptr), _value(nullptr), _native_info(nullptr) {}
+  Persistent() = default;
 
   Persistent(napi_env env, JSObjectRef value, NativeInfo* native_info)
       : _env(env), _value(value), _native_info(native_info) {
@@ -293,6 +322,7 @@ class Persistent {
   }
 
   void Reset() {
+    ReleaseWeakRef();
     if (!_value) {
       return;
     }
@@ -307,26 +337,42 @@ class Persistent {
     _native_info = nullptr;
   }
 
-  void SetWeak(void* data, std::function<void(void*)> cb);
+  // `readable` keeps Value() accurate while weak, at the cost of a JS WeakRef.
+  void SetWeak(void* data, std::function<void(void*)> cb, bool readable);
 
-  void ClearWeak();
+  // Returns false if the target has been collected.
+  bool ClearWeak();
 
   ~Persistent() { Reset(); }
 
   bool IsEmpty() const { return _value == nullptr; }
 
-  JSObjectRef Value() { return _value; }
+  // Null if the target has been collected.
+  JSObjectRef Value();
 
  private:
   friend class NativeInfo;
   void ResetWeakInfo();
+  void ReleaseWeakRef();
+
+  // Called by the collector, where JSC forbids any call taking a JSContextRef.
+  // _weak_ref therefore stays protected until the next Reset().
+  void OnTargetCollected() {
+    _weak_info.reset();
+    _value = nullptr;
+    _native_info = nullptr;
+  }
 
   NativeInfo* _get_native_info();
 
-  napi_env _env;
-  JSObjectRef _value;
-  NativeInfo* _native_info;
+  napi_env _env = nullptr;
+  JSObjectRef _value = nullptr;
+  NativeInfo* _native_info = nullptr;
   std::unique_ptr<WeakInfo> _weak_info;
+  // The JS WeakRef of a readable weak handle. _value alone cannot tell whether
+  // the target is alive: _weak_info is only notified once the target's
+  // NativeInfo holder is collected, and that object can outlive the target.
+  JSObjectRef _weak_ref = nullptr;
 };
 
 enum class NativeType { Constructor, External, Function, CustomClass };
@@ -344,13 +390,12 @@ class NativeInfo final {
     };
     std::vector<QueuedCallback> callbacks;
     callbacks.reserve(_weakRefs.size());
-    std::vector<Persistent*> refs(std::begin(_weakRefs), std::end(_weakRefs));
-    for (Persistent* ref : refs) {
+    for (Persistent* ref : _weakRefs) {
       if (ref->_weak_info) {
         callbacks.push_back(QueuedCallback{ref->_env, ref->_weak_info->cb,
                                            ref->_weak_info->cb_arg});
       }
-      ref->Reset();
+      ref->OnTargetCollected();
     }
     for (auto& item : callbacks) {
       if (item.env && item.env->ctx && item.cb) {
@@ -381,6 +426,8 @@ class NativeInfo final {
   const napi_env _env;
   const NativeType _type;
   void* _data;
+  // The object EnsureNativeInfo created this for. Only compared, never used.
+  JSObjectRef _owner = nullptr;
   std::list<Persistent*> _weakRefs;
 };
 
@@ -496,13 +543,16 @@ class RefBase : protected Finalizer, RefTracker {
 
 class Reference : public RefBase {
  protected:
-  template <typename... Args>
   Reference(napi_env env, JSObjectRef value, NativeInfo* native_info,
-            Args&&... args)
-      : RefBase(env, std::forward<Args>(args)...),
-        _persistent(env, value, native_info) {
+            uint32_t initial_refcount, bool delete_self,
+            napi_finalize finalize_callback, void* finalize_data,
+            void* finalize_hint)
+      : RefBase(env, initial_refcount, delete_self, finalize_callback,
+                finalize_data, finalize_hint),
+        _persistent(env, value, native_info),
+        _readable(!delete_self) {
     if (RefCount() == 0) {
-      _persistent.SetWeak(this, FinalizeCallback);
+      _persistent.SetWeak(this, FinalizeCallback, _readable);
     }
   }
 
@@ -530,11 +580,10 @@ class Reference : public RefBase {
     if (_persistent.IsEmpty()) {
       return 0;
     }
-    uint32_t refcount = RefBase::Ref();
-    if (refcount == 1) {
-      _persistent.ClearWeak();
+    if (RefCount() == 0 && !_persistent.ClearWeak()) {
+      return 0;
     }
-    return refcount;
+    return RefBase::Ref();
   }
 
   inline uint32_t Unref() {
@@ -544,7 +593,7 @@ class Reference : public RefBase {
     uint32_t old_refcount = RefCount();
     uint32_t refcount = RefBase::Unref();
     if (old_refcount == 1 && refcount == 0) {
-      _persistent.SetWeak(this, FinalizeCallback);
+      _persistent.SetWeak(this, FinalizeCallback, _readable);
     }
     return refcount;
   }
@@ -559,6 +608,8 @@ class Reference : public RefBase {
   }
 
   Persistent _persistent;
+  // Self-deleting references are never handed out, so nobody reads them.
+  const bool _readable;
 };
 
 namespace {
@@ -747,35 +798,82 @@ class External {
 };
 
 NativeInfo* NativeInfo::EnsureNativeInfo(napi_env env, JSObjectRef obj) {
-  NativeInfo* info;
+  JSContextRef ctx = env->ctx->context;
   JSValueRef exception = nullptr;
 
   static const JSStringRef magic =
       JSStringCreateWithUTF8CString("@#finalizerInfoMagicProp@#");
 
-  JSValueRef info_holder =
-      JSObjectGetProperty(env->ctx->context, obj, magic, &exception);
+  JSValueRef info_holder = JSObjectGetProperty(ctx, obj, magic, &exception);
   assert(exception == nullptr);
 
-  if (JSValueIsUndefined(env->ctx->context, info_holder)) {
-    napi_value new_info_holder;
-    info = External::Create(env, &new_info_holder);
-
-    JSObjectSetProperty(
-        env->ctx->context, obj, magic, ToJSValue(new_info_holder),
-        kJSPropertyAttributeReadOnly | kJSPropertyAttributeDontEnum |
-            kJSPropertyAttributeDontDelete,
-        &exception);
-    assert(exception == nullptr);
-  } else {
-    info =
+  NativeInfo* found = nullptr;
+  if (!JSValueIsUndefined(ctx, info_holder)) {
+    found =
         static_cast<NativeInfo*>(JSObjectGetPrivate(ToJSObject(info_holder)));
+    // The lookup includes the prototype chain. An inherited holder lives as
+    // long as the prototype, so it cannot report that obj was collected.
+    if (found == nullptr || found->_owner == obj) {
+      return found;
+    }
   }
-  assert(exception == nullptr);
-  return info;
+
+  napi_value new_info_holder;
+  NativeInfo* info = External::Create(env, &new_info_holder);
+  info->_owner = obj;
+
+  if (found == nullptr) {
+    JSObjectSetProperty(ctx, obj, magic, ToJSValue(new_info_holder),
+                        kJSPropertyAttributeReadOnly |
+                            kJSPropertyAttributeDontEnum |
+                            kJSPropertyAttributeDontDelete,
+                        &exception);
+    assert(exception == nullptr);
+    return info;
+  }
+
+  // JSObjectSetProperty would assign to the inherited read-only property
+  // instead of shadowing it. Omitted attributes default to false.
+  JSObjectRef descriptor = JSObjectMake(ctx, nullptr, nullptr);
+  JSObjectSetProperty(ctx, descriptor, JSString("value"),
+                      ToJSValue(new_info_holder), kJSPropertyAttributeNone,
+                      &exception);
+  JSValueRef args[] = {obj, JSValueMakeString(ctx, magic), descriptor};
+  if (exception == nullptr && env->ctx->define_property != nullptr) {
+    JSValueRef defined = JSObjectCallAsFunction(ctx, env->ctx->define_property,
+                                                nullptr, 3, args, &exception);
+    if (exception == nullptr && JSValueToBoolean(ctx, defined)) {
+      return info;
+    }
+  }
+  // obj is not extensible, is a proxy, or had the holder copied to it from
+  // another object. Share the holder that was found.
+  return found;
 }
 
-inline void Persistent::SetWeak(void* data, std::function<void(void*)> cb) {
+inline JSObjectRef Persistent::Value() {
+  if (_weak_ref == nullptr || _value == nullptr) {
+    return _value;
+  }
+  JSContextRef ctx = _env->ctx->context;
+  JSValueRef exception = nullptr;
+  JSValueRef target = JSObjectCallAsFunction(ctx, _env->ctx->weak_ref_deref,
+                                             _weak_ref, 0, nullptr, &exception);
+  return exception == nullptr && JSValueIsObject(ctx, target)
+             ? ToJSObject(target)
+             : nullptr;
+}
+
+inline void Persistent::ReleaseWeakRef() {
+  if (_weak_ref != nullptr) {
+    JSObjectRef weak_ref = _weak_ref;
+    _weak_ref = nullptr;
+    JSValueUnprotect(_env->ctx->context, weak_ref);
+  }
+}
+
+inline void Persistent::SetWeak(void* data, std::function<void(void*)> cb,
+                                bool readable) {
   if (IsEmpty()) {
     return;
   }
@@ -784,19 +882,43 @@ inline void Persistent::SetWeak(void* data, std::function<void(void*)> cb) {
     _weak_info->cb_arg = data;
     _weak_info->cb = cb;
   } else {
-    JSValueUnprotect(_env->ctx->context, _value);
-
+    // The calls below can run a GC, so keep the target protected until the end.
+    napi_context ctx = _env->ctx;
+    JSObjectRef value = _value;
     _weak_info.reset(
         new WeakInfo{_get_native_info()->AddWeakRef(this), cb, data});
+    if (readable && ctx->weak_ref_ctor != nullptr) {
+      JSValueRef arg = value;
+      JSValueRef exception = nullptr;
+      JSObjectRef weak_ref = JSObjectCallAsConstructor(
+          ctx->context, ctx->weak_ref_ctor, 1, &arg, &exception);
+      if (exception == nullptr && weak_ref != nullptr) {
+        JSValueProtect(ctx->context, weak_ref);
+        _weak_ref = weak_ref;
+      }
+    }
+    JSValueUnprotect(ctx->context, value);
   }
 }
 
-inline void Persistent::ClearWeak() {
+inline bool Persistent::ClearWeak() {
   if (IsEmpty()) {
-    return;
+    return false;
   }
-  JSValueProtect(_env->ctx->context, _value);
+  JSContextRef ctx = _env->ctx->context;
+  JSObjectRef value = Value();
+  if (value == nullptr) {
+    return false;
+  }
+  JSValueProtect(ctx, value);
+  // Entering JSC runs pending finalizers, which may have detached this handle.
+  if (!_weak_info) {
+    JSValueUnprotect(ctx, value);
+    return false;
+  }
   ResetWeakInfo();
+  ReleaseWeakRef();
+  return true;
 }
 
 inline void Persistent::ResetWeakInfo() {
