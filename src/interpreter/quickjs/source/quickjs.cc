@@ -52738,6 +52738,11 @@ QJS_STATIC LEPUSValue js_typed_array_get_toStringTag(LEPUSContext *ctx,
   return LEPUS_AtomToString(ctx, ctx->rt->class_array[p->class_id].class_name);
 }
 
+static inline BOOL typed_array_is_bigint(int class_id) {
+  return class_id == JS_CLASS_BIG_INT64_ARRAY ||
+         class_id == JS_CLASS_BIG_UINT64_ARRAY;
+}
+
 QJS_STATIC LEPUSValue js_typed_array_set_internal(LEPUSContext *ctx,
                                                   LEPUSValueConst dst,
                                                   LEPUSValueConst src,
@@ -52779,6 +52784,11 @@ QJS_STATIC LEPUSValue js_typed_array_set_internal(LEPUSContext *ctx,
       memmove(dest_abuf->data + dest_ta->offset + (offset << shift),
               src_abuf->data + src_ta->offset, src_len << shift);
       goto done;
+    }
+    if (typed_array_is_bigint(src_p->class_id) !=
+        typed_array_is_bigint(p->class_id)) {
+      LEPUS_ThrowTypeError(ctx, "cannot mix BigInt and other types");
+      goto fail;
     }
     if (dest_abuf->data == src_abuf->data) {
       /* copying between the same buffer using different types of mappings
@@ -53531,11 +53541,6 @@ QJS_STATIC LEPUSValue js_typed_array_reverse(LEPUSContext *ctx,
     }
   }
   return LEPUS_DupValue(ctx, this_val);
-}
-
-static inline BOOL typed_array_is_bigint(int class_id) {
-  return class_id == JS_CLASS_BIG_INT64_ARRAY ||
-         class_id == JS_CLASS_BIG_UINT64_ARRAY;
 }
 
 static void slice_memcpy(uint8_t *dst, const uint8_t *src, size_t len) {
