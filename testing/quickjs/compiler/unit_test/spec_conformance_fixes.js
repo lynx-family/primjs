@@ -116,6 +116,17 @@ check("valid escapes",
        /A/.test("A"), "\x41\u{42}C", /\x{2}/.test("xx")],
       [true, true, true, true, "ABC", true]);
 
+// RegExp.source must be safe to use in a regular expression literal.
+for (const [ch, escaped] of [["\n", "\\n"], ["\r", "\\r"],
+                             ["\u2028", "\\u2028"], ["\u2029", "\\u2029"]]) {
+  for (const pattern of [ch, "\\" + ch]) {
+    const re = new RegExp(pattern);
+    check("RegExp.source " + JSON.stringify(pattern), re.source, escaped);
+    check("RegExp.toString", re.toString(), "/" + escaped + "/");
+    check("RegExp literal round trip", eval(re.toString()).test(ch), true);
+  }
+}
+
 // Proxy ownKeys must return an object.
 check("ownKeys primitive",
       [1, "abc", true].map(

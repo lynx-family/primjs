@@ -42441,7 +42441,14 @@ QJS_STATIC LEPUSValue js_regexp_get_source(LEPUSContext *ctx,
     c2 = -1;
     switch (c = string_get(p, i++)) {
       case '\\':
-        if (i < n) c2 = string_get(p, i++);
+        if (i < n) {
+          c2 = string_get(p, i);
+          if (c2 == '\n' || c2 == '\r' || c2 == 0x2028 || c2 == 0x2029) {
+            /* ignore the preceding '\' */
+            continue;
+          }
+          i++;
+        }
         break;
       case ']':
         bra = 0;
@@ -42466,6 +42473,13 @@ QJS_STATIC LEPUSValue js_regexp_get_source(LEPUSContext *ctx,
           c2 = '/';
         }
         break;
+      default:
+        if (c == 0x2028 || c == 0x2029) {
+          char buf[16];
+          snprintf(buf, sizeof(buf), "\\u%04x", c);
+          string_buffer_puts8(b, buf);
+          continue;
+        }
     }
     string_buffer_putc16(b, c);
     if (c2 >= 0) string_buffer_putc16(b, c2);
