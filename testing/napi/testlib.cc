@@ -3214,6 +3214,171 @@ TEST(NAPIJSCLifecycleTest,
   }
 }
 
+// JSC only reports the death of the hidden NativeInfo holder that N-API stores
+// on an object. Weak references must follow the object itself.
+class NAPIJSCWeakReferenceTest : public ::testing::Test {
+ protected:
+  static constexpr int kCount = 512;
+
+  void SetUp() override {
+    jsc_ctx_ = JSGlobalContextCreate(nullptr);
+    env_ = napi_new_env();
+    napi_attach_jsc(env_, jsc_ctx_);
+  }
+
+  void TearDown() override {
+    napi_detach_jsc(env_);
+    napi_free_env(env_);
+    JSGlobalContextRelease(jsc_ctx_);
+  }
+
+  napi_value Run(const char* code) {
+    napi_value result = nullptr;
+    EXPECT_EQ(env_->napi_run_script(env_, code, strlen(code), "", &result),
+              napi_ok);
+    return result;
+  }
+
+  // Creates kCount unreachable objects, each with a weak reference and a
+  // finalizer, by calling the JS function `create`.
+  void CreateWeakReferences(napi_value create, bool retain_holders = false) {
+    JSStringRef holder_key =
+        JSStringCreateWithUTF8CString("@#finalizerInfoMagicProp@#");
+    for (int i = 0; i < kCount; ++i) {
+      napi_value object = nullptr;
+      ASSERT_EQ(
+          env_->napi_call_function(env_, nullptr, create, 0, nullptr, &object),
+          napi_ok);
+      ASSERT_EQ(env_->napi_create_reference(env_, object, 0, &refs_[i]),
+                napi_ok);
+      ASSERT_EQ(
+          env_->napi_add_finalizer(
+              env_, object, &finalized_,
+              [](napi_env, void* data, void*) { ++*static_cast<int*>(data); },
+              nullptr, nullptr),
+          napi_ok);
+      if (retain_holders) {
+        JSValueRef holder = JSObjectGetProperty(
+            jsc_ctx_,
+            JSValueToObject(jsc_ctx_, napi_js_value_to_jsc_value(env_, object),
+                            nullptr),
+            holder_key, nullptr);
+        ASSERT_TRUE(JSValueIsObject(jsc_ctx_, holder));
+        JSValueProtect(jsc_ctx_, holder);
+      }
+    }
+    JSStringRelease(holder_key);
+  }
+
+  // Collects garbage and returns how many weak references were cleared. JSC
+  // scans the stack conservatively, so a few objects may survive.
+  int CollectAndCountCleared() {
+    Run("for (let i = 0; i < 1000; ++i) ({ i });");
+    JSSynchronousGarbageCollectForDebugging(jsc_ctx_);
+    int cleared = 0;
+    for (napi_ref ref : refs_) {
+      napi_value value = nullptr;
+      EXPECT_EQ(env_->napi_get_reference_value(env_, ref, &value), napi_ok);
+      uint32_t count = 99;
+      EXPECT_EQ(env_->napi_reference_ref(env_, ref, &count), napi_ok);
+      EXPECT_EQ(count, value == nullptr ? 0u : 1u);
+      if (value == nullptr) {
+        ++cleared;
+        continue;
+      }
+      // A returned value must be usable, as when promoting a weak reference.
+      napi_ref strong = nullptr;
+      EXPECT_EQ(env_->napi_create_reference(env_, value, 1, &strong), napi_ok);
+      EXPECT_EQ(env_->napi_delete_reference(env_, strong), napi_ok);
+    }
+    return cleared;
+  }
+
+  JSGlobalContextRef jsc_ctx_ = nullptr;
+  napi_env env_ = nullptr;
+  napi_ref refs_[kCount] = {};
+  int finalized_ = 0;
+};
+
+TEST_F(NAPIJSCWeakReferenceTest, PrototypeWithReferenceDoesNotKeepValueStale) {
+  napi_value proto = Run("globalThis.proto = {}; proto");
+  napi_ref proto_ref = nullptr;
+  ASSERT_EQ(env_->napi_create_reference(env_, proto, 1, &proto_ref), napi_ok);
+
+  CreateWeakReferences(Run("() => Object.create(proto)"));
+  EXPECT_GT(CollectAndCountCleared(), kCount / 2);
+  EXPECT_GT(finalized_, kCount / 2);
+}
+
+TEST_F(NAPIJSCWeakReferenceTest, RetainedHolderDoesNotKeepValueStale) {
+  CreateWeakReferences(Run("() => ({})"), true);
+  EXPECT_GT(CollectAndCountCleared(), kCount / 2);
+}
+
+TEST_F(NAPIJSCWeakReferenceTest, SharedHolderDoesNotKeepValueStale) {
+  napi_value proto = Run("globalThis.proto = {}; proto");
+  napi_ref proto_ref = nullptr;
+  ASSERT_EQ(env_->napi_create_reference(env_, proto, 1, &proto_ref), napi_ok);
+
+  // Neither object accepts a holder of its own. The failed attempt must not
+  // leave an exception behind.
+  CreateWeakReferences(
+      Run("let n = 0; () => ++n % 2 ? "
+          "Object.preventExtensions(Object.create(proto))"
+          "                         : new Proxy(proto, {})"));
+  bool pending = true;
+  EXPECT_EQ(env_->napi_is_exception_pending(env_, &pending), napi_ok);
+  EXPECT_FALSE(pending);
+  EXPECT_GT(CollectAndCountCleared(), kCount / 2);
+}
+
+TEST_F(NAPIJSCWeakReferenceTest, ReferenceSwitchesBetweenWeakAndStrong) {
+  CreateWeakReferences(Run("() => ({})"));
+  for (napi_ref ref : refs_) {
+    uint32_t count = 0;
+    ASSERT_EQ(env_->napi_reference_ref(env_, ref, &count), napi_ok);
+    if (count == 0) continue;  // Already collected.
+    ASSERT_EQ(env_->napi_reference_unref(env_, ref, &count), napi_ok);
+    ASSERT_EQ(count, 0u);
+    ASSERT_EQ(env_->napi_reference_ref(env_, ref, &count), napi_ok);
+  }
+  int cleared = 0;
+  for (int i = 0; i < 2; ++i) {
+    JSSynchronousGarbageCollectForDebugging(jsc_ctx_);
+    int null_values = 0;
+    for (napi_ref ref : refs_) {
+      napi_value value = nullptr;
+      ASSERT_EQ(env_->napi_get_reference_value(env_, ref, &value), napi_ok);
+      null_values += value == nullptr;
+    }
+    // Strong references keep every remaining target alive.
+    if (i == 0) cleared = null_values;
+    EXPECT_EQ(null_values, cleared);
+  }
+  EXPECT_LT(cleared, kCount);
+  EXPECT_EQ(finalized_, cleared);
+}
+
+TEST_F(NAPIJSCWeakReferenceTest, WrapIsNotInheritedFromPrototype) {
+  napi_value base = Run("globalThis.base = {}; base");
+  napi_value derived = Run("globalThis.derived = Object.create(base); derived");
+  int base_data = 0;
+  int derived_data = 0;
+  void* data = nullptr;
+  ASSERT_EQ(env_->napi_wrap_spec_compliant(env_, base, &base_data, nullptr,
+                                           nullptr, nullptr),
+            napi_ok);
+  EXPECT_EQ(env_->napi_unwrap_spec_compliant(env_, derived, &data),
+            napi_invalid_arg);
+  ASSERT_EQ(env_->napi_wrap_spec_compliant(env_, derived, &derived_data,
+                                           nullptr, nullptr, nullptr),
+            napi_ok);
+  ASSERT_EQ(env_->napi_unwrap_spec_compliant(env_, derived, &data), napi_ok);
+  EXPECT_EQ(data, &derived_data);
+  ASSERT_EQ(env_->napi_unwrap_spec_compliant(env_, base, &data), napi_ok);
+  EXPECT_EQ(data, &base_data);
+}
+
 // Draining N finalizers queued by one GC must cost O(N): every finalized
 // delete_self reference cancels its own queue entry from ~RefBase.
 TEST(NAPIJSCLifecycleTest, DrainManyFinalizersFromOneGCIsLinear) {

@@ -100,6 +100,7 @@ struct napi_context__jsc {
         JSValueProtect(context, func_proto);
       }
     }
+    InitIntrinsics();
     new_string_utf8_flag =
         GetSettingsWithKey("new_jsc_napi_create_string_utf8");
   }
@@ -120,6 +121,9 @@ struct napi_context__jsc {
     pending_finalizer_index.clear();
     jscimpl::RefTracker::FinalizeAll(&finalizing_reflist);
     jscimpl::RefTracker::FinalizeAll(&reflist);
+    for (JSObjectRef fn : {define_property, weak_ref_ctor, weak_ref_deref}) {
+      if (fn) JSValueUnprotect(context, fn);
+    }
     JSGlobalContextRelease(context);
   }
 
@@ -224,9 +228,19 @@ struct napi_context__jsc {
 
   JSValueRef func_proto{};
 
+  // Built-ins captured before user code can replace them. The WeakRef ones are
+  // null on systems without WeakRef (before iOS 14.5 and macOS 11.3).
+  // define_property is Reflect.defineProperty, which reports failure without
+  // creating a costly exception.
+  JSObjectRef define_property{};
+  JSObjectRef weak_ref_ctor{};
+  JSObjectRef weak_ref_deref{};
+
   std::unordered_map<uint64_t, void*> instance_data_registry;
 
  private:
+  void InitIntrinsics();
+
   int refs = 1;
 #ifdef NAPI_ENABLE_WASM
   std::atomic<bool> ctx_invalid;
