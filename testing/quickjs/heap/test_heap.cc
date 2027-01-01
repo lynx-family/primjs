@@ -1905,6 +1905,45 @@ struct ExternalOwner {
   }
 };
 
+class ExternalGrowthObserver final : public GCObserver {
+ public:
+  explicit ExternalGrowthObserver(LEPUSRuntime *runtime) : rt(runtime) {}
+
+  void OnGC(std::string info) override {
+    if (info.find("is_full_gc") == std::string::npos) return;
+    ++calls;
+    if (calls == 1) NapiAdjustExternalMemory(rt, 64 * kExternalMB);
+  }
+
+  LEPUSRuntime *rt;
+  int calls = 0;
+};
+
+static void CheckDeferredExternalReport(LEPUSRuntime *rt, bool explicit_gc) {
+  ExternalGrowthObserver observer(rt);
+  ScopedGCObserverRegistration registration(rt, &observer);
+  const auto total = (explicit_gc ? 64 : 104) * kExternalMB;
+  if (explicit_gc) {
+    LEPUS_RunGC(rt);
+  } else {
+    EXPECT_EQ(NapiAdjustExternalMemory(rt, 40 * kExternalMB), total);
+  }
+  EXPECT_EQ(observer.calls, 1);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, 0), total);
+  EXPECT_EQ(observer.calls, 1);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, 1), total + 1);
+  EXPECT_EQ(observer.calls, 2);
+  EXPECT_EQ(NapiAdjustExternalMemory(rt, -total - 1), 0);
+}
+
+TEST_F(HeapTest, ExternalMemoryDefersObserverGrowth) {
+  CheckDeferredExternalReport(LEPUS_GetRuntime(ctx), false);
+}
+
+TEST_F(HeapTest, ExternalMemoryDefersObserverGrowthFromExplicitGC) {
+  CheckDeferredExternalReport(LEPUS_GetRuntime(ctx), true);
+}
+
 static void StartConcurrentMark(LEPUSRuntime *rt) {
   rt->ros_->GetGCTracer()->SetGCTaskType(ROS_GC::GCTaskType::kDoConMark);
   rt->collector_->RunFullCollection();
