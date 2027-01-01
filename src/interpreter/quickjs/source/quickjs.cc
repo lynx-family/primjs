@@ -55990,8 +55990,33 @@ int64_t NapiAdjustExternalMemory(LEPUSRuntime *rt, int64_t size) {
   int64_t adjusted_value = 0;
 #ifdef ENABLE_COMPATIBLE_MM
   if (rt->gc_enable) {
-    rt->ros_->outer_heap_size += size;
-    adjusted_value = rt->ros_->outer_heap_size;
+    auto *ros = rt->ros_;
+    if (size == 0) return static_cast<int64_t>(ros->napi_external_size);
+    // Only the Node-API result wraps at 64 bits.
+    (void)__builtin_add_overflow(ros->napi_external_size, size,
+                                 &ros->napi_external_size);
+    ros->napi_external_low =
+        std::min(ros->napi_external_low, ros->napi_external_size);
+    // Scale with the retained memory so that a growing live set does not
+    // trigger a collection for every report.
+    constexpr unsigned __int128 kMinGrowth = 32 * 1024 * 1024;
+    const __int128 low = ros->napi_external_low;
+    const unsigned __int128 heap = ros->GetAllocatedSize();
+    const unsigned __int128 retained =
+        low < -static_cast<__int128>(heap) ? 0 : heap + low;
+    const unsigned __int128 growth =
+        static_cast<unsigned __int128>(ros->napi_external_size) - low;
+    if (size > 0 && growth > std::max(kMinGrowth, retained / 2) &&
+        !ros->InGCPauseSuppressionMode() && !rt->collector_->IsForbidGC()) {
+      // Set before the collection so that growth reported by finalizers stays
+      // pending for the next report.
+      ros->napi_external_low = ros->napi_external_size;
+      // A concurrent collection already in progress can miss new garbage, so
+      // finish it and mark again.
+      rt->collector_->RunFullCollection(0, ROS_GC::kEagerLevelMin,
+                                        /*forceParallel=*/true);
+    }
+    adjusted_value = static_cast<int64_t>(ros->napi_external_size);
   }
 #endif
   return adjusted_value;

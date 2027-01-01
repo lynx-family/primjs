@@ -32848,6 +32848,18 @@ void JS_ReportGCInfo(LEPUSRuntime *rt, GCInfoUpdateReason reason) {
             << "  ]\n"
             << "}\n";
     std::string gc_info_str = gc_info.str();
+#ifdef ENABLE_COMPATIBLE_MM
+    struct ObserverScope {
+      ROS_GC::MarkSweepCollector *collector;
+      explicit ObserverScope(LEPUSRuntime *rt)
+          : collector(rt->gc_enable ? rt->collector_ : nullptr) {
+        if (collector) collector->SetForbidGC();
+      }
+      ~ObserverScope() {
+        if (collector) collector->ResetForbidGC();
+      }
+    } scope(rt);
+#endif
     observer->OnGC(std::move(gc_info_str));
   }
   rt->gc_info_interval_size = 0;

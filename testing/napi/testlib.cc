@@ -2019,6 +2019,41 @@ TEST_P(NAPITest, External) {
   EXPECT_EQ(v.Data(), num);
 }
 
+TEST_P(NAPITest, AdjustExternalMemoryCollectsGarbage) {
+  if (std::get<0>(GetParam()) != "QJS") {
+    GTEST_SKIP() << "Covers the QuickJS collector";
+  }
+  constexpr int64_t kBytes = 16 * 1024 * 1024;
+  constexpr int kCount = 64;
+  int64_t total = 0;
+  ASSERT_EQ(napi_adjust_external_memory_primjs(env, 1, &total), napi_ok);
+  if (total == 0) {
+    GTEST_SKIP() << "Reference counting does not track external memory";
+  }
+  ASSERT_EQ(napi_adjust_external_memory_primjs(env, -1, &total), napi_ok);
+  ASSERT_EQ(total, 0);
+
+  // The finalizers can outlive this scope: the runtime runs the rest.
+  static int finalized;
+  finalized = 0;
+  for (int i = 0; i < kCount; ++i) {
+    HandleScope scope(env);
+    Napi::Object object = Napi::Object::New(env);
+    ASSERT_EQ(napi_add_finalizer_primjs(
+                  env, object, nullptr,
+                  [](napi_env env, void*, void*) {
+                    ++finalized;
+                    int64_t ignored;
+                    napi_adjust_external_memory_primjs(env, -kBytes, &ignored);
+                  },
+                  nullptr, nullptr),
+              napi_ok);
+    ASSERT_EQ(napi_adjust_external_memory_primjs(env, kBytes, &total), napi_ok);
+    ASSERT_EQ(total, (i + 1 - finalized) * kBytes);
+  }
+  EXPECT_GT(finalized, kCount / 2);
+}
+
 TEST_P(NAPITest, Equals) {
   if (std::get<0>(GetParam()) != "QJS") {
     // FIXME quickjs have no such functions
