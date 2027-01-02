@@ -26,6 +26,12 @@ class JSCWasmInstance {
                                        JSObjectRef constructor, size_t argc,
                                        const JSValueRef argv[],
                                        JSValueRef* exception);
+  // Throws a TypeError unless `imports` is undefined or an object.
+  static bool CheckImportObject(JSCEnv* env, JSValueRef imports,
+                                JSValueRef* exception);
+  static JSObjectRef Instantiate(JSContextRef ctx, JSCEnv* env,
+                                 JSValueRef module, JSValueRef imports,
+                                 JSValueRef* exception);
   JSCKeepSet& keep_set() { return keep_set_; }
   const JSCKeepSet& keep_set() const { return keep_set_; }
 

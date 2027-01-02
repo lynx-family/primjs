@@ -4,17 +4,48 @@
 
 #include "jsc/jsc_ext_api.h"
 
-#include <climits>
 #include <cmath>
-#include <cstdio>
-#include <cstring>
+#include <cstdlib>
+#include <limits>
 
 #include "common/js_type.h"
+#include "common/messages.h"
 #include "common/wasm_utils.h"
+#include "jsc/js_env_jsc.h"
 #include "jsc/jsc_builtin_objects.h"
 #include "jsc/jsc_class_creator.h"
+#include "jsc/jsc_wasm.h"
 
 namespace primjs::jsc {
+
+WASM_MINSIZE_HOT JSString::JSString(const wasm_name_t& name) {
+  // UTF-16 never needs more units than UTF-8 needs bytes.
+  JSChar inline_units[64];
+  JSChar* units =
+      name.size <= sizeof(inline_units) / sizeof(JSChar)
+          ? inline_units
+          : static_cast<JSChar*>(std::malloc(name.size * sizeof(JSChar)));
+  size_t count = 0;
+  // Module validation has already rejected malformed UTF-8.
+  for (size_t i = 0; units && i < name.size;) {
+    uint32_t c = static_cast<uint8_t>(name.data[i++]);
+    if (c >= 0x80) {
+      const int trailing = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : 1;
+      c &= 0x3f >> trailing;
+      for (int k = 0; k < trailing && i < name.size; ++k) {
+        c = c << 6 | (name.data[i++] & 0x3f);
+      }
+    }
+    if (c >= 0x10000) {
+      c -= 0x10000;
+      units[count++] = static_cast<JSChar>(0xd800 | c >> 10);
+      c = 0xdc00 | (c & 0x3ff);
+    }
+    units[count++] = static_cast<JSChar>(c);
+  }
+  string_ = JSStringCreateWithCharacters(units, count);
+  if (units != inline_units) std::free(units);
+}
 
 JSObjectRef JSFunctionMake(JSContextRef ctx, const char* name,
                            JSObjectCallAsFunctionCallback cb) {
@@ -23,6 +54,9 @@ JSObjectRef JSFunctionMake(JSContextRef ctx, const char* name,
 
 void InitConstructor(JSContextRef ctx, JSObjectRef ctor, const char* name,
                      JSObjectRef prototype, JSValueRef* exception) {
+  JSObjectSetProperty(
+      ctx, ctor, JSString("length"), JSValueMakeNumber(ctx, 1),
+      kJSPropertyAttributeReadOnly | kJSPropertyAttributeDontEnum, exception);
   JSValueRef name_str = JSValueMakeString(ctx, JSString(name));
   JSObjectSetProperty(ctx, ctor, JSString("name"), name_str,
                       kJSPropertyAttributeReadOnly |
@@ -138,89 +172,127 @@ bool HasInstance(JSContextRef ctx, JSObjectRef constructor, JSValueRef value,
 JSValueRef ThrowCallException(JSContextRef ctx, JSObjectRef function,
                               JSObjectRef thisObject, size_t argc,
                               const JSValueRef argv[], JSValueRef* exception) {
+  (void)function;
   (void)thisObject;
   (void)argc;
   (void)argv;
-  if (exception) {
-    char str[128] = "an object";
-    JSStringRef js_str = JSValueToStringCopy(ctx, function, nullptr);
-    if (js_str != nullptr) {
-      JSStringGetUTF8CString(js_str, str, sizeof(str));
-      JSStringRelease(js_str);
-    }
-    char msg[256] = {0};
-    std::snprintf(msg, sizeof(msg),
-                  "Exception by invoke Object without [[Call]] on %s", str);
-    ThrowIfException(ctx, ErrorTypes::kTypeError, "", msg, exception);
-  }
-  return JSValueMakeUndefined(ctx);
+  return ThrowJSCError(ctx, ErrorTypes::kTypeError, "",
+                       "Constructor requires 'new'", exception);
 }
 
-bool JSValueGetInt32(JSContextRef ctx, JSValueRef js_val, int32_t* res,
-                     JSValueRef* exception) {
+WASM_MINSIZE_HOT bool JSValueToUint32(JSContextRef ctx, JSValueRef value,
+                                      const char* code, uint32_t* out,
+                                      JSValueRef* exception) {
   JSValueRef local_exc = nullptr;
-  double ret = JSValueToNumber(ctx, js_val, &local_exc);
+  const double number = std::trunc(JSValueToNumber(ctx, value, &local_exc));
   if (local_exc) {
-    if (exception) *exception = local_exc;
+    *exception = local_exc;
     return false;
   }
-  if (!std::isfinite(ret) || ret > INT32_MAX || ret < INT32_MIN) {
+  // JSValueToNumber() converts a BigInt that ToNumber() would reject.
+  if (!(number >= 0 && number <= std::numeric_limits<uint32_t>::max()) ||
+      JSCEnv::IsBigInt(ctx, value)) {
+    ThrowIfException(ctx, ErrorTypes::kTypeError, code,
+                     ErrorMessages::kNoConvertibleNum_1002, exception);
     return false;
   }
-  *res = static_cast<int32_t>(ret);
+  *out = static_cast<uint32_t>(number);
+  return true;
+}
+
+WASM_MINSIZE bool ReadLimits(JSContextRef ctx, JSValueRef descriptor,
+                             const char* code, uint32_t* initial,
+                             uint32_t* maximum, bool* has_maximum,
+                             JSValueRef* exception) {
+  if (!JSValueIsObject(ctx, descriptor)) {
+    ThrowIfException(ctx, ErrorTypes::kTypeError, code,
+                     ErrorMessages::kDescriptorNeeded_1002, exception);
+    return false;
+  }
+  JSObjectRef object = JSValueToObject(ctx, descriptor, nullptr);
+  // A missing `initial` converts to NaN, which is out of range.
+  JSValueRef min =
+      JSObjectGetProperty(ctx, object, JSString("initial"), exception);
+  if (*exception || !JSValueToUint32(ctx, min, code, initial, exception)) {
+    return false;
+  }
+  JSValueRef max =
+      JSObjectGetProperty(ctx, object, JSString("maximum"), exception);
+  if (*exception) return false;
+  *has_maximum = !JSValueIsUndefined(ctx, max);
+  if (!*has_maximum) return true;
+  if (!JSValueToUint32(ctx, max, code, maximum, exception)) return false;
+  if (*maximum < *initial) {
+    ThrowIfException(ctx, ErrorTypes::kRangeError, code,
+                     "maximum must not be smaller than initial", exception);
+    return false;
+  }
   return true;
 }
 
 namespace {
-JSObjectRef CreateError(JSContextRef ctx, JSObjectRef global, const char* err,
-                        JSValueRef msg, JSValueRef* exception) {
-  JSValueRef error_ctor_value =
-      JSObjectGetProperty(ctx, global, JSString(err), exception);
-  if (exception && *exception) return nullptr;
-  JSObjectRef error_ctor = JSValueToObject(ctx, error_ctor_value, exception);
-  if ((exception && *exception) || !error_ctor) return nullptr;
-  return JSObjectCallAsConstructor(ctx, error_ctor, 1, &msg, exception);
+// The intrinsic captured at registration. A context that has been released has
+// only its globals left.
+WASM_MINSIZE JSValueRef ErrorPrototype(JSContextRef ctx, const JSCEnv* env,
+                                       ErrorTypes type) {
+  if (!env) env = JSCWasmExt::FindEnv(ctx);
+  if (env) return env->error_prototype(type);
+  JSValueRef ctor = JSObjectGetProperty(ctx, JSContextGetGlobalObject(ctx),
+                                        JSString(ErrorTypeName(type)), nullptr);
+  if (!ctor || !JSValueIsObject(ctx, ctor)) return nullptr;
+  return JSObjectGetProperty(ctx, JSValueToObject(ctx, ctor, nullptr),
+                             JSCBuiltinObjects::PrototypeStr(), nullptr);
+}
+
+// Adds an own property to `object`, which has no prototype: an inherited setter
+// would take the value instead, and could release the context.
+WASM_MINSIZE void AddOwnProperty(JSContextRef ctx, JSObjectRef object,
+                                 const char* name, JSValueRef value,
+                                 JSPropertyAttributes attributes,
+                                 JSValueRef prototype) {
+  JSObjectSetPrototype(ctx, object, JSValueMakeNull(ctx));
+  JSObjectSetProperty(ctx, object, JSString(name), value, attributes, nullptr);
+  JSObjectSetPrototype(ctx, object, prototype);
 }
 }  // namespace
 
-JSValueRef ThrowError(JSContextRef ctx, const char* err, JSValueRef code,
-                      JSValueRef msg, JSValueRef* exception) {
-  JSObjectRef global = JSContextGetGlobalObject(ctx);
-  if (std::strcmp(err, "Error") != 0) {
-    return CreateError(ctx, global, err, msg, exception);
-  }
-  JSObjectRef cause = JSObjectMake(ctx, nullptr, nullptr);
-  JSObjectSetProperty(ctx, cause, JSString("code"), code,
-                      kJSPropertyAttributeNone, exception);
-  JSObjectRef error = JSObjectMakeError(ctx, 1, &msg, exception);
-  if (error) {
-    JSObjectSetProperty(ctx, error, JSString("cause"), cause,
-                        kJSPropertyAttributeDontEnum, exception);
-  }
-  return error;
-}
-
 JSObjectRef ThrowIfException(JSContextRef ctx, ErrorTypes err, const char* code,
-                             const char* msg, JSValueRef* exception) {
-  const uint32_t err_idx = static_cast<uint32_t>(err);
+                             const char* msg, JSValueRef* exception,
+                             const JSCEnv* env) {
   const char* safe_code = code ? code : "";
   const char* safe_msg = msg ? msg : "unknown error";
-  WLOGE("%s: %s: %s", kErrorStrings[err_idx], safe_code, safe_msg);
+  WLOGE("%s: %s: %s", ErrorTypeName(err), safe_code, safe_msg);
+  if (wasm_unlikely(!exception)) return nullptr;
 
-  if (wasm_likely(exception)) {
-    JSValueRef code_value = JSValueMakeString(ctx, JSString(safe_code));
-    JSValueRef msg_value = JSValueMakeString(ctx, JSString(safe_msg));
-    JSValueRef inner_exc = nullptr;
-    JSValueRef created = ThrowError(ctx, kErrorStrings[err_idx], code_value,
-                                    msg_value, &inner_exc);
-    *exception = inner_exc ? inner_exc : created;
+  JSValueRef msg_value = JSValueMakeString(ctx, JSString(safe_msg));
+  JSValueRef local_exc = nullptr;
+  JSObjectRef error = JSObjectMakeError(ctx, 1, &msg_value, &local_exc);
+  if (wasm_unlikely(!error)) {
+    *exception = local_exc;
+    return nullptr;
   }
+  // JSObjectMakeError() already uses the intrinsic Error.prototype.
+  JSValueRef proto =
+      err != ErrorTypes::kError ? ErrorPrototype(ctx, env, err) : nullptr;
+  if (!proto) proto = JSObjectGetPrototype(ctx, error);
+  if (err == ErrorTypes::kTypeError || err == ErrorTypes::kRangeError) {
+    JSObjectSetPrototype(ctx, error, proto);
+  } else {
+    JSObjectRef cause = JSObjectMake(ctx, nullptr, nullptr);
+    AddOwnProperty(ctx, cause, "code",
+                   JSValueMakeString(ctx, JSString(safe_code)),
+                   kJSPropertyAttributeNone, JSObjectGetPrototype(ctx, cause));
+    AddOwnProperty(ctx, error, "cause", cause, kJSPropertyAttributeDontEnum,
+                   proto);
+  }
+  *exception = error;
   return nullptr;
 }
 
 JSValueRef ThrowJSCError(JSContextRef ctx, ErrorTypes err, const char* code,
-                         const char* msg, JSValueRef* exception) {
-  ThrowIfException(ctx, err, code, msg, exception);
+                         const char* msg, JSValueRef* exception,
+                         const JSCEnv* env) {
+  ThrowIfException(ctx, err, code, msg, exception, env);
   return JSValueMakeUndefined(ctx);
 }
 

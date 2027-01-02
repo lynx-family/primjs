@@ -10,8 +10,6 @@
 namespace primjs::jsc {
 class JSCBuiltinObjects {
  public:
-  static JSObjectRef GetJSFunction(JSContextRef ctx,
-                                   JSValueRef* exception = nullptr);
   static JSObjectRef GetFnDefineProperty(JSContextRef ctx,
                                          JSValueRef* exception);
 

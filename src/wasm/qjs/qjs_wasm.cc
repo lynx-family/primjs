@@ -61,17 +61,11 @@ void InstallContextFreedCallback() {
 
 void RegisterContextStore(LEPUSContext* ctx, wasm::WasmStoreOwner* owner,
                           QJSEnv* env) {
-  if (wasm_unlikely(!ctx || !owner)) return;
   pthread_once(&g_freed_cb_once, InstallContextFreedCallback);
   wasm::WasmStoreOwner* previous = nullptr;
   owner->SetBeforeDeleteCallback(UntrackDeletedStoreOwner);
   pthread_mutex_lock(&g_context_map_mutex);
   if (ContextRegNode* last = FindLastContextReg(ctx)) {
-    if (last->store_owner == owner) {
-      last->js_env = env;
-      pthread_mutex_unlock(&g_context_map_mutex);
-      return;
-    }
     if (last->holds_registry_ref) {
       last->holds_registry_ref = false;
       previous = last->store_owner;
@@ -100,71 +94,162 @@ void ClearEnvFromRegistry(QJSEnv* env) {
   pthread_mutex_unlock(&g_context_map_mutex);
 }
 
-ContextRegNode* TakeContextRegistrations(LEPUSContext* ctx) {
-  if (wasm_unlikely(!ctx)) return nullptr;
+// Unlinks the first registration of `ctx`, with a reference to its owner.
+ContextRegNode* TakeContextRegistration(LEPUSContext* ctx) {
   pthread_mutex_lock(&g_context_map_mutex);
-  ContextRegNode* taken_head = nullptr;
-  ContextRegNode** taken_tail = &taken_head;
+  ContextRegNode* cur;
   ContextRegNode** pp = &g_reg_head;
-  while (ContextRegNode* cur = *pp) {
+  while ((cur = *pp) != nullptr) {
     if (cur->ctx != ctx) {
       pp = &cur->next;
       continue;
     }
     *pp = cur->next;
-    cur->next = nullptr;
-    if (cur->store_owner) {
-      if (!cur->holds_registry_ref) {
-        if (!wasm::WasmStoreOwner::TryRetain(cur->store_owner)) {
-          delete cur;
-          continue;
-        }
-        cur->holds_registry_ref = true;
-      }
+    if (cur->holds_registry_ref ||
+        wasm::WasmStoreOwner::TryRetain(cur->store_owner)) {
       cur->store_owner->SetBeforeDeleteCallback(nullptr);
+      break;
     }
-    *taken_tail = cur;
-    taken_tail = &cur->next;
+    delete cur;
   }
   pthread_mutex_unlock(&g_context_map_mutex);
-  return taken_head;
+  return cur;
 }
 
 WASM_MINSIZE void OnContextFreed(LEPUSContext* ctx) {
-  ContextRegNode* cur = TakeContextRegistrations(ctx);
-  while (cur) {
-    ContextRegNode* next = cur->next;
+  while (ContextRegNode* cur = TakeContextRegistration(ctx)) {
     wasm::WasmStoreOwner* owner = cur->store_owner;
     QJSEnv* js_env = cur->js_env;
-    const bool holds_ref = cur->holds_registry_ref;
     delete cur;
-    cur = next;
 
-    if (owner) {
-      owner->SetActiveQJSEnv(nullptr);
-    }
+    owner->SetActiveQJSEnv(nullptr);
     if (js_env) {
       LockQJSEnvMark();
       LEPUSValue root = js_env->raw_wasm_root_object();
-      if (LEPUS_IsObject(root) &&
-          LEPUS_GetOpaque(root, QJSWebAssembly::class_id()) == js_env) {
+      if (QJSWebAssembly::GetEnvFromRoot(root) == js_env) {
         LEPUS_SetOpaque(root, nullptr);
       }
       UnlockQJSEnvMark();
     }
-    if (owner) {
-      owner->DrainHandlesOnExit(ctx);
-    }
+    owner->DrainHandlesOnExit(ctx);
     if (js_env) {
       wasm::WasmStoreOwner* env_owner = js_env->store_owner();
-      js_env->Finalize();
       delete js_env;
       wasm::WasmStoreOwner::Release(env_owner);
     }
-    if (owner && holds_ref) {
-      wasm::WasmStoreOwner::RequestReleaseAndConsumeRef(owner);
+    wasm::WasmStoreOwner::RequestReleaseAndConsumeRef(owner);
+  }
+}
+}  // namespace
+
+namespace {
+enum NamespaceFn { kValidate, kCompile, kInstantiate, kNamespaceFnCount };
+
+// validate() returns its result or throws. The others return a promise, which
+// is settled before that, so draining the job queue is all a host needs for its
+// reactions to run.
+WASM_MINSIZE LEPUSValue CallNamespaceFn(LEPUSContext* ctx, LEPUSValueConst,
+                                        int argc, LEPUSValueConst* argv, int fn,
+                                        LEPUSValue* data) {
+  static constexpr char kCodes[][26] = {"WebAssembly.validate()",
+                                        "WebAssembly.compile()",
+                                        "WebAssembly.instantiate()"};
+  // The first two are in the order of LEPUS_NewPromiseCapability().
+  enum {
+    kResolve,
+    kReject,
+    kPromise,
+    kModule,
+    kInstance,
+    kResult,
+    kBuffer,
+    kCount
+  };
+  ValueScope<kCount> scope(ctx);
+  auto& v = scope.v;
+  if (fn != kValidate) {
+    QJSEnv* owner = ActiveEnv(data[0]);
+    v[kPromise] =
+        LEPUS_NewPromiseCapability(owner ? owner->js_ctx() : ctx, &v[kResolve]);
+    if (LEPUS_IsException(v[kPromise])) return LEPUS_EXCEPTION;
+  }
+
+  const char* code = kCodes[fn];
+  const bool instantiate = fn == kInstantiate;
+  LEPUSValueConst source = ArgumentAt(argc, argv, 0);
+  LEPUSValueConst imports =
+      instantiate ? ArgumentAt(argc, argv, 1) : LEPUS_UNDEFINED;
+  const bool from_module = instantiate && QJSWasmModule::FromValue(source);
+  wasm::WireBytes bytes;
+  QJSEnv* env = from_module ? RequireActiveEnv(ctx, data[0], code)
+                            : QJSWasmModule::ReadBytes(
+                                  ctx, data[0], source,
+                                  ArgumentAt(argc, argv, instantiate ? 2 : 1),
+                                  code, v[kBuffer], &bytes);
+
+  v[kResult] = LEPUS_EXCEPTION;
+  if (!env ||
+      (!from_module && !QJSWasmInstance::CheckImportObject(env, imports))) {
+    // The exception is pending.
+  } else if (fn == kValidate) {
+    wasm_module_t* module = NewWasmModule(env->wasm_store(), bytes);
+    if (module) wasm_module_delete(module);
+    v[kResult] = LEPUS_NewBool(ctx, module != nullptr);
+  } else {
+    v[kModule] = from_module ? DupValueIfRC(ctx, source)
+                             : QJSWasmModule::Compile(ctx, env, bytes, code);
+    if (!instantiate || LEPUS_IsException(v[kModule])) {
+      v[kResult] = scope.Take(kModule);
+    } else {
+      v[kInstance] =
+          QJSWasmInstance::Instantiate(ctx, env, v[kModule], imports);
+      if (from_module || LEPUS_IsException(v[kInstance])) {
+        v[kResult] = scope.Take(kInstance);
+      } else {
+        env = RequireActiveEnv(ctx, data[0], code);
+        v[kResult] = env ? LEPUS_NewObject(env->js_ctx()) : LEPUS_EXCEPTION;
+        if (!LEPUS_IsException(v[kResult]) &&
+            !(DefineValue(ctx, v[kResult], "module", v[kModule],
+                          LEPUS_PROP_C_W_E) &&
+              DefineValue(ctx, v[kResult], "instance", v[kInstance],
+                          LEPUS_PROP_C_W_E))) {
+          scope.Set(kResult, LEPUS_EXCEPTION);
+        }
+      }
     }
   }
+  if (fn == kValidate) return scope.Take(kResult);
+
+  const bool rejected = LEPUS_IsException(v[kResult]);
+  if (rejected) v[kResult] = LEPUS_GetException(ctx);
+  LEPUSValue settled = LEPUS_Call(ctx, v[rejected ? kReject : kResolve],
+                                  LEPUS_UNDEFINED, 1, &v[kResult]);
+  if (LEPUS_IsException(settled)) return settled;
+  FreeValueIfRC(ctx, settled);
+  return scope.Take(kPromise);
+}
+
+bool RegisterNamespaceFns(LEPUSContext* ctx, LEPUSValueConst wasm_root) {
+  static constexpr char kNames[][12] = {"validate", "compile", "instantiate"};
+  static const LEPUSCFunctionListEntry kTag = LEPUS_PROP_STRING_DEF(
+      "[Symbol.toStringTag]", "WebAssembly", LEPUS_PROP_CONFIGURABLE);
+  LEPUS_SetPropertyFunctionList(ctx, wasm_root, &kTag, 1);
+  for (int fn = 0; fn < kNamespaceFnCount; ++fn) {
+    enum { kFunc, kName, kCount };
+    ValueScope<kCount> scope(ctx);
+    auto& v = scope.v;
+    v[kFunc] =
+        LEPUS_NewCFunctionData(ctx, CallNamespaceFn, 1, fn, 1, &wasm_root);
+    // Data-carrying C functions start out with an empty `name`.
+    v[kName] = LEPUS_NewString(ctx, kNames[fn]);
+    if (LEPUS_IsException(v[kFunc]) || LEPUS_IsException(v[kName]) ||
+        !DefineValue(ctx, v[kFunc], "name", v[kName],
+                     LEPUS_PROP_CONFIGURABLE) ||
+        !DefineValue(ctx, wasm_root, kNames[fn], v[kFunc], LEPUS_PROP_C_W_E)) {
+      return false;
+    }
+  }
+  return true;
 }
 }  // namespace
 
@@ -173,11 +258,10 @@ LEPUSClassID QJSWebAssembly::class_id() {
 }
 
 QJSEnv* QJSWebAssembly::GetEnvFromRoot(LEPUSValueConst wasm_root) {
-  if (!LEPUS_IsObject(wasm_root)) return nullptr;
   return static_cast<QJSEnv*>(LEPUS_GetOpaque(wasm_root, class_id()));
 }
 
-WASM_MINSIZE void QJSWebAssembly::RegisterWebAssembly(
+WASM_NOINLINE WASM_MINSIZE void QJSWebAssembly::RegisterWebAssembly(
     LEPUSContext* ctx, std::atomic_bool* ctx_invalid) {
   constexpr const char* code = "Registering WebAssembly";
   constexpr const char* err_msg = "Creating global.WebAssembly failed...";
@@ -193,48 +277,36 @@ WASM_MINSIZE void QJSWebAssembly::RegisterWebAssembly(
   }
 #endif
 
-  LEPUSValue wasm_obj = CreateWasmObject(ctx);
+  enum { kRoot, kGlobal, kCount };
+  ValueScope<kCount> scope(ctx);
+  scope.v[kRoot] = CreateWasmObject(ctx);
+  LEPUSValueConst wasm_obj = scope.v[kRoot];
   if (LEPUS_IsException(wasm_obj)) return;
-  HandleScope func_scope(ctx, &wasm_obj, HANDLE_TYPE_LEPUS_VALUE);
 
   wasm::WasmStoreOwner* store_owner = wasm::WasmStoreOwner::Create();
   if (wasm_unlikely(!store_owner)) {
     WLOGE("%s", err_msg);
-    FreeValueIfRC(ctx, wasm_obj);
     return;
   }
   wasm::WasmStoreOwner::Retain(store_owner);
   wasm::WasmStoreOwner::RequestRelease(store_owner);
 
   auto* js_env = new QJSEnv(ctx, ctx_invalid, store_owner);
-  if (wasm_unlikely(js_env->IsInvalid())) {
-    delete js_env;
-    wasm::WasmStoreOwner::Release(store_owner);
-    FreeValueIfRC(ctx, wasm_obj);
-    ThrowIfException(ctx, ErrorTypes::kTypeError, code, err_msg);
-    return;
-  }
-
   js_env->SetWasmRoot(wasm_obj);
   store_owner->SetActiveQJSEnv(js_env);
   LockQJSEnvMark();
   LEPUS_SetOpaque(wasm_obj, js_env);
   UnlockQJSEnvMark();
 
-  if (!QJSWasmModule::Register(ctx, wasm_obj) ||
+  scope.v[kGlobal] = LEPUS_GetGlobalObject(ctx);
+  if (js_env->IsInvalid() || !RegisterWasmIntrinsics(ctx, js_env, wasm_obj) ||
+      !RegisterNamespaceFns(ctx, wasm_obj) ||
+      !QJSWasmModule::Register(ctx, wasm_obj) ||
       !QJSWasmInstance::Register(ctx, wasm_obj) ||
       !QJSWasmTable::Register(ctx, wasm_obj) ||
-      !QJSWasmMemory::Register(ctx, wasm_obj)) {
-    Finalize(LEPUS_GetRuntime(ctx), wasm_obj);
-    FreeValueIfRC(ctx, wasm_obj);
-    return;
-  }
-
-  LEPUSValue global = LEPUS_GetGlobalObject(ctx);
-  const int res = LEPUS_DefinePropertyValueStr(
-      ctx, global, "WebAssembly", wasm_obj, LEPUS_PROP_CONFIGURABLE);
-  FreeValueIfRC(ctx, global);
-  if (res <= 0) {
+      !QJSWasmMemory::Register(ctx, wasm_obj) ||
+      !DefineValue(ctx, scope.v[kGlobal], "WebAssembly", wasm_obj,
+                   LEPUS_PROP_WRITABLE | LEPUS_PROP_CONFIGURABLE)) {
     Finalize(LEPUS_GetRuntime(ctx), wasm_obj);
     ThrowIfException(ctx, ErrorTypes::kTypeError, code, err_msg);
     return;
@@ -245,17 +317,18 @@ WASM_MINSIZE void QJSWebAssembly::RegisterWebAssembly(
 
 LEPUSValue QJSWebAssembly::CreateWasmObject(LEPUSContext* ctx) {
   EnsureWasmQJSClassIds();
-  const LEPUSClassID cid = class_id();
-  LEPUSClassDef def = {
-      .class_name = "WebAssembly", .finalizer = Finalize, .gc_mark = GCMark};
-  if (JSSafeNewClass(ctx, cid, &def)) {
+  static const LEPUSClassDef def = {.class_name = "WebAssembly",
+                                    .finalizer = Finalize,
+                                    .gc_mark = GCMark,
+                                    .exotic = &g_unsupported_api_exotic};
+  if (JSSafeNewClass(ctx, WasmQJSClass::kWebAssembly, &def)) {
     return LEPUS_EXCEPTION;
   }
   LEPUSValue prototype = LEPUS_NewObject(ctx);
   if (LEPUS_IsException(prototype)) return prototype;
   HandleScope func_scope(ctx, &prototype, HANDLE_TYPE_LEPUS_VALUE);
-  LEPUS_SetClassProto(ctx, cid, prototype);
-  return LEPUS_NewObjectClass(ctx, cid);
+  LEPUS_SetClassProto(ctx, class_id(), prototype);
+  return LEPUS_NewObjectClass(ctx, class_id());
 }
 
 void QJSWebAssembly::Finalize(LEPUSRuntime* rt, LEPUSValue obj) {
@@ -272,19 +345,22 @@ void QJSWebAssembly::Finalize(LEPUSRuntime* rt, LEPUSValue obj) {
   if (owner && owner->active_qjs_env() == js_env) {
     owner->SetActiveQJSEnv(nullptr);
   }
-  js_env->Finalize();
   delete js_env;
   wasm::WasmStoreOwner::Release(owner);
 }
 
 void QJSWebAssembly::GCMark(LEPUSRuntime* rt, LEPUSValueConst obj,
                             LEPUS_MarkFunc* mark_func, uint64_t trace_tool) {
+  // RC marking may immediately follow a prototype back into a wrapper.
+  QJSEnv::Slots values;
   LockQJSEnvMark();
-  auto* js_env = static_cast<QJSEnv*>(LEPUS_GetOpaque(obj, class_id()));
-  if (js_env) {
-    js_env->Mark(mark_func, rt, trace_tool);
-  }
+  QJSEnv* env = GetEnvFromRoot(obj);
+  if (env) values = env->SnapshotForMark();
   UnlockQJSEnvMark();
+  if (!env) return;
+  for (LEPUSValue value : values) {
+    LEPUS_MarkValue(rt, value, mark_func, trace_tool);
+  }
 }
 
 #if defined(QJS_UNITTEST)

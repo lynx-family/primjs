@@ -17,7 +17,7 @@ function usage() {
   cat <<EOF
   Usage: $0 [options]
   Options:
-      --cli  bin        cli binary options: [qjs-cli]
+      --cli  bin        cli binary options: [qjs-cli, jsc-cli]
       -h|--help         Print This Message
       --abort           Abort Testing While Case Failure
       --logging         Show Testing Logs
@@ -75,7 +75,7 @@ function run_test_case() {
 
   local exit_code=$?
   if [[ ${exit_code} -eq 0 ]]; then
-    ((suc_cases++))
+    suc_cases=$((suc_cases + 1))
     echo "[${index}]: ${test_case} passed!"
     test_logs+=("[${index}]: ${EXEC_CLI} ${wasm_engine} ${test_case} passed!")
   else
@@ -110,11 +110,15 @@ function main() {
     "test-wasm-module-builder.js"
     "verify-module-basic-errors.js"
     "wasm-object-api.js"
+    "wasm-js-api-and-stability.js"
     "memory-size.js"
     "start-function.js"
     "import-memory.js"
   )
   test_cases+=("table.js" "globals.js")
+  if [[ "${cli_bin}" == "jsc-cli" ]]; then
+    test_cases+=("table-jsc.js")
+  fi
 
   up_dir="$( dirname "${BASH_SOURCE[0]}" )/"
   total_cases=${#test_cases[@]}

@@ -5,6 +5,8 @@
 #ifndef SRC_WASM_COMMON_JS_TYPE_H_
 #define SRC_WASM_COMMON_JS_TYPE_H_
 
+#include <cstring>
+
 #if defined(__APPLE__)
 #include <JavaScriptCore/JavaScriptCore.h>
 #endif
@@ -18,8 +20,24 @@ using JSObjectRef = DefaultType*;
 using JSContextRef = DefaultType*;
 #endif
 
-enum class ErrorTypes { kError = 0, kTypeError, kRangeError };
-constexpr const char* kErrorStrings[] = {"Error", "TypeError", "RangeError"};
+enum class ErrorTypes {
+  kError = 0,
+  kCompileError,
+  kLinkError,
+  kRuntimeError,
+  kTypeError,
+  kRangeError,
+};
+
+// One string in ErrorTypes order, as a table of pointers needs relocations.
+inline const char* ErrorTypeName(ErrorTypes type) {
+  const char* name =
+      "Error\0CompileError\0LinkError\0RuntimeError\0TypeError\0RangeError";
+  for (int i = static_cast<int>(type); i > 0; --i) {
+    name += std::strlen(name) + 1;
+  }
+  return name;
+}
 
 }  // namespace primjs
 

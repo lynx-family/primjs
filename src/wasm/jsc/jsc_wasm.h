@@ -28,6 +28,8 @@ class JSCWasmExt {
   static void RegisterWebAssembly(JSContextRef ctx,
                                   std::atomic_bool* ctx_invalid = nullptr);
   static void PrepareForContextRelease(JSContextRef ctx);
+  // The live env registered last for the realm of `ctx`, or nullptr.
+  static JSCEnv* FindEnv(JSContextRef ctx);
 
 #if defined(QJS_UNITTEST)
   static bool SetCurrentPrismReleaseCountForTesting(

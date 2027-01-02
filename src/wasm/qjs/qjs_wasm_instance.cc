@@ -21,28 +21,28 @@ namespace primjs::qjs {
 namespace {
 constexpr const char* kInstanceCode = "new WebAssembly.Instance()";
 
+JSAtom NewNameAtom(LEPUSContext* ctx, const wasm_name_t* name) {
+  return LEPUS_NewAtomLen(ctx, name->size ? name->data : "", name->size);
+}
+
 LEPUSValue GetPropertyByWasmName(LEPUSContext* ctx, LEPUSValueConst obj,
                                  const wasm_name_t* name) {
-  char inline_buf[128];
-  char* cname = PrepareWasmCName(name, inline_buf);
-  if (wasm_unlikely(!cname)) return LEPUS_ThrowOutOfMemory(ctx);
-  LEPUSValue v = LEPUS_GetPropertyStr(ctx, obj, cname);
-  if (cname != inline_buf) std::free(cname);
+  HandleScope scope(ctx);
+  const JSAtom atom = NewNameAtom(ctx, name);
+  scope.PushLEPUSAtom(atom);
+  LEPUSValue v = LEPUS_GetProperty(ctx, obj, atom);
+  if (!LEPUS_IsGCMode(ctx)) LEPUS_FreeAtom(ctx, atom);
   return v;
 }
 
 int DefineExportProperty(LEPUSContext* ctx, LEPUSValue exports_obj,
                          const wasm_name_t* name, LEPUSValue val) {
-  char inline_buf[128];
-  char* cname = PrepareWasmCName(name, inline_buf);
-  if (wasm_unlikely(!cname)) {
-    FreeValueIfRC(ctx, val);
-    LEPUS_ThrowOutOfMemory(ctx);
-    return -1;
-  }
-  const int rc = LEPUS_DefinePropertyValueStr(ctx, exports_obj, cname, val,
-                                              LEPUS_PROP_C_W_E);
-  if (cname != inline_buf) std::free(cname);
+  HandleScope scope(ctx);
+  const JSAtom atom = NewNameAtom(ctx, name);
+  scope.PushLEPUSAtom(atom);
+  const int rc = LEPUS_DefinePropertyValue(ctx, exports_obj, atom, val,
+                                           LEPUS_PROP_ENUMERABLE);
+  if (!LEPUS_IsGCMode(ctx)) LEPUS_FreeAtom(ctx, atom);
   return rc;
 }
 
@@ -102,214 +102,151 @@ bool AppendJSKeepItem(LEPUSContext* ctx, LEPUSValue* keep_arr,
 }
 
 WASM_MINSIZE_HOT bool BindModuleImports(
-    LEPUSContext* ctx, QJSEnv* env, LEPUSValueConst import_obj,
-    const wasm_importtype_vec_t* import_types, ImportScratch* scratch,
-    LEPUSValue* imports_keep, uint32_t* imports_keep_len, LEPUSValue* temp_keep,
+    const QJSWasmCall& call, QJSWasmModule* mod, LEPUSValueConst import_obj,
+    ImportScratch* scratch, LEPUSValue* imports_keep,
+    uint32_t* imports_keep_len, LEPUSValue* temp_keep,
     uint32_t* temp_keep_len) {
-  if (!LEPUS_IsObject(import_obj)) {
-    ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
-                     "Imports argument must be present and must be an object");
-    return false;
-  }
-
+  LEPUSContext* ctx = call.context();
+  const wasm_importtype_vec_t* import_types = mod->ImportTypes();
   for (size_t i = 0; i < import_types->size; ++i) {
     const wasm_importtype_t* imp = import_types->data[i];
     const wasm_externtype_t* ity = wasm_importtype_type(imp);
-    if (wasm_unlikely(!ity)) {
-      ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                       "Invalid import descriptor");
-      return false;
-    }
 
-    LEPUSValue mod_val =
+    // Either getter can release the context, which detaches `mod`, frees
+    // `import_types` and destroys `env`.
+    ValueScope<2> values(ctx);
+    auto& mod_val = values.v[0];
+    auto& target = values.v[1];
+    mod_val =
         GetPropertyByWasmName(ctx, import_obj, wasm_importtype_module(imp));
     if (LEPUS_IsException(mod_val)) return false;
-    HandleScope iter_scope(ctx, &mod_val, HANDLE_TYPE_LEPUS_VALUE);
+    QJSEnv* env = call.Resume(kInstanceCode);
+    if (!env) return false;
     if (!LEPUS_IsObject(mod_val)) {
-      FreeValueIfRC(ctx, mod_val);
-      ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
+      ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError, kInstanceCode,
                        "import module must be an object");
       return false;
     }
-
-    LEPUSValue target =
-        GetPropertyByWasmName(ctx, mod_val, wasm_importtype_name(imp));
-    FreeValueIfRC(ctx, mod_val);
+    target = GetPropertyByWasmName(ctx, mod_val, wasm_importtype_name(imp));
     if (LEPUS_IsException(target)) return false;
-    iter_scope.PushHandle(&target, HANDLE_TYPE_LEPUS_VALUE);
+    env = call.Resume(kInstanceCode);
+    if (!env) return false;
 
+    // A link failure sets `reason`; otherwise !ok means an exception is
+    // pending.
+    const char* reason = nullptr;
     bool ok = true;
     switch (wasm_externtype_kind(ity)) {
       case WASM_EXTERN_FUNC: {
         const wasm_functype_t* expected_ft =
             wasm_externtype_as_functype_const(ity);
-        if (wasm_unlikely(!expected_ft)) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "Invalid function import descriptor");
-          ok = false;
-        } else if (!LEPUS_IsFunction(ctx, target)) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "function import requires a callable");
-          ok = false;
+        if (!LEPUS_IsFunction(ctx, target)) {
+          reason = "function import requires a callable";
         } else if (LEPUS_GetClassID(ctx, target) ==
                    QJSWasmFunction::class_id()) {
           auto* exported = static_cast<QJSWasmFunction*>(
               LEPUS_GetOpaque(target, QJSWasmFunction::class_id()));
           if (!exported || exported->store_owner() != env->store_owner()) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "function import uses a different runtime");
-            ok = false;
+            reason = "function import uses a different runtime";
           } else if (!exported->EnsureSignature() ||
                      !exported->signature().Matches(expected_ft)) {
-            ThrowIfException(
-                ctx, ErrorTypes::kError, kInstanceCode,
-                "imported function does not match the expected type");
-            ok = false;
-          } else if (!AppendJSKeepItem(ctx, temp_keep, temp_keep_len, target)) {
-            ok = false;
+            reason = "imported function does not match the expected type";
           } else {
+            ok = AppendJSKeepItem(ctx, temp_keep, temp_keep_len, target);
             if (exported->HasKeepNode() ||
                 exported->signature().has_ref_type()) {
               scratch->imported_funcs[scratch->n_imported_funcs++] = exported;
             }
             scratch->externs[i] = wasm_func_as_extern(exported->function());
           }
-        } else if (!AppendJSKeepItem(ctx, imports_keep, imports_keep_len,
-                                     target)) {
-          ok = false;
-        } else {
+        } else if (AppendJSKeepItem(ctx, imports_keep, imports_keep_len,
+                                    target)) {
           wasm_func_t* bridge =
               QJSWasmFunction::CreateImportBridge(env, target, expected_ft);
           if (wasm_unlikely(!bridge)) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "Unable to create host function import");
-            ok = false;
+            reason = "Unable to create host function import";
           } else {
             scratch->bridges[scratch->n_bridges++] = bridge;
             scratch->externs[i] = wasm_func_as_extern(bridge);
           }
+        } else {
+          ok = false;
         }
         break;
       }
       case WASM_EXTERN_TABLE: {
-        const wasm_tabletype_t* expected_tt =
-            wasm_externtype_as_tabletype_const(ity);
-        if (!LEPUS_IsObject(target) ||
-            LEPUS_GetClassID(ctx, target) != QJSWasmTable::class_id()) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "table import requires a WebAssembly.Table");
-          ok = false;
+        auto* tbl = static_cast<QJSWasmTable*>(
+            LEPUS_GetOpaque(target, QJSWasmTable::class_id()));
+        if (!tbl) {
+          reason = "table import requires a WebAssembly.Table";
+        } else if (tbl->store_owner() != env->store_owner()) {
+          reason = "table import uses a different runtime";
+        } else if (!LimitsMatch(wasm_tabletype_limits(
+                                    wasm_externtype_as_tabletype_const(ity)),
+                                tbl->size(), tbl->maximum())) {
+          reason = "table import limits do not match";
         } else {
-          auto* tbl = static_cast<QJSWasmTable*>(
-              LEPUS_GetOpaque(target, QJSWasmTable::class_id()));
-          if (!tbl || tbl->store_owner() != env->store_owner()) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "table import uses a different runtime");
-            ok = false;
-          } else if (!LimitsMatch(wasm_tabletype_limits(expected_tt),
-                                  tbl->size(), tbl->maximum())) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "table import limits do not match");
-            ok = false;
-          } else if (!AppendJSKeepItem(ctx, temp_keep, temp_keep_len, target)) {
-            ok = false;
-          } else {
-            scratch->imported_tables[scratch->n_tables++] = tbl;
-            scratch->externs[i] = wasm_table_as_extern(tbl->table());
-          }
+          ok = AppendJSKeepItem(ctx, temp_keep, temp_keep_len, target);
+          scratch->imported_tables[scratch->n_tables++] = tbl;
+          scratch->externs[i] = wasm_table_as_extern(tbl->table());
         }
         break;
       }
       case WASM_EXTERN_MEMORY: {
-        const wasm_memorytype_t* expected_mt =
-            wasm_externtype_as_memorytype_const(ity);
-        if (!LEPUS_IsObject(target) ||
-            LEPUS_GetClassID(ctx, target) != QJSWasmMemory::class_id()) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "memory import requires a WebAssembly.Memory");
-          ok = false;
+        auto* mem = static_cast<QJSWasmMemory*>(
+            LEPUS_GetOpaque(target, QJSWasmMemory::class_id()));
+        if (!mem) {
+          reason = "memory import requires a WebAssembly.Memory";
+        } else if (mem->store_owner() != env->store_owner()) {
+          reason = "memory import uses a different runtime";
+        } else if (!LimitsMatch(wasm_memorytype_limits(
+                                    wasm_externtype_as_memorytype_const(ity)),
+                                static_cast<uint32_t>(mem->pages()),
+                                mem->maximum())) {
+          reason = "memory import limits do not match";
         } else {
-          auto* mem = static_cast<QJSWasmMemory*>(
-              LEPUS_GetOpaque(target, QJSWasmMemory::class_id()));
-          if (!mem || mem->store_owner() != env->store_owner()) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "memory import uses a different runtime");
-            ok = false;
-          } else if (!LimitsMatch(wasm_memorytype_limits(expected_mt),
-                                  static_cast<uint32_t>(mem->pages()),
-                                  mem->maximum())) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "memory import limits do not match");
-            ok = false;
-          } else if (!AppendJSKeepItem(ctx, temp_keep, temp_keep_len, target)) {
-            ok = false;
-          } else {
-            scratch->externs[i] = wasm_memory_as_extern(mem->memory());
-          }
+          ok = AppendJSKeepItem(ctx, temp_keep, temp_keep_len, target);
+          scratch->externs[i] = wasm_memory_as_extern(mem->memory());
         }
         break;
       }
       case WASM_EXTERN_GLOBAL: {
         const wasm_globaltype_t* expected_gt =
             wasm_externtype_as_globaltype_const(ity);
-        if (wasm_unlikely(!expected_gt)) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "Invalid global import descriptor");
-          ok = false;
-          break;
-        }
-        if (wasm_globaltype_mutability(expected_gt) != WASM_CONST) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "mutable global import is unsupported");
-          ok = false;
-          break;
-        }
         wasm_val_t val = WASM_INIT_VAL;
         val.kind = wasm_valtype_kind(wasm_globaltype_content(expected_gt));
-        if (val.kind == WASM_I64) {
-          if (!LEPUS_IsBigInt(target)) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "i64 global import requires a BigInt");
-            ok = false;
-            break;
-          }
-        } else if (val.kind == WASM_I32 || val.kind == WASM_F32 ||
-                   val.kind == WASM_F64) {
-          if (!LEPUS_IsNumber(target)) {
-            ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                             "numeric global import requires a Number");
-            ok = false;
-            break;
+        if (wasm_globaltype_mutability(expected_gt) != WASM_CONST) {
+          reason = "mutable global import is unsupported";
+        } else if (wasm_valkind_is_ref(val.kind)) {
+          reason = "global import value type is unsupported";
+        } else if (val.kind == WASM_I64 ? !LEPUS_IsBigInt(target)
+                                        : !LEPUS_IsNumber(target)) {
+          reason = val.kind == WASM_I64
+                       ? "i64 global import requires a BigInt"
+                       : "numeric global import requires a Number";
+        } else if (QJSEnv::ToWasmValueSlow(ctx, target, val.kind, &val)) {
+          wasm_global_t* g =
+              wasm_global_new(env->wasm_store(), expected_gt, &val);
+          if (wasm_unlikely(!g)) {
+            reason = "Unable to allocate global import";
+          } else {
+            scratch->globals[scratch->n_globals++] = g;
+            scratch->externs[i] = wasm_global_as_extern(g);
           }
         } else {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "global import value type is unsupported");
           ok = false;
-          break;
         }
-        if (!QJSEnv::ToWasmValueSlow(ctx, target, val.kind, &val)) {
-          ok = false;
-          break;
-        }
-        wasm_global_t* g =
-            wasm_global_new(env->wasm_store(), expected_gt, &val);
-        if (wasm_unlikely(!g)) {
-          ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                           "Unable to allocate global import");
-          ok = false;
-          break;
-        }
-        scratch->globals[scratch->n_globals++] = g;
-        scratch->externs[i] = wasm_global_as_extern(g);
         break;
       }
       default:
-        ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                         "Unsupported import kind");
-        ok = false;
+        reason = "Unsupported import kind";
         break;
     }
-    FreeValueIfRC(ctx, target);
+    if (reason) {
+      ThrowIfException(env->js_ctx(), ErrorTypes::kLinkError, kInstanceCode,
+                       reason, env);
+      return false;
+    }
     if (!ok) return false;
   }
   return true;
@@ -320,7 +257,7 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(LEPUSContext* ctx, QJSEnv* env,
                                               wasm_module_t* module,
                                               wasm_instance_t* instance,
                                               QJSWasmWrapperBase& instance_keep,
-                                              LEPUSValue* pinned_inst_node) {
+                                              LEPUSValue& inst_node) {
   wasm_exporttype_vec_t export_types = {0, nullptr};
   wasm_extern_vec_t externs = {0, nullptr};
   wasm_module_exports(module, &export_types);
@@ -329,31 +266,31 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(LEPUSContext* ctx, QJSEnv* env,
   size_t transferred = 0;
   bool ok = (export_types.size == externs.size);
   if (!ok) {
-    ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
+    ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError, kInstanceCode,
                      "wasm instance exporting failed.");
   }
 
   LEPUSValue wrapped = LEPUS_UNDEFINED;
   HandleScope wrap_scope(ctx, &wrapped, HANDLE_TYPE_LEPUS_VALUE);
 
-  bool need_inst_node = instance_keep.HasKeepNode();
-  for (size_t i = 0; ok && !need_inst_node && i < externs.size; ++i) {
-    wasm_extern_t* ext = externs.data[i];
-    if (!ext) continue;
-    const wasm_externkind_t kind = wasm_extern_kind(ext);
-    if (kind == WASM_EXTERN_TABLE ||
-        (kind == WASM_EXTERN_FUNC &&
-         FuncHasRefType(wasm_extern_as_func(ext)))) {
-      need_inst_node = true;
+  // Share one rooted keep node across imports and exports. A module without
+  // imports may still need one for a table or reference-valued function.
+  if (ok && LEPUS_IsUndefined(inst_node)) {
+    for (size_t i = 0; i < externs.size; ++i) {
+      wasm_extern_t* ext = externs.data[i];
+      if (!ext) continue;
+      const wasm_externkind_t kind = wasm_extern_kind(ext);
+      if (kind == WASM_EXTERN_TABLE ||
+          (kind == WASM_EXTERN_FUNC &&
+           FuncHasRefType(wasm_extern_as_func(ext)))) {
+        inst_node = NewQJSKeepNodeObject(ctx);
+        ok = !LEPUS_IsException(inst_node);
+        break;
+      }
     }
   }
-  if (ok && need_inst_node) {
-    if (!instance_keep.EnsureKeepNode(ctx)) {
-      LEPUS_ThrowOutOfMemory(ctx);
-      ok = false;
-    } else if (pinned_inst_node) {
-      *pinned_inst_node = instance_keep.keep_node();
-    }
+  if (ok && !LEPUS_IsUndefined(inst_node)) {
+    instance_keep.BindKeepNode(ctx, inst_node);
   }
 
   QJSWasmFunction* inline_fns[16];
@@ -375,7 +312,7 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(LEPUSContext* ctx, QJSEnv* env,
 #if defined(QJS_UNITTEST)
     const int limit = wasm::WasmStoreOwner::fail_export_after_for_testing_;
     if (limit >= 0 && static_cast<int>(i) >= limit) {
-      ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
+      ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError, kInstanceCode,
                        "wasm instance exporting failed.");
       ok = false;
       break;
@@ -396,9 +333,8 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(LEPUSContext* ctx, QJSEnv* env,
                   LEPUS_GetOpaque(wrapped, QJSWasmFunction::class_id()))) {
             if (!was_wrapped) {
               exp_fns[n_exp_fns++] = fn;
-              if (instance_keep.HasKeepNode()) {
-                fn->BindKeepNode(ctx, instance_keep.keep_node());
-              }
+              if (!LEPUS_IsUndefined(inst_node))
+                fn->BindKeepNode(ctx, inst_node);
             }
           }
         }
@@ -415,7 +351,7 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(LEPUSContext* ctx, QJSEnv* env,
           if (auto* tbl = static_cast<QJSWasmTable*>(
                   LEPUS_GetOpaque(wrapped, QJSWasmTable::class_id()))) {
             if (!tbl->HasKeepNode()) {
-              tbl->BindKeepNode(ctx, instance_keep.keep_node());
+              tbl->BindKeepNode(ctx, inst_node);
             } else if (!instance_keep.LinkKeepNodeTo(ctx, *tbl, true)) {
               FreeValueIfRC(ctx, wrapped);
               wrapped = LEPUS_ThrowOutOfMemory(ctx);
@@ -432,7 +368,7 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(LEPUSContext* ctx, QJSEnv* env,
         DeleteWasmValRefIfNeeded(gv);
         if (!LEPUS_IsException(js_val)) {
           HandleScope gv_scope(ctx, &js_val, HANDLE_TYPE_LEPUS_VALUE);
-          wrapped = LEPUS_NewObject(ctx);
+          wrapped = LEPUS_NewObject(env->js_ctx());
           if (LEPUS_IsException(wrapped)) {
             FreeValueIfRC(ctx, js_val);
           } else if (LEPUS_DefinePropertyValueStr(ctx, wrapped, "value", js_val,
@@ -445,7 +381,7 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(LEPUSContext* ctx, QJSEnv* env,
       }
       default:
         transferred = i;
-        ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
+        ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError, kInstanceCode,
                          "wasm instance exporting failed.");
         break;
     }
@@ -461,7 +397,7 @@ WASM_MINSIZE_HOT bool PopulateInstanceExports(LEPUSContext* ctx, QJSEnv* env,
   const int final_limit = wasm::WasmStoreOwner::fail_export_after_for_testing_;
   if (ok && final_limit >= 0 &&
       static_cast<size_t>(final_limit) <= externs.size) {
-    ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
+    ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError, kInstanceCode,
                      "wasm instance exporting failed.");
     ok = false;
   }
@@ -511,96 +447,90 @@ void QJSWasmInstance::DetachInstance(QJSWasmWrapperBase* base, LEPUSRuntime*,
 
 bool QJSWasmInstance::Register(LEPUSContext* ctx, LEPUSValue wasm_root) {
   return RegisterWasmClass(ctx, wasm_root, WasmQJSClass::kInstance,
-                           "WebAssembly.Instance", "Instance",
-                           CallAsConstructor);
+                           "WebAssembly.Instance", CallAsConstructor);
 }
 
-WASM_MINSIZE_HOT LEPUSValue QJSWasmInstance::CallAsConstructor(
+WASM_MINSIZE LEPUSValue QJSWasmInstance::CallAsConstructor(
     LEPUSContext* ctx, LEPUSValueConst new_target, int argc,
     LEPUSValueConst* argv) {
-  QJSEnv* env = RequireConstructorEnv(ctx, new_target, kInstanceCode);
-  if (!env) return LEPUS_EXCEPTION;
+  ScopedValue root(ctx, new_target, kPrivateWasmRootProp);
+  QJSEnv* env = root.IsException()
+                    ? nullptr
+                    : RequireActiveEnv(ctx, root.value, kInstanceCode);
+  return env ? Instantiate(ctx, env, ArgumentAt(argc, argv, 0),
+                           ArgumentAt(argc, argv, 1))
+             : LEPUS_EXCEPTION;
+}
 
-  if (argc == 0 || !LEPUS_IsObject(argv[0]) ||
-      LEPUS_GetClassID(ctx, argv[0]) != QJSWasmModule::class_id()) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
-                            ErrorMessages::kModuleNeeded_1006);
-  }
+WASM_MINSIZE bool QJSWasmInstance::CheckImportObject(QJSEnv* env,
+                                                     LEPUSValueConst imports) {
+  if (LEPUS_IsUndefined(imports) || LEPUS_IsObject(imports)) return true;
+  ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError, kInstanceCode,
+                   "import object must be an object");
+  return false;
+}
 
-  auto* mod = static_cast<QJSWasmModule*>(
-      LEPUS_GetOpaque(argv[0], QJSWasmModule::class_id()));
+WASM_MINSIZE_HOT LEPUSValue QJSWasmInstance::Instantiate(
+    LEPUSContext* ctx, QJSEnv* env, LEPUSValueConst module,
+    LEPUSValueConst import_obj) {
+  QJSWasmModule* mod = QJSWasmModule::FromValue(module);
   if (!mod || !mod->module() || mod->store_owner() != env->store_owner()) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
-                            ErrorMessages::kModuleNeeded_1006);
+    return ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError,
+                            kInstanceCode, ErrorMessages::kModuleNeeded_1006);
+  }
+  if (!CheckImportObject(env, import_obj)) return LEPUS_EXCEPTION;
+
+  const size_t import_count = mod->ImportTypes()->size;
+  if (import_count && LEPUS_IsUndefined(import_obj)) {
+    return ThrowIfException(
+        env->js_ctx(), ErrorTypes::kTypeError, kInstanceCode,
+        "Imports argument must be present and must be an object");
   }
 
-  LEPUSValue import_obj = argc > 1 ? argv[1] : LEPUS_UNDEFINED;
-  if (argc > 1 && !LEPUS_IsUndefined(import_obj) &&
-      !LEPUS_IsObject(import_obj)) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, kInstanceCode,
-                            "import object must be an object");
-  }
-
-  const wasm_importtype_vec_t* import_types = mod->ImportTypes();
-  const size_t import_count = import_types->size;
   ImportScratch scratch;
   if (wasm_unlikely(!scratch.Init(import_count))) {
     return LEPUS_ThrowOutOfMemory(ctx);
   }
+  // User code below can release the context; the store has to outlive the
+  // externs held in `scratch`.
+  QJSWasmCall call(ctx, env);
 
-  LEPUSValue imports_keep = LEPUS_UNDEFINED;
+  enum { kImports, kTemp, kNode, kInstance, kExports, kCount };
+  ValueScope<kCount> scope(ctx);
+  auto& imports_keep = scope.v[kImports];
+  auto& temp_keep = scope.v[kTemp];
+  auto& inst_node = scope.v[kNode];
+  auto& instance_obj = scope.v[kInstance];
+  auto& exported_obj = scope.v[kExports];
   uint32_t imports_keep_len = 0;
-  LEPUSValue temp_keep = LEPUS_UNDEFINED;
   uint32_t temp_keep_len = 0;
-  LEPUSValue inst_node = LEPUS_UNDEFINED;
-  LEPUSValue pinned_export_node = LEPUS_UNDEFINED;
-  LEPUSValue instance_obj = LEPUS_UNDEFINED;
-  LEPUSValue exported_obj = LEPUS_UNDEFINED;
   LEPUSValue ret_val = LEPUS_EXCEPTION;
-  HandleScope scope(ctx, &imports_keep, HANDLE_TYPE_LEPUS_VALUE);
-  scope.PushHandle(&temp_keep, HANDLE_TYPE_LEPUS_VALUE);
-  scope.PushHandle(&inst_node, HANDLE_TYPE_LEPUS_VALUE);
-  scope.PushHandle(&pinned_export_node, HANDLE_TYPE_LEPUS_VALUE);
 
   if (import_count > 0) {
-    if (!BindModuleImports(ctx, env, import_obj, import_types, &scratch,
-                           &imports_keep, &imports_keep_len, &temp_keep,
-                           &temp_keep_len)) {
+    if (!BindModuleImports(call, mod, import_obj, &scratch, &imports_keep,
+                           &imports_keep_len, &temp_keep, &temp_keep_len)) {
       goto cleanup;
     }
     if (!LEPUS_IsUndefined(imports_keep) || scratch.n_tables > 0 ||
         scratch.n_imported_funcs > 0) {
       inst_node = NewQJSKeepNodeObject(ctx);
-      if (LEPUS_IsException(inst_node)) {
-        inst_node = LEPUS_UNDEFINED;
-        goto cleanup;
+      if (LEPUS_IsException(inst_node)) goto cleanup;
+      bool linked = QJSKeepNodeAddItem(ctx, inst_node, imports_keep);
+      for (size_t i = 0; linked && i < scratch.n_tables; ++i) {
+        QJSWasmTable* tbl = scratch.imported_tables[i];
+        linked = tbl->EnsureKeepNode(ctx) &&
+                 QJSKeepNodeLink(ctx, inst_node, tbl->keep_node(), true);
       }
-      if (!QJSKeepNodeAddItem(ctx, inst_node, imports_keep)) {
+      for (size_t k = 0; linked && k < scratch.n_imported_funcs; ++k) {
+        // Functions without reference types are only here for their keep node.
+        QJSWasmFunction* fn = scratch.imported_funcs[k];
+        linked = fn->EnsureKeepNode(ctx) &&
+                 QJSKeepNodeLink(ctx, inst_node, fn->keep_node(),
+                                 fn->signature().has_ref_type());
+      }
+      if (!linked) {
         LEPUS_ThrowOutOfMemory(ctx);
         goto cleanup;
-      }
-      for (size_t i = 0; i < scratch.n_tables; ++i) {
-        QJSWasmTable* tbl = scratch.imported_tables[i];
-        if (!tbl->EnsureKeepNode(ctx) ||
-            !QJSKeepNodeLink(ctx, inst_node, tbl->keep_node(), true)) {
-          LEPUS_ThrowOutOfMemory(ctx);
-          goto cleanup;
-        }
-      }
-      for (size_t k = 0; k < scratch.n_imported_funcs; ++k) {
-        QJSWasmFunction* fn = scratch.imported_funcs[k];
-        if (fn->signature().has_ref_type()) {
-          if (!fn->EnsureKeepNode(ctx) ||
-              !QJSKeepNodeLink(ctx, inst_node, fn->keep_node(), true)) {
-            LEPUS_ThrowOutOfMemory(ctx);
-            goto cleanup;
-          }
-        } else if (fn->HasKeepNode()) {
-          if (!QJSKeepNodeLink(ctx, inst_node, fn->keep_node(), false)) {
-            LEPUS_ThrowOutOfMemory(ctx);
-            goto cleanup;
-          }
-        }
       }
     }
   }
@@ -608,17 +538,26 @@ WASM_MINSIZE_HOT LEPUSValue QJSWasmInstance::CallAsConstructor(
   {
     wasm_extern_vec_t imports_vec = {import_count, scratch.externs};
     wasm_trap_t* inst_trap = nullptr;
-    wasm_instance_t* wasm_inst = wasm_instance_new(
-        env->wasm_store(), mod->module(), &imports_vec, &inst_trap);
+    wasm_instance_t* wasm_inst = wasm_instance_new(call.store(), mod->module(),
+                                                   &imports_vec, &inst_trap);
+    env = call.Resume(kInstanceCode);
+    if (wasm_unlikely(!env)) {
+      // The start function released the context.
+      if (inst_trap) wasm_trap_delete(inst_trap);
+      if (wasm_inst) wasm_instance_delete(wasm_inst);
+      goto cleanup;
+    }
     if (wasm_unlikely(!wasm_inst)) {
       if (inst_trap) {
         ret_val = env->ThrowTrap(inst_trap, kInstanceCode);
       } else {
         LEPUSValue pending;
-        ret_val = env->TakeWasmException(&pending)
-                      ? LEPUS_Throw(ctx, pending)
-                      : ThrowIfException(ctx, ErrorTypes::kError, kInstanceCode,
-                                         "start or initialization trapped");
+        ret_val =
+            env->TakeWasmException(&pending)
+                ? LEPUS_Throw(ctx, pending)
+                : ThrowIfException(env->js_ctx(), ErrorTypes::kRuntimeError,
+                                   kInstanceCode,
+                                   "start or initialization trapped", env);
       }
       goto cleanup;
     }
@@ -631,42 +570,27 @@ WASM_MINSIZE_HOT LEPUSValue QJSWasmInstance::CallAsConstructor(
       wasm_instance_delete(wasm_inst);
       goto cleanup;
     }
-    scope.PushHandle(&instance_obj, HANDLE_TYPE_LEPUS_VALUE);
 
     auto* opaque = new QJSWasmInstance(LEPUS_GetRuntime(ctx), env->wasm_root(),
                                        env->store_owner(), wasm_inst);
-    if (!LEPUS_IsUndefined(inst_node)) {
-      opaque->BindKeepNode(ctx, inst_node);
-    }
 
-    exported_obj = LEPUS_NewObject(ctx);
-    if (LEPUS_IsException(exported_obj)) {
+    exported_obj = LEPUS_NewObject(env->js_ctx());
+    // Every entry is read-only, so preventing extensions freezes the namespace.
+    if (!LEPUS_IsException(exported_obj) &&
+        PopulateInstanceExports(ctx, env, exported_obj, mod->module(),
+                                wasm_inst, *opaque, inst_node) &&
+        LEPUS_PreventExtensions(ctx, exported_obj) >= 0 &&
+        LEPUS_DefinePropertyValueStr(ctx, instance_obj, "exports",
+                                     DupValueIfRC(ctx, exported_obj),
+                                     LEPUS_PROP_ENUMERABLE) >= 0) {
+      LockQJSEnvMark();
+      LEPUS_SetOpaque(instance_obj, opaque);
+      UnlockQJSEnvMark();
+      ret_val = scope.Take(kInstance);
+    } else {
       opaque->ReleaseRoot(LEPUS_GetRuntime(ctx));
       delete opaque;
-      FreeValueIfRC(ctx, instance_obj);
-      goto cleanup;
     }
-    scope.PushHandle(&exported_obj, HANDLE_TYPE_LEPUS_VALUE);
-
-    if (!PopulateInstanceExports(ctx, env, exported_obj, mod->module(),
-                                 wasm_inst, *opaque, &pinned_export_node)) {
-      opaque->ReleaseRoot(LEPUS_GetRuntime(ctx));
-      delete opaque;
-      FreeValueIfRC(ctx, exported_obj);
-      FreeValueIfRC(ctx, instance_obj);
-      goto cleanup;
-    }
-
-    if (LEPUS_SetPropertyStr(ctx, instance_obj, "exports", exported_obj) < 0) {
-      opaque->ReleaseRoot(LEPUS_GetRuntime(ctx));
-      delete opaque;
-      FreeValueIfRC(ctx, instance_obj);
-      goto cleanup;
-    }
-    LockQJSEnvMark();
-    LEPUS_SetOpaque(instance_obj, opaque);
-    UnlockQJSEnvMark();
-    ret_val = instance_obj;
   }
 
 cleanup:
@@ -676,15 +600,6 @@ cleanup:
         imports_keep_len;
   }
 #endif
-  if (!LEPUS_IsUndefined(inst_node) && !LEPUS_IsException(inst_node)) {
-    FreeValueIfRC(ctx, inst_node);
-  }
-  if (!LEPUS_IsUndefined(temp_keep) && !LEPUS_IsException(temp_keep)) {
-    FreeValueIfRC(ctx, temp_keep);
-  }
-  if (!LEPUS_IsUndefined(imports_keep) && !LEPUS_IsException(imports_keep)) {
-    FreeValueIfRC(ctx, imports_keep);
-  }
   scratch.Cleanup();
   return ret_val;
 }

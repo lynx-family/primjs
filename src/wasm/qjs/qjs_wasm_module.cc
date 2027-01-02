@@ -4,6 +4,7 @@
 
 #include "qjs/qjs_wasm_module.h"
 
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 
@@ -11,9 +12,67 @@
 #include "common/wasm_utils.h"
 #include "gc/trace-gc.h"
 #include "qjs/js_env_qjs.h"
-#include "qjs/qjs_wasm.h"
 
 namespace primjs::qjs {
+
+namespace {
+// The captured DataView getters can be user functions. Keep the current
+// getter and result rooted, and resolve the environment anew after each call.
+LEPUSValue GetDataViewBuffer(LEPUSContext* ctx, LEPUSValueConst root,
+                             LEPUSValueConst view, size_t* offset,
+                             size_t* length) {
+  ValueScope<2> scope(ctx);
+  for (uint32_t slot = kViewByteOffsetGetter;; ++slot) {
+    QJSEnv* env = ActiveEnv(root);
+    if (!env) return LEPUS_EXCEPTION;
+    scope.Set(0, DupValueIfRC(ctx, env->slot(slot)));
+    LEPUSValue value = LEPUS_Call(ctx, scope.v[0], view, 0, nullptr);
+    if (slot == kViewBufferGetter || LEPUS_IsException(value)) return value;
+    scope.Set(1, value);
+    uint64_t index;
+    if (!ActiveEnv(root) || LEPUS_ToIndex(ctx, &index, value) < 0 ||
+        index > SIZE_MAX) {
+      return LEPUS_EXCEPTION;
+    }
+    *(slot == kViewByteOffsetGetter ? offset : length) =
+        static_cast<size_t>(index);
+  }
+}
+
+// Returns false when `source` is not a BufferSource. A detached one reads as
+// zero bytes, as WebIDL copies it, without leaving the engine's exception
+// pending.
+bool ReadBufferSource(LEPUSContext* ctx, LEPUSValueConst root,
+                      LEPUSValueConst source, bool is_view, LEPUSValue& buffer,
+                      wasm::WireBytes* out) {
+  size_t offset = 0;
+  const bool whole = LEPUS_IsArrayBuffer(source);
+  if (whole) {
+    buffer = DupValueIfRC(ctx, source);
+  } else if (LEPUS_IsTypedArray(ctx, source)) {
+    buffer =
+        LEPUS_GetTypedArrayBuffer(ctx, source, &offset, &out->size, nullptr);
+  } else if (is_view) {
+    buffer = GetDataViewBuffer(ctx, root, source, &offset, &out->size);
+  } else {
+    return false;
+  }
+  const uint8_t* base = nullptr;
+  size_t buffer_size = 0;
+  if (!LEPUS_IsException(buffer)) {
+    base = LEPUS_GetArrayBuffer(ctx, &buffer_size, buffer);
+  }
+  if (base && offset <= buffer_size &&
+      (whole || out->size <= buffer_size - offset)) {
+    out->data = base + offset;
+    if (whole) out->size = buffer_size;
+  } else {
+    out->size = 0;
+    FreeValueIfRC(ctx, LEPUS_GetException(ctx));
+  }
+  return true;
+}
+}  // namespace
 
 QJSWasmModule::QJSWasmModule(LEPUSRuntime* rt, LEPUSValue wasm_root,
                              wasm::WasmStoreOwner* store_owner,
@@ -60,94 +119,66 @@ const wasm_importtype_vec_t* QJSWasmModule::ImportTypes() {
 
 bool QJSWasmModule::Register(LEPUSContext* ctx, LEPUSValue wasm_root) {
   static const LEPUSCFunctionListEntry static_funcs[] = {
+      LEPUS_PROP_INT32_DEF("length", 1, LEPUS_PROP_CONFIGURABLE),
+      LEPUS_PROP_STRING_DEF("name", "Module", LEPUS_PROP_CONFIGURABLE),
       LEPUS_CGETSET_DEF("supportBase64", SupportBase64, nullptr),
   };
   return RegisterWasmClass(ctx, wasm_root, WasmQJSClass::kModule,
-                           "WebAssembly.Module", "Module", CallAsConstructor,
-                           nullptr, 0, static_funcs, countof(static_funcs));
+                           "WebAssembly.Module", nullptr, nullptr, 0,
+                           static_funcs, countof(static_funcs));
 }
 
-WASM_MINSIZE_HOT LEPUSValue
-QJSWasmModule::CallAsConstructor(LEPUSContext* ctx, LEPUSValueConst new_target,
-                                 int argc, LEPUSValueConst* argv) {
-  constexpr const char* code = "WebAssembly.Module()";
-
-  QJSEnv* env = RequireConstructorEnv(ctx, new_target, code);
-  if (!env) return LEPUS_EXCEPTION;
-
-  if (argc == 0) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                            ErrorMessages::kArrayBufferNeeded_1004);
-  }
-
+WASM_NOINLINE WASM_MINSIZE QJSEnv* QJSWasmModule::ReadBytes(
+    LEPUSContext* ctx, LEPUSValueConst wasm_root, LEPUSValueConst source,
+    LEPUSValueConst options, const char* code, LEPUSValue& buffer,
+    wasm::WireBytes* out) {
   bool use_base64 = false;
-  if (argc > 1 && LEPUS_IsObject(argv[1])) {
-    LEPUSValue encode_val = LEPUS_GetPropertyStr(ctx, argv[1], "encode");
-    if (LEPUS_IsException(encode_val)) return LEPUS_EXCEPTION;
-    if (!LEPUS_IsUndefined(encode_val)) {
-      HandleScope scope(ctx, &encode_val, HANDLE_TYPE_LEPUS_VALUE);
-      size_t enc_len = 0;
-      const char* encode_str = LEPUS_ToCStringLen(ctx, &enc_len, encode_val);
-      FreeValueIfRC(ctx, encode_val);
-      if (!encode_str) return LEPUS_EXCEPTION;
-      use_base64 = (enc_len == 6 && std::memcmp(encode_str, "base64", 6) == 0);
-      if (!LEPUS_IsGCMode(ctx)) LEPUS_FreeCString(ctx, encode_str);
-    }
+  if (LEPUS_IsObject(options)) {
+    ScopedValue encode(ctx, options, "encode");
+    if (encode.IsException()) return nullptr;
+    size_t length = 0;
+    const char* text = LEPUS_ToCStringLen(ctx, &length, encode.value);
+    if (!text) return nullptr;
+    use_base64 = length == 6 && std::memcmp(text, "base64", 6) == 0;
+    FreeCStringIfRC(ctx, text);
   }
 
-  size_t byte_length = 0;
-  WasmResult result = WasmSucceed;
-  uint8_t* data = nullptr;
-  bool free_cstring_data = false;
-
-  LEPUSValue buffer_source = argv[0];
-  if (LEPUS_IsString(buffer_source)) {
-    if (!use_base64) {
-      return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                              ErrorMessages::kArrayBufferNeeded_1005);
-    }
-    data = reinterpret_cast<uint8_t*>(const_cast<char*>(
-        LEPUS_ToCStringLen(ctx, &byte_length, buffer_source)));
-    if (!data) return LEPUS_EXCEPTION;
-    free_cstring_data = true;
+  // The options getter and string conversion may have released the owner.
+  QJSEnv* env = RequireActiveEnv(ctx, wasm_root, code);
+  if (!env) return nullptr;
+  const char* text = nullptr;
+  bool valid = true;
+  if (use_base64 && LEPUS_IsString(source)) {
+    text = LEPUS_ToCStringLen(ctx, &out->size, source);
+    if (!text) return nullptr;
+    out->data = reinterpret_cast<const uint8_t*>(text);
   } else {
-    data = GetBufferFromBytes(ctx, buffer_source, byte_length, result);
-    if (!data) {
-      return ThrowIfException(
-          ctx, ErrorTypes::kTypeError, code,
-          result ? result : ErrorMessages::kArrayBufferNeeded_1005);
+    const bool is_view = LEPUS_IsDataView(ctx, source);
+    valid = ReadBufferSource(ctx, wasm_root, source, is_view, buffer, out);
+    if (is_view) {
+      env = RequireActiveEnv(ctx, wasm_root, code);
+      if (!env) return nullptr;
     }
   }
-
-  uint8_t* owned_base64 = nullptr;
-  if (use_base64) {
-    size_t decoded = 0;
-    const bool ok =
-        wasm::DecodeBase64(data, byte_length, &owned_base64, &decoded);
-    if (free_cstring_data && !LEPUS_IsGCMode(ctx)) {
-      LEPUS_FreeCString(ctx, reinterpret_cast<const char*>(data));
-    }
-    free_cstring_data = false;
-    if (!ok) {
-      return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                              ErrorMessages::kArrayBufferNeeded_1003);
-    }
-    data = owned_base64;
-    byte_length = decoded;
+  if (valid && use_base64) {
+    valid = wasm::DecodeBase64(out->data, out->size, &out->owned, &out->size);
+    FreeCStringIfRC(ctx, text);
+    out->data = out->owned;
   }
+  if (valid) return env;
+  ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError, code,
+                   ErrorMessages::kArrayBufferNeeded_1005);
+  return nullptr;
+}
 
-  wasm_byte_vec_t binary = {byte_length, reinterpret_cast<char*>(data)};
-  wasm_module_t* module = wasm_module_new(env->wasm_store(), &binary);
-  if (free_cstring_data && !LEPUS_IsGCMode(ctx)) {
-    LEPUS_FreeCString(ctx, reinterpret_cast<const char*>(data));
-  }
-  std::free(owned_base64);
-
+WASM_MINSIZE LEPUSValue QJSWasmModule::Compile(LEPUSContext* ctx, QJSEnv* env,
+                                               const wasm::WireBytes& bytes,
+                                               const char* code) {
+  wasm_module_t* module = NewWasmModule(env->wasm_store(), bytes);
   if (wasm_unlikely(!module)) {
-    return ThrowIfException(ctx, ErrorTypes::kError, code,
-                            "create prism module failed");
+    return ThrowIfException(env->js_ctx(), ErrorTypes::kCompileError, code,
+                            ModuleRejectReason(bytes), env);
   }
-
   LEPUSValue module_obj =
       NewWasmWrapperObject(ctx, env, WasmQJSClass::kModule, code);
   if (LEPUS_IsException(module_obj)) {
@@ -160,47 +191,29 @@ QJSWasmModule::CallAsConstructor(LEPUSContext* ctx, LEPUSValueConst new_target,
   return module_obj;
 }
 
+WASM_MINSIZE LEPUSValue QJSWasmModule::CallConstructor(
+    LEPUSContext* ctx, LEPUSValueConst, LEPUSValueConst new_target, int argc,
+    LEPUSValueConst* argv, int flags) {
+  constexpr const char* code = "WebAssembly.Module()";
+
+  if ((flags & LEPUS_CALL_FLAG_CONSTRUCTOR) == 0) {
+    return LEPUS_ThrowTypeError(ctx, "must be called with new");
+  }
+  enum { kRoot, kBuffer, kCount };
+  ValueScope<kCount> scope(ctx);
+  LEPUSValue root = scope.Get(kRoot, new_target, kPrivateWasmRootProp);
+  if (LEPUS_IsException(root)) return LEPUS_EXCEPTION;
+  wasm::WireBytes bytes;
+  QJSEnv* env =
+      ReadBytes(ctx, root, ArgumentAt(argc, argv, 0), ArgumentAt(argc, argv, 1),
+                code, scope.v[kBuffer], &bytes);
+  return env ? Compile(ctx, env, bytes, code) : LEPUS_EXCEPTION;
+}
+
 LEPUSValue QJSWasmModule::SupportBase64(LEPUSContext* ctx,
                                         LEPUSValueConst this_val) {
   (void)this_val;
   return LEPUS_NewBool(ctx, true);
-}
-
-uint8_t* QJSWasmModule::GetBufferFromBytes(LEPUSContext* ctx,
-                                           LEPUSValueConst buffer_source,
-                                           size_t& byte_length,
-                                           WasmResult& result) {
-  if (!LEPUS_IsObject(buffer_source)) return nullptr;
-
-  size_t offset = 0;
-  LEPUSValue buffer = LEPUS_UNDEFINED;
-  const bool is_typed = LEPUS_IsTypedArray(ctx, buffer_source);
-  if (LEPUS_IsArrayBuffer(buffer_source)) {
-    buffer = DupValueIfRC(ctx, buffer_source);
-  } else if (is_typed) {
-    buffer = LEPUS_GetTypedArrayBuffer(ctx, buffer_source, &offset,
-                                       &byte_length, nullptr);
-    if (LEPUS_IsException(buffer)) return nullptr;
-  } else {
-    return nullptr;
-  }
-
-  size_t buffer_length = 0;
-  uint8_t* base = LEPUS_GetArrayBuffer(ctx, &buffer_length, buffer);
-  FreeValueIfRC(ctx, buffer);
-  if (!base && buffer_length != 0) {
-    result = "ArrayBuffer is detached";
-    return nullptr;
-  }
-  if (!is_typed) {
-    byte_length = buffer_length;
-  }
-  if (offset > buffer_length || byte_length > buffer_length - offset) {
-    result = "Buffer view is out of bounds";
-    return nullptr;
-  }
-  static uint8_t kEmptyByte = 0;
-  return base ? (base + offset) : &kEmptyByte;
 }
 
 }  // namespace primjs::qjs

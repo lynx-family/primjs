@@ -10,9 +10,27 @@
 #include "common/wasm_utils.h"
 #include "gc/trace-gc.h"
 #include "qjs/js_env_qjs.h"
-#include "qjs/qjs_wasm.h"
 
 namespace primjs::qjs {
+
+QJSWasmCall::QJSWasmCall(LEPUSContext* ctx, QJSEnv* env)
+    : ctx_(ctx), owner_(env->store_owner()), previous_(env->current_call_) {
+  wasm::WasmStoreOwner::Retain(owner_);
+  env->current_call_ = this;
+}
+
+QJSWasmCall::~QJSWasmCall() {
+  if (auto* env = owner_->active_qjs_env()) env->current_call_ = previous_;
+  wasm::WasmStoreOwner::Release(owner_);
+}
+
+WASM_NOINLINE WASM_MINSIZE_HOT QJSEnv* QJSWasmCall::Resume(
+    const char* code) const {
+  QJSEnv* env = owner_->active_qjs_env();
+  if (env && env->IsActive()) return env;
+  if (!pending_) ThrowInactive(ctx_, code);
+  return nullptr;
+}
 
 namespace {
 constexpr size_t kInlineWasmValues = 16;
@@ -46,36 +64,35 @@ WASM_MINSIZE
 LEPUSValue
 BuildMultiValueArray(LEPUSContext* ctx, const wasm_val_t* results,
                      size_t result_count) {
-  LEPUSValue arr = LEPUS_NewArray(ctx);
+  ValueScope<2> scope(ctx);
+  auto& arr = scope.v[0];
+  auto& elem = scope.v[1];
+  arr = LEPUS_NewArray(ctx);
   if (LEPUS_IsException(arr)) return LEPUS_EXCEPTION;
-  HandleScope scope(ctx, &arr, HANDLE_TYPE_LEPUS_VALUE);
-  LEPUSValue elem = LEPUS_UNDEFINED;
-  scope.PushHandle(&elem, HANDLE_TYPE_LEPUS_VALUE);
   for (size_t i = 0; i < result_count; ++i) {
     elem = QJSEnv::FromWasmValueSlow(ctx, results[i]);
-    if (LEPUS_IsException(elem) ||
-        LEPUS_DefinePropertyValueUint32(ctx, arr, static_cast<uint32_t>(i),
-                                        elem, LEPUS_PROP_C_W_E) < 0) {
-      FreeValueIfRC(ctx, arr);
-      return LEPUS_EXCEPTION;
-    }
+    if (LEPUS_IsException(elem)) return LEPUS_EXCEPTION;
+    int rc = LEPUS_DefinePropertyValueUint32(ctx, arr, static_cast<uint32_t>(i),
+                                             elem, LEPUS_PROP_C_W_E);
     elem = LEPUS_UNDEFINED;
+    if (rc < 0) return LEPUS_EXCEPTION;
   }
-  return arr;
+  return scope.Take(0);
 }
 
-wasm_trap_t* InvokeQJSImportBridge(void* raw_env, const wasm_val_vec_t* args,
-                                   wasm_val_vec_t* results) {
+// Share the out-of-line conversions here so only the JS-to-Wasm fast path
+// inlines numeric conversions in both directions.
+WASM_MINSIZE_HOT wasm_trap_t* InvokeQJSImportBridge(void* raw_env,
+                                                    const wasm_val_vec_t* args,
+                                                    wasm_val_vec_t* results) {
   auto* bridge = static_cast<QJSImportBridgeEnv*>(raw_env);
-  QJSEnv* env = bridge && bridge->store_owner
-                    ? bridge->store_owner->active_qjs_env()
-                    : nullptr;
-  if (wasm_unlikely(!env || env->IsInvalid())) {
-    return bridge && bridge->store_owner
-               ? wasm::NewJsExceptionTrap(bridge->store_owner->store())
-               : nullptr;
+  auto* owner = bridge->store_owner;
+  QJSEnv* env = owner->active_qjs_env();
+  if (wasm_unlikely(!env || !env->IsActive())) {
+    return wasm::NewJsExceptionTrap(owner->store());
   }
-  LEPUSContext* ctx = env->js_ctx();
+  QJSWasmCall* call = env->current_call();
+  LEPUSContext* ctx = call->context();
   LEPUSRuntime* rt = env->js_rt();
   const size_t argc = args ? args->size : 0;
   const bool gc_mode = LEPUS_IsGCModeRT(rt);
@@ -107,7 +124,7 @@ wasm_trap_t* InvokeQJSImportBridge(void* raw_env, const wasm_val_vec_t* args,
   }
 
   for (size_t i = 0; i < argc; ++i) {
-    js_args[i] = QJSEnv::FromWasmValue(ctx, args->data[i]);
+    js_args[i] = QJSEnv::FromWasmValueSlow(ctx, args->data[i]);
     if (wasm_unlikely(LEPUS_IsException(js_args[i]))) {
       if (!gc_mode) {
 #if defined(__clang__)
@@ -119,11 +136,15 @@ wasm_trap_t* InvokeQJSImportBridge(void* raw_env, const wasm_val_vec_t* args,
     }
   }
 
-  LEPUSValue ret = LEPUS_Call(ctx, bridge->js_fn, LEPUS_UNDEFINED,
-                              static_cast<int>(argc), js_args);
+  // Teardown can drop the last keep node while the callback is on the stack.
+  const wasm_valkind_t result_kind = bridge->single_result_kind;
+  LEPUSValue fn = DupValueIfRC(ctx, bridge->js_fn);
+  LEPUSValue ret =
+      LEPUS_Call(ctx, fn, LEPUS_UNDEFINED, static_cast<int>(argc), js_args);
   if (gc_mode) {
     scope.PushHandle(&ret, HANDLE_TYPE_LEPUS_VALUE);
   } else {
+    LEPUS_FreeValueRT(rt, fn);
 #if defined(__clang__)
 #pragma clang loop vectorize(disable) unroll(disable)
 #endif
@@ -132,29 +153,25 @@ wasm_trap_t* InvokeQJSImportBridge(void* raw_env, const wasm_val_vec_t* args,
     }
   }
 
-  if (wasm_unlikely(LEPUS_IsException(ret))) {
-    return CaptureCurrentJSExceptionTrap(env, ctx);
-  }
-
-  if (results && results->size > 0) {
-    bool ok = false;
+  // Both the callback and conversion of its result can close the owner.
+  bool ok = !LEPUS_IsException(ret);
+  env = owner->active_qjs_env();
+  if (ok && results && results->size && env && env->IsActive()) {
     if (wasm_likely(results->size == 1)) {
-      ok = QJSEnv::ToWasmValue(ctx, ret, bridge->single_result_kind,
-                               &results->data[0]);
+      ok = QJSEnv::ToWasmValueSlow(ctx, ret, result_kind, &results->data[0]);
     } else {
-      ThrowIfException(ctx, ErrorTypes::kTypeError, kCallCode,
+      ThrowIfException(env->js_ctx(), ErrorTypes::kTypeError, kCallCode,
                        "Multi-value host import return is unsupported");
-    }
-    if (wasm_unlikely(!ok)) {
-      if (!gc_mode) LEPUS_FreeValueRT(rt, ret);
-      return CaptureCurrentJSExceptionTrap(env, ctx);
+      ok = false;
     }
   }
-
-  if (!gc_mode) {
-    LEPUS_FreeValueRT(rt, ret);
+  if (!gc_mode) LEPUS_FreeValueRT(rt, ret);
+  env = owner->active_qjs_env();
+  if (wasm_unlikely(!env || !env->IsActive())) {
+    if (!ok) call->PreserveException();
+    return wasm::NewJsExceptionTrap(owner->store());
   }
-  return nullptr;
+  return ok ? nullptr : CaptureCurrentJSExceptionTrap(env, ctx);
 }
 }  // namespace
 
@@ -170,6 +187,10 @@ WASM_MINSIZE QJSWasmFunction::QJSWasmFunction(LEPUSRuntime* rt,
 
 WASM_MINSIZE QJSWasmFunction::~QJSWasmFunction() { UnlinkAndDetach(); }
 
+WASM_MINSIZE void QJSWasmFunction::ClearHostInfoCache() {
+  if (func_ && Of(func_) == this) wasm_func_set_host_info(func_, nullptr);
+}
+
 WASM_MINSIZE void QJSWasmFunction::DetachFunc(QJSWasmWrapperBase* base,
                                               LEPUSRuntime*,
                                               bool destroy_self) {
@@ -179,49 +200,38 @@ WASM_MINSIZE void QJSWasmFunction::DetachFunc(QJSWasmWrapperBase* base,
     return;
   }
   if (self->func_) {
-    if (Of(self->func_) == self) {
-      wasm_func_set_host_info(self->func_, nullptr);
-    }
+    self->ClearHostInfoCache();
     wasm_func_delete(self->func_);
     self->func_ = nullptr;
   }
 }
 
-WASM_MINSIZE bool QJSWasmFunction::InitPrototype(LEPUSContext* ctx) {
-  const LEPUSClassID cid = class_id();
+WASM_MINSIZE bool QJSWasmFunction::InitPrototype(LEPUSContext* ctx,
+                                                 QJSEnv* env) {
   LEPUSClassDef def = {.class_name = "WebAssembly.Function",
                        .finalizer = WasmWrapperFinalizer,
                        .gc_mark = WasmWrapperGCMark,
                        .call = CallWasmFunction};
-  if (JSSafeNewClass(ctx, cid, &def)) {
+  if (JSSafeNewClass(ctx, WasmQJSClass::kFunction, &def)) {
     return false;
   }
 
-  LEPUSValue global = LEPUS_GetGlobalObject(ctx);
-  HandleScope func_scope(ctx, &global, HANDLE_TYPE_LEPUS_VALUE);
-  LEPUSValue js_function = LEPUS_GetPropertyStr(ctx, global, "Function");
-  FreeValueIfRC(ctx, global);
-  if (LEPUS_IsException(js_function) || !LEPUS_IsObject(js_function)) {
-    if (!LEPUS_IsException(js_function)) {
-      FreeValueIfRC(ctx, js_function);
-      ThrowIfException(ctx, ErrorTypes::kTypeError, kCallCode,
-                       "Global Function is invalid");
+  ValueScope<2> scope(ctx);
+  scope.v[0] = LEPUS_GetGlobalObject(ctx);
+  LEPUSValue fn = scope.Get(1, scope.v[0], "Function");
+  if (LEPUS_IsException(fn)) return false;
+  if (LEPUS_IsObject(fn)) {
+    LEPUSValueConst proto = LEPUS_GetPrototype(ctx, fn);
+    if (LEPUS_IsException(proto)) return false;
+    if (LEPUS_IsObject(proto)) {
+      env->SetSlot(kFunctionProto, DupValueIfRC(ctx, proto));
+      return true;
     }
-    return false;
   }
-  func_scope.PushHandle(&js_function, HANDLE_TYPE_LEPUS_VALUE);
-  LEPUSValue func_proto = LEPUS_GetPrototype(ctx, js_function);
-  if (LEPUS_IsException(func_proto) || !LEPUS_IsObject(func_proto)) {
-    FreeValueIfRC(ctx, js_function);
-    if (!LEPUS_IsException(func_proto)) {
-      ThrowIfException(ctx, ErrorTypes::kTypeError, kCallCode,
-                       "Function.prototype is invalid");
-    }
-    return false;
-  }
-  LEPUS_SetClassProto(ctx, cid, DupValueIfRC(ctx, func_proto));
-  FreeValueIfRC(ctx, js_function);
-  return true;
+  ThrowIfException(ctx, ErrorTypes::kTypeError, kCallCode,
+                   LEPUS_IsObject(fn) ? "Function.prototype is invalid"
+                                      : "Global Function is invalid");
+  return false;
 }
 
 WASM_MINSIZE_HOT LEPUSValue QJSWasmFunction::WrapOwnedFunc(LEPUSContext* ctx,
@@ -304,6 +314,8 @@ LEPUSValue QJSWasmFunction::CallWasmFunction(LEPUSContext* ctx,
 LEPUSValue QJSWasmFunction::CallWith(LEPUSContext* ctx, int argc,
                                      LEPUSValueConst* argv,
                                      wasm_val_t* values) {
+  QJSEnv* env = RequireActiveEnv(ctx, wasm_root(), kCallCode);
+  if (!env) return LEPUS_EXCEPTION;
   const size_t param_count = sig_.param_count();
   const size_t result_count = sig_.result_count();
   const wasm_valkind_t* p_kinds = sig_.param_kinds();
@@ -313,8 +325,13 @@ LEPUSValue QJSWasmFunction::CallWith(LEPUSContext* ctx, int argc,
   for (size_t i = 0; i < param_count; ++i) {
     LEPUSValueConst arg =
         i < static_cast<size_t>(argc) ? argv[i] : LEPUS_UNDEFINED;
-    if (wasm_unlikely(!QJSEnv::ToWasmValue(ctx, arg, p_kinds[i], &values[i]))) {
-      return LEPUS_EXCEPTION;
+    if (wasm_unlikely(!QJSEnv::TryFastNumber(arg, p_kinds[i], &values[i]))) {
+      if (!QJSEnv::ToWasmValueSlow(ctx, arg, p_kinds[i], &values[i])) {
+        return LEPUS_EXCEPTION;
+      }
+      // valueOf may have closed the owner. Stop before coercing another arg.
+      env = RequireActiveEnv(ctx, wasm_root(), kCallCode);
+      if (!env) return LEPUS_EXCEPTION;
     }
   }
   for (size_t i = 0; i < result_count; ++i) {
@@ -324,15 +341,14 @@ LEPUSValue QJSWasmFunction::CallWith(LEPUSContext* ctx, int argc,
 
   wasm_val_vec_t arg_vec = {param_count, values};
   wasm_val_vec_t res_vec = {result_count, results};
+  QJSWasmCall call(ctx, env);
   wasm_trap_t* trap = wasm_func_call(func_, &arg_vec, &res_vec);
-  if (wasm_unlikely(trap != nullptr)) {
-    if (QJSEnv* env = QJSWebAssembly::GetEnvFromRoot(wasm_root())) {
-      return env->ThrowTrap(trap, kCallCode);
-    }
-    wasm_trap_delete(trap);
-    return ThrowIfException(ctx, ErrorTypes::kError, kCallCode,
-                            "WebAssembly Trap");
+  env = call.Resume(kCallCode);
+  if (wasm_unlikely(!env)) {
+    if (trap) wasm_trap_delete(trap);
+    return LEPUS_EXCEPTION;
   }
+  if (wasm_unlikely(trap)) return env->ThrowTrap(trap, kCallCode);
 
   if (wasm_unlikely(sig_.has_ref_result())) {
     for (size_t i = 0; i < result_count; ++i) {

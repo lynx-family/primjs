@@ -20,6 +20,7 @@
 namespace primjs::jsc {
 
 class JSCEnv;
+class JSCWasmCall;
 
 // Deduplicated private-WeakMap keep-node handle for JSC Wasm wrapper objects.
 // Each node is a GC-managed Set (with null-proto Array fallback) bound to its
@@ -66,11 +67,23 @@ class JSCEnv {
   void SetWasmRoot(JSObjectRef wasm_root) { wasm_root_ = wasm_root; }
   JSObjectRef wasm_root() const { return wasm_root_; }
 
+  // Live env behind a constructor or the namespace function object, or nullptr
+  // with a TypeError. Argument coercion can run user code that releases the
+  // context, so callers resolve the env after coercing and right before using
+  // the store.
+  static JSCEnv* RequireActive(JSContextRef ctx, JSObjectRef holder,
+                               const char* code, JSValueRef* exception);
+
+  static JSCEnv* Active(wasm::WasmStoreOwner* owner) {
+    JSCEnv* env = owner ? owner->active_jsc_env() : nullptr;
+    return env && !env->IsInvalid() ? env : nullptr;
+  }
+
   bool IsInvalid() const {
     return (ctx_invalid_ && ctx_invalid_->load(std::memory_order_acquire));
   }
 
-  bool IsBigInt(JSValueRef val) const;
+  static bool IsBigInt(JSContextRef ctx, JSValueRef val);
   bool MakeBigInt64(int64_t num, JSValueRef* result,
                     JSValueRef* exception = nullptr);
   void ValueToBigInt64(int64_t& num, JSValueRef val, JSValueRef& exception);
@@ -95,8 +108,7 @@ class JSCEnv {
   JSValueRef ThrowTrap(wasm_trap_t* trap, const char* code,
                        JSValueRef* exception);
 
-  void StashWasmException(JSValueRef ex);
-  JSValueRef TakeWasmException();
+  JSCWasmCall* current_call() const { return current_call_; }
 
   void SetMemoryConstructor(JSObjectRef constructor) {
     SetCachedConstructor(js_memory_constructor_, constructor);
@@ -111,6 +123,13 @@ class JSCEnv {
     SetCachedConstructor(js_instance_constructor_, constructor);
   }
 
+  void SetNamespaceFunction(JSObjectRef function) {
+    SetCachedConstructor(js_namespace_fn_, function);
+  }
+
+  wasm::UnsupportedApiTracker& unsupported_apis() { return unsupported_apis_; }
+
+  // The object scripts see as `WebAssembly.Module` is a proxy of this one.
   JSObjectRef js_module_constructor() const { return js_module_constructor_; }
   JSObjectRef js_instance_constructor() const {
     return js_instance_constructor_;
@@ -133,8 +152,30 @@ class JSCEnv {
   void FlushDeferredUnprotects();
   void DetachAllWasmMemoryBuffers();
 
+  // Protected objects built by the registration script, in script order. They
+  // are captured before any later script can replace the globals they use.
+  enum Helper : uint8_t {
+    kKeepAttach,
+    kTrackBuffer,
+    kDetachBuffers,
+    kMakeWeakRef,
+    kDerefWeakRef,
+    kFreeze,            // Object.freeze
+    kViewBytes,         // DataView -> Uint8Array, undefined for anything else
+    kInstallNamespace,  // (wasm_root, namespace function) -> WebAssembly
+    kFunctionProto,     // Function.prototype
+    kErrorProtos,       // prototypes, indexed from here by ErrorTypes
+    kHelperCount =
+        kErrorProtos + static_cast<uint8_t>(ErrorTypes::kRangeError) + 1,
+  };
+  JSObjectRef helper(Helper index) const { return helpers_[index]; }
+  JSObjectRef error_prototype(ErrorTypes type) const {
+    return helpers_[kErrorProtos + static_cast<uint8_t>(type)];
+  }
+
   bool has_weak_ref() const {
-    return make_weak_ref_fn_ != nullptr && deref_weak_ref_fn_ != nullptr;
+    return helpers_[kMakeWeakRef] != nullptr &&
+           helpers_[kDerefWeakRef] != nullptr;
   }
   JSObjectRef CreateWeakWrapperRef(JSObjectRef target, JSValueRef* exception);
   JSObjectRef DerefWeakWrapperRef(JSObjectRef weak_ref,
@@ -147,14 +188,11 @@ class JSCEnv {
 
 #if defined(QJS_UNITTEST)
   size_t ProtectedRootCountForTesting() const {
-    return protected_count_ + deferred_unprotect_count_ +
-           static_cast<size_t>(pending_wasm_exception_ != nullptr) +
+    size_t helpers = 0;
+    for (JSObjectRef helper : helpers_) helpers += helper != nullptr;
+    return helpers + protected_count_ + deferred_unprotect_count_ +
            static_cast<size_t>(js_bigint64_array_ != nullptr) +
-           static_cast<size_t>(keep_attach_fn_ != nullptr) +
-           static_cast<size_t>(track_buffer_fn_ != nullptr) +
-           static_cast<size_t>(detach_buffers_fn_ != nullptr) +
-           static_cast<size_t>(make_weak_ref_fn_ != nullptr) +
-           static_cast<size_t>(deref_weak_ref_fn_ != nullptr) +
+           static_cast<size_t>(js_namespace_fn_ != nullptr) +
            static_cast<size_t>(js_memory_constructor_ != nullptr) +
            static_cast<size_t>(js_table_constructor_ != nullptr) +
            static_cast<size_t>(js_module_constructor_ != nullptr) +
@@ -170,11 +208,8 @@ class JSCEnv {
   JSObjectRef js_table_constructor_ = nullptr;
   JSObjectRef js_memory_constructor_ = nullptr;
   JSObjectRef js_bigint64_array_ = nullptr;
-  JSObjectRef keep_attach_fn_ = nullptr;
-  JSObjectRef track_buffer_fn_ = nullptr;
-  JSObjectRef detach_buffers_fn_ = nullptr;
-  JSObjectRef make_weak_ref_fn_ = nullptr;
-  JSObjectRef deref_weak_ref_fn_ = nullptr;
+  JSObjectRef js_namespace_fn_ = nullptr;
+  JSObjectRef helpers_[kHelperCount] = {};
   JSObjectRef wasm_root_ = nullptr;
 
   JSContextRef js_ctx_ = nullptr;
@@ -188,7 +223,47 @@ class JSCEnv {
   JSObjectRef* deferred_unprotects_ = nullptr;
   size_t deferred_unprotect_count_ = 0;
   size_t deferred_unprotect_cap_ = 0;
-  JSValueRef pending_wasm_exception_ = nullptr;
+  friend class JSCWasmCall;
+  JSCWasmCall* current_call_ = nullptr;
+  wasm::UnsupportedApiTracker unsupported_apis_;
+};
+
+// An import may release its registration and then throw. Keep the exception
+// on the invoking frame, which outlives the env even during nested calls.
+class JSCWasmCall {
+ public:
+  JSCWasmCall(JSContextRef ctx, JSCEnv* env)
+      : ctx_(ctx),
+        owner_(env->store_owner()),
+        scope_(owner_),
+        previous_(env->current_call_) {
+    env->current_call_ = this;
+  }
+  ~JSCWasmCall() {
+    if (auto* env = owner_->active_jsc_env()) env->current_call_ = previous_;
+    if (pending_) JSValueUnprotect(ctx_, pending_);
+  }
+
+  wasm_trap_t* Trap(JSValueRef exception) {
+    if (exception && !pending_) {
+      JSValueProtect(ctx_, exception);
+      pending_ = exception;
+    }
+    return wasm::NewJsExceptionTrap(owner_->store());
+  }
+
+  bool Rethrow(JSValueRef* exception) const {
+    if (!pending_) return false;
+    if (exception) *exception = pending_;
+    return true;
+  }
+
+ private:
+  JSContextRef ctx_;
+  wasm::WasmStoreOwner* owner_;
+  wasm::WasmJSCallScope scope_;
+  JSCWasmCall* previous_;
+  JSValueRef pending_ = nullptr;
 };
 
 }  // namespace primjs::jsc

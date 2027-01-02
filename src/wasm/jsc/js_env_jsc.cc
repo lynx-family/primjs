@@ -60,17 +60,18 @@ WASM_MINSIZE JSCEnv::JSCEnv(JSContextRef ctx, std::atomic_bool* ctx_invalid,
   }
 
   static constexpr char kInitHelpersSrc[] =
-      "(()=>{const m=new WeakMap(),s=Function.prototype.call.bind("
-      "WeakMap.prototype.set,m),S=typeof Set==='function'?Set:null,"
-      "A=S?Function.prototype.call.bind(Set.prototype.add):null,"
-      "d=Object.defineProperty,"
+      "(()=>{'use strict';const B=Function.prototype.call,"
+      "m=new WeakMap(),s=B.bind(WeakMap.prototype.set,m),"
+      "S=typeof Set==='function'?Set:null,"
+      "A=S?B.bind(Set.prototype.add):null,"
+      "O=Object,d=O.defineProperty,"
       "W=typeof WeakRef==='function'?WeakRef:null,"
-      "r=W?Function.prototype.call.bind(W.prototype.deref):null,"
+      "r=W?B.bind(W.prototype.deref):null,"
       "w=W?(o)=>new W(o):null,"
       "t=(typeof ArrayBuffer==='function'&&ArrayBuffer.prototype&&"
       "typeof ArrayBuffer.prototype.transfer==='function')?"
-      "Function.prototype.call.bind(ArrayBuffer.prototype.transfer):null,"
-      "b=Object.setPrototypeOf([],null);let n=64;"
+      "B.bind(ArrayBuffer.prototype.transfer):null,"
+      "b=O.setPrototypeOf([],null);let n=64;"
       "const k=(W&&t)?(x)=>{if(b.length>=n){let j=0;"
       "for(let i=0;i<b.length;++i)if(r(b[i])!==undefined)b[j++]=b[i];"
       "b.length=j;n=j<32?64:j*2;}b[b.length]=new W(x);}:null,"
@@ -78,29 +79,65 @@ WASM_MINSIZE JSCEnv::JSCEnv(JSContextRef ctx, std::atomic_bool* ctx_invalid,
       "if(y!==undefined){try{t(y,0);}catch(_){}}}b.length=0;n=64;}:null,"
       "a=A?(o,u,v)=>{if(!u)u=new S();if(v!==undefined&&v!==null&&v!==u)A(u,v);"
       "if(o)s(o,u);return u;}"
-      ":(o,u,v)=>{if(!u)u=Object.setPrototypeOf([],null);"
+      ":(o,u,v)=>{if(!u)u=O.setPrototypeOf([],null);"
       "if(v!==undefined&&v!==null&&v!==u){let f=false;"
       "for(let i=0;i<u.length;++i)if(u[i]===v){f=true;break;}"
       "if(!f)d(u,u.length,{__proto__:null,value:v,configurable:true,"
-      "enumerable:true,writable:true});}if(o)s(o,u);return u;};"
-      "return[a,k,x,w,r];})()";
+      "enumerable:true,writable:true});}if(o)s(o,u);return u;},"
+      // h(object, key, value, enumerable) defines a writable, configurable
+      // property.
+      "h=(o,y,value,enumerable)=>d(o,y,"
+      "{value,enumerable,writable:true,configurable:true}),"
+      // DataView access through its intrinsic getters. The offset and length
+      // getters throw for a detached view, which reads as zero bytes.
+      "V=['buffer','byteOffset','byteLength'].map((y)=>"
+      "B.bind(O.getOwnPropertyDescriptor(DataView.prototype,y).get)),"
+      "U=Uint8Array,z=(o)=>{let y;try{y=V[0](o);}catch(_){return;}"
+      "try{return new U(y,V[1](o),V[2](o));}catch(_){return new U();}},"
+      // Error subclasses that also construct when called without `new`. A tail
+      // call would drop the frame that `stack` is captured from.
+      "E=Error,C=Reflect.construct,e=['CompileError','LinkError',"
+      "'RuntimeError'].map((y)=>{"
+      "function f(message){const r=C(E,arguments,new.target||f);return r;}"
+      "const p=O.create(E.prototype);"
+      "h(p,'constructor',f);h(p,'name',y);h(p,'message','');"
+      "d(f,'name',{value:y});d(f,'prototype',{value:p,writable:false});"
+      "return O.setPrototypeOf(f,E);}),"
+      // Wraps the namespace or `Module` in a proxy that reports reads of
+      // missing string keys, which still give undefined.
+      "X=Proxy,G=Reflect.get,H=Reflect.has,"
+      "u=(o,N,isModule)=>new X(o,{__proto__:null,get(o,y,receiver){"
+      "const v=G(o,y,receiver);"
+      "if(v===undefined&&typeof y==='string'){let f=true;"
+      "try{f=H(o,y);}catch(_){}if(!f)N(4,y,isModule);}return v;}}),"
+      // Attaches the errors and namespace functions to `q`, which already has
+      // the constructors. `N` runs the native part, see JSCNamespaceOp. A
+      // settled promise needs only a microtask drain.
+      "P=Promise,I=(q,N)=>{e.forEach((f)=>h(q,f.name,f));"
+      "d(q,Symbol.toStringTag,"
+      "{value:'WebAssembly',writable:false,configurable:true});"
+      "const M={validate(bytes,o=undefined){return N(0,bytes,o);},"
+      "compile(bytes,o=undefined){return new P((c)=>c(N(1,bytes,o)));},"
+      "instantiate(source,i=undefined,o=undefined){return new P((c)=>{"
+      "if(N(3,source))c(N(2,source,i));"
+      "else{const module=N(1,source,o,i);"
+      "c({module,instance:N(2,module,i)});}});}};"
+      "for(const y in M)h(q,y,M[y],true);"
+      "const c=u(q.Module,N,true);h(q,'Module',c);"
+      "h(c.prototype,'constructor',c);return u(q,N,false);};"
+      "return[a,k,x,w,r,O.freeze,z,I,Function.prototype,"
+      "...[E,...e,TypeError,RangeError].map((f)=>f.prototype)];})()";
   JSValueRef helpers_exc = nullptr;
   JSValueRef helpers_val = JSEvaluateScript(js_ctx_, JSString(kInitHelpersSrc),
                                             nullptr, nullptr, 1, &helpers_exc);
   if (!helpers_exc && helpers_val && JSValueIsObject(js_ctx_, helpers_val)) {
     JSObjectRef helpers_obj = JSValueToObject(js_ctx_, helpers_val, nullptr);
-    if (helpers_obj) {
-      JSObjectRef* slots[5] = {&keep_attach_fn_, &track_buffer_fn_,
-                               &detach_buffers_fn_, &make_weak_ref_fn_,
-                               &deref_weak_ref_fn_};
-      for (unsigned idx = 0; idx < 5; ++idx) {
-        JSValueRef local_exc = nullptr;
-        JSValueRef v =
-            JSObjectGetPropertyAtIndex(js_ctx_, helpers_obj, idx, &local_exc);
-        if (!local_exc && v && JSValueIsObject(js_ctx_, v)) {
-          *slots[idx] = JSValueToObject(js_ctx_, v, nullptr);
-          if (*slots[idx]) JSValueProtect(js_ctx_, *slots[idx]);
-        }
+    for (unsigned idx = 0; idx < kHelperCount; ++idx) {
+      JSValueRef v =
+          JSObjectGetPropertyAtIndex(js_ctx_, helpers_obj, idx, nullptr);
+      if (v && JSValueIsObject(js_ctx_, v)) {
+        helpers_[idx] = JSValueToObject(js_ctx_, v, nullptr);
+        JSValueProtect(js_ctx_, helpers_[idx]);
       }
     }
   }
@@ -128,21 +165,17 @@ WASM_MINSIZE void JSCEnv::Finalize() {
   deferred_unprotect_count_ = 0;
   deferred_unprotect_cap_ = 0;
 
-  if (pending_wasm_exception_) {
-    JSValueUnprotect(js_ctx_, pending_wasm_exception_);
-    pending_wasm_exception_ = nullptr;
+  if (js_bigint64_array_) {
+    JSValueUnprotect(js_ctx_, js_bigint64_array_);
+    js_bigint64_array_ = nullptr;
   }
-  JSObjectRef* helpers[] = {&js_bigint64_array_, &keep_attach_fn_,
-                            &track_buffer_fn_,   &detach_buffers_fn_,
-                            &make_weak_ref_fn_,  &deref_weak_ref_fn_};
-  for (JSObjectRef* slot : helpers) {
-    if (*slot) {
-      JSValueUnprotect(js_ctx_, *slot);
-      *slot = nullptr;
-    }
+  for (JSObjectRef& helper : helpers_) {
+    if (helper) JSValueUnprotect(js_ctx_, helper);
+    helper = nullptr;
   }
   JSObjectRef* ctors[] = {&js_memory_constructor_, &js_table_constructor_,
-                          &js_module_constructor_, &js_instance_constructor_};
+                          &js_module_constructor_, &js_instance_constructor_,
+                          &js_namespace_fn_};
   for (JSObjectRef* ctor : ctors) {
     if (*ctor) {
       if (JSObjectGetPrivate(*ctor) == this) {
@@ -153,6 +186,19 @@ WASM_MINSIZE void JSCEnv::Finalize() {
     }
   }
   wasm_root_ = nullptr;
+}
+
+WASM_MINSIZE JSCEnv* JSCEnv::RequireActive(JSContextRef ctx, JSObjectRef holder,
+                                           const char* code,
+                                           JSValueRef* exception) {
+  auto* env = static_cast<JSCEnv*>(JSObjectGetPrivate(holder));
+  if (!env || Active(env->store_owner()) != env || !env->wasm_store()) {
+    ThrowIfException(ctx, ErrorTypes::kTypeError, code,
+                     "WebAssembly context is not active", exception);
+    return nullptr;
+  }
+  env->FlushDeferredUnprotects();
+  return env;
 }
 
 WASM_MINSIZE void JSCEnv::SetCachedConstructor(JSObjectRef& slot,
@@ -182,7 +228,7 @@ WASM_MINSIZE JSObjectRef JSCEnv::UpdateKeepNode(JSObjectRef owner_obj,
                                                 JSObjectRef node_obj,
                                                 JSObjectRef item_obj,
                                                 JSValueRef* exception) {
-  if (wasm_unlikely(!keep_attach_fn_ || !js_ctx_)) {
+  if (wasm_unlikely(!helpers_[kKeepAttach] || !js_ctx_)) {
     ThrowIfException(js_ctx_, ErrorTypes::kError, "WebAssembly",
                      "Unable to retain WebAssembly import reference",
                      exception);
@@ -193,8 +239,8 @@ WASM_MINSIZE JSObjectRef JSCEnv::UpdateKeepNode(JSObjectRef owner_obj,
       node_obj ? static_cast<JSValueRef>(node_obj) : undef_val_,
       item_obj ? static_cast<JSValueRef>(item_obj) : undef_val_};
   JSValueRef local_exc = nullptr;
-  JSValueRef res = JSObjectCallAsFunction(js_ctx_, keep_attach_fn_, nullptr, 3,
-                                          argv, &local_exc);
+  JSValueRef res = JSObjectCallAsFunction(js_ctx_, helpers_[kKeepAttach],
+                                          nullptr, 3, argv, &local_exc);
   if (wasm_unlikely(local_exc != nullptr || !res ||
                     !JSValueIsObject(js_ctx_, res))) {
     if (local_exc) {
@@ -268,19 +314,19 @@ WASM_MINSIZE bool JSCEnv::ProtectWasmObject(JSObjectRef value,
     return false;
   }
   JSValueProtect(js_ctx_, value);
-  if (track_for_exit_detach && track_buffer_fn_) {
+  if (track_for_exit_detach && helpers_[kTrackBuffer]) {
     JSValueRef argv[1] = {value};
     JSValueRef ignored_exc = nullptr;
-    JSObjectCallAsFunction(js_ctx_, track_buffer_fn_, nullptr, 1, argv,
+    JSObjectCallAsFunction(js_ctx_, helpers_[kTrackBuffer], nullptr, 1, argv,
                            &ignored_exc);
   }
   return true;
 }
 
 WASM_MINSIZE void JSCEnv::DetachAllWasmMemoryBuffers() {
-  if (!detach_buffers_fn_ || !js_ctx_) return;
+  if (!helpers_[kDetachBuffers] || !js_ctx_) return;
   JSValueRef ignored_exc = nullptr;
-  JSObjectCallAsFunction(js_ctx_, detach_buffers_fn_, nullptr, 0, nullptr,
+  JSObjectCallAsFunction(js_ctx_, helpers_[kDetachBuffers], nullptr, 0, nullptr,
                          &ignored_exc);
 }
 
@@ -311,10 +357,10 @@ WASM_MINSIZE void JSCEnv::UnprotectWasmObject(JSObjectRef value) {
 WASM_MINSIZE JSObjectRef JSCEnv::CreateWeakWrapperRef(JSObjectRef target,
                                                       JSValueRef* exception) {
   FlushDeferredUnprotects();
-  if (!target || !make_weak_ref_fn_ || !js_ctx_) return nullptr;
+  if (!target || !helpers_[kMakeWeakRef] || !js_ctx_) return nullptr;
   JSValueRef argv[1] = {target};
   JSValueRef local_exc = nullptr;
-  JSValueRef wr_val = JSObjectCallAsFunction(js_ctx_, make_weak_ref_fn_,
+  JSValueRef wr_val = JSObjectCallAsFunction(js_ctx_, helpers_[kMakeWeakRef],
                                              nullptr, 1, argv, &local_exc);
   if (local_exc) {
     if (exception) *exception = local_exc;
@@ -339,11 +385,11 @@ JSObjectRef JSCEnv::DerefWeakWrapperRef(JSObjectRef weak_ref,
                                         JSClassRef expected_class,
                                         void* expected_private,
                                         JSValueRef* exception) {
-  if (!weak_ref || !deref_weak_ref_fn_ || !js_ctx_) return nullptr;
+  if (!weak_ref || !helpers_[kDerefWeakRef] || !js_ctx_) return nullptr;
   JSValueRef argv[1] = {weak_ref};
   JSValueRef local_exc = nullptr;
-  JSValueRef val = JSObjectCallAsFunction(js_ctx_, deref_weak_ref_fn_, nullptr,
-                                          1, argv, &local_exc);
+  JSValueRef val = JSObjectCallAsFunction(js_ctx_, helpers_[kDerefWeakRef],
+                                          nullptr, 1, argv, &local_exc);
   if (local_exc) {
     if (exception) *exception = local_exc;
     return nullptr;
@@ -358,17 +404,17 @@ JSObjectRef JSCEnv::DerefWeakWrapperRef(JSObjectRef weak_ref,
   return obj;
 }
 
-bool JSCEnv::IsBigInt(JSValueRef val) const {
+bool JSCEnv::IsBigInt(JSContextRef ctx, JSValueRef val) {
 #if PRIMJS_JSC_HAS_BIGINT_C_API
   if (__builtin_available(macos 15.0, ios 18.0, *)) {
-    return JSValueIsBigInt(js_ctx_, val);
+    return JSValueIsBigInt(ctx, val);
   }
 #endif
   if (__builtin_available(macos 10.15, ios 13.0, *)) {
-    return val != nullptr && !JSValueIsObject(js_ctx_, val) &&
-           !JSValueIsUndefined(js_ctx_, val) && !JSValueIsNull(js_ctx_, val) &&
-           !JSValueIsBoolean(js_ctx_, val) && !JSValueIsNumber(js_ctx_, val) &&
-           !JSValueIsString(js_ctx_, val) && !JSValueIsSymbol(js_ctx_, val);
+    return val != nullptr && !JSValueIsObject(ctx, val) &&
+           !JSValueIsUndefined(ctx, val) && !JSValueIsNull(ctx, val) &&
+           !JSValueIsBoolean(ctx, val) && !JSValueIsNumber(ctx, val) &&
+           !JSValueIsString(ctx, val) && !JSValueIsSymbol(ctx, val);
   }
   return false;
 }
@@ -421,10 +467,14 @@ void JSCEnv::ValueToBigInt64(int64_t& i64, JSValueRef val,
                      "BigInt conversion is unavailable", &exception);
     return;
   }
-  JSObjectSetPropertyAtIndex(js_ctx_, js_bigint64_array_, 0, val, &exception);
-  if (exception) return;
-  void* bytes =
-      JSObjectGetTypedArrayBytesPtr(js_ctx_, js_bigint64_array_, &exception);
+  JSContextRef ctx = js_ctx_;
+  JSObjectRef arr = js_bigint64_array_;
+  auto* owner = store_owner_;
+  wasm::WasmJSCallScope scope(owner);
+  // Setting an element can invoke valueOf and destroy this environment.
+  JSObjectSetPropertyAtIndex(ctx, arr, 0, val, &exception);
+  if (exception || Active(owner) != this) return;
+  void* bytes = JSObjectGetTypedArrayBytesPtr(ctx, arr, &exception);
   if (exception || !bytes) return;
   std::memcpy(&i64, bytes, sizeof(i64));
 }
@@ -513,13 +563,6 @@ WASM_MINSIZE JSValueRef JSCEnv::FromWasmValueSlow(const wasm_val_t& value,
 
 WASM_MINSIZE JSValueRef JSCEnv::ThrowTrap(wasm_trap_t* trap, const char* code,
                                           JSValueRef* exception) {
-  JSValueRef pending = TakeWasmException();
-  if (pending) {
-    wasm_trap_delete(trap);
-    if (exception) *exception = pending;
-    JSValueUnprotect(js_ctx_, pending);
-    return undef_val_;
-  }
   wasm_message_t message = {0, nullptr};
   wasm_trap_message(trap, &message);
   constexpr char kPrefix[] = "WebAssembly Trap: ";
@@ -535,24 +578,8 @@ WASM_MINSIZE JSValueRef JSCEnv::ThrowTrap(wasm_trap_t* trap, const char* code,
   text[sizeof(kPrefix) - 1 + n] = '\0';
   wasm_byte_vec_delete(&message);
   wasm_trap_delete(trap);
-  return ThrowJSCError(js_ctx_, ErrorTypes::kError, code, text, exception);
-}
-
-WASM_MINSIZE void JSCEnv::StashWasmException(JSValueRef ex) {
-  if (pending_wasm_exception_) {
-    JSValueUnprotect(js_ctx_, pending_wasm_exception_);
-    pending_wasm_exception_ = nullptr;
-  }
-  if (ex) {
-    JSValueProtect(js_ctx_, ex);
-    pending_wasm_exception_ = ex;
-  }
-}
-
-JSValueRef JSCEnv::TakeWasmException() {
-  JSValueRef ex = pending_wasm_exception_;
-  pending_wasm_exception_ = nullptr;
-  return ex;
+  return ThrowJSCError(js_ctx_, ErrorTypes::kRuntimeError, code, text,
+                       exception, this);
 }
 
 }  // namespace primjs::jsc

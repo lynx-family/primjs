@@ -15,7 +15,7 @@ class QJSEnv;
 
 class QJSWasmTable : public QJSWasmWrapperBase {
  public:
-  static constexpr int32_t kMaxSaneTableSize = 100000;
+  static constexpr uint32_t kMaxSaneTableSize = 100000;
 
   QJSWasmTable(LEPUSRuntime* rt, LEPUSValue wasm_root, QJSEnv* env,
                wasm_table_t* table, uint32_t maximum, LEPUSValue js_obj);
@@ -40,7 +40,8 @@ class QJSWasmTable : public QJSWasmWrapperBase {
 
   wasm_table_t* table() const { return table_; }
   uint32_t maximum() const { return maximum_; }
-  uint32_t size() const { return table_ ? wasm_table_size(table_) : 0; }
+  // Requires a live table().
+  uint32_t size() const { return wasm_table_size(table_); }
   LEPUSValue js_object() const { return js_obj_; }
 
  private:
@@ -48,6 +49,16 @@ class QJSWasmTable : public QJSWasmWrapperBase {
                                    wasm_table_t* table, uint32_t maximum);
   static void DetachTable(QJSWasmWrapperBase* base, LEPUSRuntime* rt,
                           bool destroy_self);
+  // The live table behind `this_val`, after checking for `min_argc` arguments
+  // and converting argument 0, which can run user code, to `number`. Throws and
+  // returns an empty pair otherwise.
+  struct ActiveTable {
+    QJSWasmTable* table;
+    QJSEnv* env;
+  };
+  static ActiveTable Unwrap(LEPUSContext* ctx, LEPUSValueConst this_val,
+                            int argc, LEPUSValueConst* argv, const char* code,
+                            uint32_t* number, int min_argc = 0);
   static LEPUSValue GetLengthCallback(LEPUSContext* ctx,
                                       LEPUSValueConst this_val);
   static LEPUSValue GetIndexCallback(LEPUSContext* ctx,

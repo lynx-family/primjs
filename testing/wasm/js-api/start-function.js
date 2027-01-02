@@ -44,12 +44,7 @@ assertThrows(() => {instantiate(kSig_i_v, [kExprI32Const, 0]);});
 
   builder.addStart(func.index + 1);
 
-  assertThrows(() => builder.instantiate());
-  // FIXME: support WebAssembly.CompileError and pass this case.
-  // assertThrows(
-  //     () => builder.instantiate(), WebAssembly.CompileError,
-  //     'WebAssembly.Module(): ' +
-          // 'start function index 1 out of bounds (1 entry) @+20');
+  assertThrows(() => builder.instantiate(), WebAssembly.CompileError);
 })();
 
 
@@ -63,10 +58,7 @@ assertThrows(() => {instantiate(kSig_i_v, [kExprI32Const, 0]);});
   builder.addExplicitSection([kStartSectionCode, 0]);
   builder.addExplicitSection([kStartSectionCode, 0]);
 
-  assertThrows(() => builder.instantiate());
-  // assertThrows(
-  //     () => builder.instantiate(), WebAssembly.CompileError,
-  //     'WebAssembly.Module(): unexpected section <Start> @+27');
+  assertThrows(() => builder.instantiate(), WebAssembly.CompileError);
 })();
 
 
@@ -126,8 +118,6 @@ assertThrows(() => {instantiate(kSig_i_v, [kExprI32Const, 0]);});
 })();
 
 (function testStartFunctionThrowsExplicitly() {
-  return;
-  // FIXME: pass this case when support async instantiation.
   print('testStartFunctionThrowsExplicitly');
   let error = new Error('my explicit error');
   var ffi = {
@@ -143,15 +133,15 @@ assertThrows(() => {instantiate(kSig_i_v, [kExprI32Const, 0]);});
   builder.addStart(func.index);
 
   assertThrowsEquals(() => builder.instantiate(ffi), error);
-  assertPromiseResult(builder.asyncInstantiate(ffi), assertUnreachable,
-    e => assertSame(e, error));
-  assertPromiseResult(WebAssembly.instantiate(builder.toModule(), ffi),
-    assertUnreachable, e => assertSame(e, error));
+  // The CLIs do not report failures inside settled promises, so only check
+  // that both overloads return a Promise without throwing synchronously.
+  // The C++ unit tests cover the rejection values.
+  assertInstanceof(WebAssembly.instantiate(builder.toBuffer(), ffi), Promise);
+  assertInstanceof(
+      WebAssembly.instantiate(builder.toModule(), ffi), Promise);
 })();
 
 (function testStartFunctionThrowsImplicitly() {
-  return;
-  // FIXME: pass this case when support async instantiation.
   print("testStartFunctionThrowsImplicitly");
   let builder = new WasmModuleBuilder();
   let func = builder.addFunction('', kSig_v_v).addBody([kExprUnreachable]);
@@ -159,7 +149,6 @@ assertThrows(() => {instantiate(kSig_i_v, [kExprI32Const, 0]);});
 
   assertThrows(
       () => builder.instantiate(), WebAssembly.RuntimeError, /unreachable/);
-  assertThrowsAsync(builder.asyncInstantiate(), WebAssembly.RuntimeError);
-  assertThrowsAsync(
-      WebAssembly.instantiate(builder.toModule()), WebAssembly.RuntimeError);
+  assertInstanceof(WebAssembly.instantiate(builder.toBuffer()), Promise);
+  assertInstanceof(WebAssembly.instantiate(builder.toModule()), Promise);
 })();

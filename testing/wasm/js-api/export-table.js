@@ -99,8 +99,6 @@ load("test/wasm-module-builder.js");
 })();
 
 (function testExportNameClash() {
-  // FIXME: pass this test case after WebAssembly.CompileError is implemented.
-  return;
   print("TestExportNameClash...");
   var builder = new WasmModuleBuilder();
 
@@ -108,8 +106,7 @@ load("test/wasm-module-builder.js");
   builder.addFunction("two",   kSig_v_v).addBody([kExprNop]).exportAs("other");
   builder.addFunction("three", kSig_v_v).addBody([kExprNop]).exportAs("main");
 
-  assertThrows(() => builder.instantiate(), WebAssembly.CompileError,
-    /Duplicate export name 'main' for function 0 and function 2/);
+  assertThrows(() => builder.instantiate(), WebAssembly.CompileError);
 })();
 
 

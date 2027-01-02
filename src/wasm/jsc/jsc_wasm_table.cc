@@ -4,8 +4,7 @@
 
 #include "jsc/jsc_wasm_table.h"
 
-#include <cmath>
-#include <limits>
+#include <algorithm>
 
 #include "common/messages.h"
 #include "common/wasm_utils.h"
@@ -210,47 +209,13 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmTable::CallAsConstructor(
     const JSValueRef argv[], JSValueRef* exception) {
   constexpr const char* code = "WebAssembly.Table()";
 
-  auto* env = static_cast<JSCEnv*>(JSObjectGetPrivate(constructor));
-  if (!env || !env->wasm_store()) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                            "WebAssembly context is not active", exception);
-  }
-  env->FlushDeferredUnprotects();
-  if (argc < 1 || !JSValueIsObject(ctx, argv[0])) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                            ErrorMessages::kDescriptorNeeded_1003, exception);
-  }
-
-  JSObjectRef table_desc = JSValueToObject(ctx, argv[0], exception);
-  if ((exception && *exception) || !table_desc) return nullptr;
-
-  auto read_size = [&](JSValueRef value, int32_t* result) {
-    double number = JSValueToNumber(ctx, value, exception);
-    if ((exception && *exception) || !std::isfinite(number) ||
-        number > std::numeric_limits<int32_t>::max() ||
-        number < std::numeric_limits<int32_t>::min()) {
-      if (!exception || !*exception) {
-        ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                         "Table size must be a finite int32", exception);
-      }
-      return false;
-    }
-    *result = static_cast<int32_t>(number);
-    return true;
-  };
-
-  JSValueRef init_value =
-      JSObjectGetProperty(ctx, table_desc, JSString("initial"), exception);
-  if (exception && *exception) return nullptr;
-  if (JSValueIsUndefined(ctx, init_value)) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                            "Property 'initial' is required", exception);
-  }
-  int32_t init_num = 0;
-  if (!read_size(init_value, &init_num)) return nullptr;
-  if (init_num < 0) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                            ErrorMessages::kNoNegative_1001, exception);
+  JSValueRef descriptor = ArgumentAt(ctx, argc, argv, 0);
+  uint32_t init_num = 0;
+  uint32_t max_num = 0;
+  bool has_maximum = false;
+  if (!ReadLimits(ctx, descriptor, code, &init_num, &max_num, &has_maximum,
+                  exception)) {
+    return nullptr;
   }
   if (init_num > kMaxSaneTableSize) {
     return ThrowIfException(
@@ -258,30 +223,9 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmTable::CallAsConstructor(
         "Property 'initial' is above the upper bound 100000", exception);
   }
 
-  JSValueRef max_value =
-      JSObjectGetProperty(ctx, table_desc, JSString("maximum"), exception);
-  if (exception && *exception) return nullptr;
-  int32_t max_num = kMaxSaneTableSize;
-  if (!JSValueIsUndefined(ctx, max_value)) {
-    if (!read_size(max_value, &max_num)) return nullptr;
-    if (max_num < 0) {
-      return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                              ErrorMessages::kNoNegative_1002, exception);
-    }
-  }
-  if (init_num > max_num) {
-    return ThrowIfException(
-        ctx, ErrorTypes::kRangeError, code,
-        "Property 'maximum' is below the lower bound 'initial'", exception);
-  }
-  if (max_num > kMaxSaneTableSize) {
-    return ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                            "Property 'maximum' must be within 100000",
-                            exception);
-  }
-
   JSValueRef elem_val =
-      JSObjectGetProperty(ctx, table_desc, JSString("element"), exception);
+      JSObjectGetProperty(ctx, JSValueToObject(ctx, descriptor, nullptr),
+                          JSString("element"), exception);
   if (exception && *exception) return nullptr;
   JSStringRef elem_str = JSValueToStringCopy(ctx, elem_val, exception);
   if ((exception && *exception) || !elem_str) return nullptr;
@@ -294,8 +238,10 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmTable::CallAsConstructor(
                             exception);
   }
 
-  wasm_limits_t limits = {static_cast<uint32_t>(init_num),
-                          static_cast<uint32_t>(max_num)};
+  JSCEnv* env = JSCEnv::RequireActive(ctx, constructor, code, exception);
+  if (!env) return nullptr;
+  const uint32_t declared_max = has_maximum ? max_num : wasm_limits_max_default;
+  wasm_limits_t limits = {init_num, std::min(declared_max, kMaxSaneTableSize)};
   wasm_valtype_t* elem_type = wasm_valtype_new(WASM_FUNCREF);
   if (wasm_unlikely(!elem_type)) {
     return ThrowIfException(ctx, ErrorTypes::kRangeError, code,
@@ -314,34 +260,59 @@ WASM_MINSIZE_HOT JSObjectRef JSCWasmTable::CallAsConstructor(
                             "Unable to create WebAssembly.Table", exception);
   }
 
-  JSObjectRef wrapped = WrapOwnedTable(
-      ctx, env, table, static_cast<uint32_t>(max_num), exception);
+  JSObjectRef wrapped =
+      WrapOwnedTable(ctx, env, table, declared_max, exception);
   if (!wrapped) {
     wasm_table_delete(table);
   }
   return wrapped;
 }
 
+namespace {
+struct ActiveTable {
+  JSCWasmTable* table;
+  JSCEnv* env;
+};
+
+ActiveTable UnwrapTable(JSContextRef ctx, JSObjectRef object, const char* code,
+                        JSValueRef* exception, size_t argc,
+                        const JSValueRef argv[], uint32_t* number = nullptr,
+                        size_t min_argc = 0) {
+  auto* table = JSValueIsObjectOfClass(ctx, object, JSCWasmTable::class_ref())
+                    ? static_cast<JSCWasmTable*>(JSObjectGetPrivate(object))
+                    : nullptr;
+  JSCEnv* env = table ? JSCEnv::Active(table->store_owner()) : nullptr;
+  if (env && table->table()) {
+    if (argc < min_argc) {
+      ThrowIfException(ctx, ErrorTypes::kTypeError, code,
+                       ErrorMessages::kInvalidArgs_1003, exception);
+      return {};
+    }
+    if (!number) return {table, env};
+    if (!JSValueToUint32(ctx, ArgumentAt(ctx, argc, argv, 0), code, number,
+                         exception)) {
+      return {};
+    }
+    // Conversion may have detached the wrapper and destroyed the env.
+    if (JSCEnv::Active(table->store_owner()) == env) {
+      env->FlushDeferredUnprotects();
+      return {table, env};
+    }
+  }
+  ThrowIfException(ctx, ErrorTypes::kTypeError, code,
+                   ErrorMessages::kIllegalInvocation_1001, exception);
+  return {};
+}
+}  // namespace
+
 JSValueRef JSCWasmTable::GetLengthCallback(JSContextRef ctx,
                                            JSObjectRef function,
                                            JSObjectRef thisObject, size_t argc,
                                            const JSValueRef argv[],
                                            JSValueRef* exception) {
-  (void)function;
-  (void)argc;
-  (void)argv;
   constexpr const char* code = "WebAssembly.Table.length";
-
-  if (!JSValueIsObjectOfClass(ctx, thisObject, class_ref())) {
-    return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
-                         ErrorMessages::kIllegalInvocation_1001, exception);
-  }
-  auto* tbl = static_cast<JSCWasmTable*>(JSObjectGetPrivate(thisObject));
-  if (!tbl || !tbl->table_) {
-    return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
-                         ErrorMessages::kIllegalInvocation_1001, exception);
-  }
-  return JSValueMakeNumber(ctx, tbl->size());
+  auto* tbl = UnwrapTable(ctx, thisObject, code, exception, argc, argv).table;
+  return tbl ? JSValueMakeNumber(ctx, tbl->size()) : JSValueMakeUndefined(ctx);
 }
 
 JSValueRef JSCWasmTable::GetIndexCallback(JSContextRef ctx,
@@ -351,35 +322,17 @@ JSValueRef JSCWasmTable::GetIndexCallback(JSContextRef ctx,
                                           JSValueRef* exception) {
   (void)function;
   constexpr const char* code = "WebAssembly.Table.get()";
+  uint32_t index = 0;
+  auto [tbl, env] =
+      UnwrapTable(ctx, thisObject, code, exception, argc, argv, &index);
+  if (!tbl) return JSValueMakeUndefined(ctx);
 
-  if (!JSValueIsObjectOfClass(ctx, thisObject, class_ref())) {
-    return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
-                         ErrorMessages::kIllegalInvocation_1001, exception);
-  }
-  auto* tbl = static_cast<JSCWasmTable*>(JSObjectGetPrivate(thisObject));
-  JSCEnv* env =
-      tbl && tbl->store_owner_ ? tbl->store_owner_->active_jsc_env() : nullptr;
-  if (!tbl || !tbl->table_ || !env || argc < 1) {
-    return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
-                         ErrorMessages::kInvalidArgs_1002, exception);
-  }
-  env->FlushDeferredUnprotects();
-
-  int32_t index = 0;
-  if (!JSValueGetInt32(ctx, argv[0], &index, exception) || index < 0) {
-    if (!exception || !*exception) {
-      ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                       ErrorMessages::kInvalidTableIndex_1001, exception);
-    }
-    return env->undef();
-  }
-
-  if (wasm_unlikely(static_cast<uint32_t>(index) >= tbl->size())) {
+  if (wasm_unlikely(index >= tbl->size())) {
     return ThrowJSCError(ctx, ErrorTypes::kRangeError, code,
                          ErrorMessages::kOutOfBoundOperation_1001, exception);
   }
 
-  wasm_ref_t* ref = wasm_table_get(tbl->table_, static_cast<uint32_t>(index));
+  wasm_ref_t* ref = wasm_table_get(tbl->table_, index);
   if (!ref) return JSValueMakeNull(ctx);
   wasm_func_t* func_ref = wasm_ref_as_func(ref);
   if (!func_ref) {
@@ -389,7 +342,7 @@ JSValueRef JSCWasmTable::GetIndexCallback(JSContextRef ctx,
 
   bool reused = false;
   JSObjectRef wrapped = JSCWasmFunction::GetOrWrapOwnedFunc(
-      ctx, env, func_ref, nullptr, exception, nullptr, nullptr, &reused);
+      ctx, env, func_ref, exception, nullptr, &reused);
   if (wrapped && !reused) {
     if (auto* fn = static_cast<JSCWasmFunction*>(JSObjectGetPrivate(wrapped))) {
       if (!tbl->keep_set().EnsureNode(env, thisObject, exception) ||
@@ -410,30 +363,12 @@ JSValueRef JSCWasmTable::SetIndexCallback(JSContextRef ctx,
                                           JSValueRef* exception) {
   (void)function;
   constexpr const char* code = "WebAssembly.Table.set()";
+  uint32_t index = 0;
+  auto [tbl, env] =
+      UnwrapTable(ctx, thisObject, code, exception, argc, argv, &index, 2);
+  if (!tbl) return JSValueMakeUndefined(ctx);
 
-  if (!JSValueIsObjectOfClass(ctx, thisObject, class_ref())) {
-    return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
-                         ErrorMessages::kIllegalInvocation_1001, exception);
-  }
-  auto* tbl = static_cast<JSCWasmTable*>(JSObjectGetPrivate(thisObject));
-  JSCEnv* env =
-      tbl && tbl->store_owner_ ? tbl->store_owner_->active_jsc_env() : nullptr;
-  if (!tbl || !tbl->table_ || !env || argc < 2) {
-    return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
-                         ErrorMessages::kInvalidArgs_1003, exception);
-  }
-  env->FlushDeferredUnprotects();
-
-  int32_t index = 0;
-  if (!JSValueGetInt32(ctx, argv[0], &index, exception) || index < 0) {
-    if (!exception || !*exception) {
-      ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                       ErrorMessages::kInvalidTableIndex_1002, exception);
-    }
-    return env->undef();
-  }
-
-  if (wasm_unlikely(static_cast<uint32_t>(index) >= tbl->size())) {
+  if (wasm_unlikely(index >= tbl->size())) {
     return ThrowJSCError(ctx, ErrorTypes::kRangeError, code,
                          ErrorMessages::kOutOfBoundOperation_1002, exception);
   }
@@ -472,7 +407,7 @@ JSValueRef JSCWasmTable::SetIndexCallback(JSContextRef ctx,
       }
     }
   }
-  if (!wasm_table_set(tbl->table_, static_cast<uint32_t>(index),
+  if (!wasm_table_set(tbl->table_, index,
                       func_addr ? wasm_func_as_ref(func_addr) : nullptr)) {
     return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
                          "Unable to set WebAssembly.Table value", exception);
@@ -486,37 +421,17 @@ JSValueRef JSCWasmTable::GrowCallback(JSContextRef ctx, JSObjectRef function,
                                       JSValueRef* exception) {
   (void)function;
   constexpr const char* code = "WebAssembly.Table.grow()";
-
-  if (!JSValueIsObjectOfClass(ctx, thisObject, class_ref())) {
-    return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
-                         ErrorMessages::kIllegalInvocation_1001, exception);
-  }
-  auto* tbl = static_cast<JSCWasmTable*>(JSObjectGetPrivate(thisObject));
-  if (!tbl || !tbl->table_ || argc < 1) {
-    return ThrowJSCError(ctx, ErrorTypes::kTypeError, code,
-                         ErrorMessages::kNoConvertibleNum_1003, exception);
-  }
-  if (JSCEnv* env =
-          tbl->store_owner_ ? tbl->store_owner_->active_jsc_env() : nullptr) {
-    env->FlushDeferredUnprotects();
-  }
-
-  int32_t delta = 0;
-  if (!JSValueGetInt32(ctx, argv[0], &delta, exception) || delta < 0) {
-    if (!exception || !*exception) {
-      ThrowIfException(ctx, ErrorTypes::kTypeError, code,
-                       ErrorMessages::kNoConvertibleNum_1004, exception);
-    }
-    return JSValueMakeUndefined(ctx);
-  }
+  uint32_t delta = 0;
+  auto* tbl =
+      UnwrapTable(ctx, thisObject, code, exception, argc, argv, &delta).table;
+  if (!tbl) return JSValueMakeUndefined(ctx);
 
   const uint32_t old_size = tbl->size();
-  if (static_cast<uint64_t>(old_size) + static_cast<uint64_t>(delta) >
-      tbl->maximum_) {
+  if (static_cast<uint64_t>(old_size) + delta > tbl->maximum_) {
     return ThrowJSCError(ctx, ErrorTypes::kRangeError, code,
                          ErrorMessages::kOutOfBoundOperation_1003, exception);
   }
-  if (!wasm_table_grow(tbl->table_, static_cast<uint32_t>(delta), nullptr)) {
+  if (!wasm_table_grow(tbl->table_, delta, nullptr)) {
     return ThrowJSCError(ctx, ErrorTypes::kRangeError, code,
                          ErrorMessages::kGrowFailed_1002, exception);
   }
